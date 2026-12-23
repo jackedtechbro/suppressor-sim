@@ -8,16 +8,16 @@ import json
 import os
 import re
 from array import array
-from math import ceil, hypot
+from math import ceil, hypot, log2
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 0.024  # coarsest cell, m
+BULLET_R = 0.00451  # used when there is no hand-off, m
 KIT_GAS = {"gamma": 1.24, "R": 346.43594241666665}
 
 
-def outer_radius(stl):
-    """Largest distance from the bore axis, in m."""
+def radii(stl):
+    """Distance from the bore axis and z of every vertex, in m; three in a row make a triangle."""
     data = stl.read_bytes()
     n = int.from_bytes(data[80:84], "little")
     if len(data) == 84 + 50 * n:
@@ -26,7 +26,22 @@ def outer_radius(stl):
         xyz = [float(v) for m in re.findall(rb"vertex\s+(\S+)\s+(\S+)\s+(\S+)", data) for v in m]
     if not len(xyz):
         raise SystemExit(f"{stl}: no triangles found")
-    return max(map(hypot, xyz[0::3], xyz[1::3])) / 1e3
+    return [r / 1e3 for r in map(hypot, xyz[0::3], xyz[1::3])], [z / 1e3 for z in xyz[2::3]]
+
+
+def tight_bores(r, z, bullet_r, limit=0.0011):
+    """[z0, z1, bore radius] wherever the can comes within `limit` of the bullet."""
+    spans = []
+    for i in range(0, len(r), 3):
+        if max(r[i:i + 3]) < bullet_r + limit and max(z[i:i + 3]) > min(z[i:i + 3]):
+            spans.append([min(z[i:i + 3]), max(z[i:i + 3]), min(r[i:i + 3])])
+    out = []
+    for s in sorted(spans):
+        if out and s[0] <= out[-1][1] + 0.002:
+            out[-1] = [out[-1][0], max(out[-1][1], s[1]), min(out[-1][2], s[2])]
+        else:
+            out.append(s)
+    return out
 
 
 def main():
@@ -35,7 +50,12 @@ def main():
     ap.add_argument("output", type=Path)
     ap.add_argument("--mode", choices=("kit", "bullet"), default="kit")
     ap.add_argument("--handoff", type=Path)
-    ap.add_argument("--fine-level", type=int, default=5, help="24 mm / 2^n in the bore and can")
+    ap.add_argument("--fine-level", type=int, default=5, help="base / 2^n in the bore and can")
+    ap.add_argument("--base", type=float, default=0.024, help="coarsest cell, m")
+    ap.add_argument("--core-level", type=int, default=0, help="level along the bore axis inside the can")
+    ap.add_argument("--core-radius", type=float, default=0.014, help="m")
+    ap.add_argument("--gap-cells", type=float, default=0, help="cells wanted between the bullet and each baffle bore")
+    ap.add_argument("--turb", choices=("none", "ke"), default="ke")
     ap.add_argument("--jet-level", type=int, default=3)
     ap.add_argument("--path-level", type=int, default=0, help="level along the bullet's path past the exit")
     ap.add_argument("--path-length", type=float, default=0.15, help="m past the exit")
@@ -62,10 +82,11 @@ def main():
     # Every variant is meshed as far as the longest can, like the kit.
     ref = max(exit_z, muzzle + 0.1653)
     zlo = breech - 0.03
-    nz = 8 * ceil((ref + 0.40 - zlo) / BASE / 8)
-    half = 20 * BASE
+    base = a.base
+    nz = 8 * ceil((ref + 0.40 - zlo) / base / 8)
+    nxy = 8 * ceil(0.96 / base / 8 - 1e-9)
+    half = nxy * base / 2
     rel = lambda p: os.path.relpath(p.resolve(), ROOT)
-    top = max(a.fine_level, a.jet_level, a.path_level)
 
     zones = {
         "far": ("box", [-0.34, -0.34, muzzle - 0.06, 0.34, 0.34, ref + 0.34], 1),
@@ -75,9 +96,23 @@ def main():
         "bore": ("cyl", [g["barrel_bore_mm"] / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
     }
     if has_can:
-        zones["can"] = ("cyl", [outer_radius(a.geometry / "can.stl") + 0.001, rear, exit_z + 0.002], a.fine_level)
+        can_r, can_z = radii(a.geometry / "can.stl")
+        zones["can"] = ("cyl", [max(can_r) + 0.001, rear, exit_z + 0.002], a.fine_level)
     if a.path_level:
         zones["path"] = ("cyl", [0.009, exit_z - 0.005, exit_z + a.path_length], a.path_level)
+
+    if has_can and a.core_level:
+        zones["core"] = ("cyl", [a.core_radius, muzzle - 0.002, exit_z + 0.002], a.core_level)
+    if has_can and a.gap_cells:
+        bullet_r = BULLET_R
+        if a.handoff:
+            bullet_r = max(p[1] for p in json.loads(a.handoff.read_text())["bullet"]["outline_m"])
+        for i, (z0, z1, r) in enumerate(tight_bores(can_r, can_z, bullet_r)):
+            level = ceil(log2(base * a.gap_cells / (r - bullet_r)) - 1e-9)
+            dx = base / 2 ** level
+            zones[f"gap{i}"] = ("cyl", [r + 2 * dx, z0 - 4 * dx, z1 + 4 * dx, bullet_r - 3 * dx], level)
+            print(f"gap at z = {z0 * 1e3:.1f} to {z1 * 1e3:.1f} mm: {(r - bullet_r) * 1e3:.2f} mm, {(r - bullet_r) / dx:.1f} cells")
+    top = max(z[2] for z in zones.values())
 
     s = 0.000113  # kit probes sit just off the axis
     r2 = 2 ** -0.5
@@ -93,13 +128,13 @@ def main():
 
     stl = [a.geometry / "barrel.stl"] + ([a.geometry / "can.stl"] if has_can else [])
     p = {
-        "amr.n_cell": [40, 40, nz], "amr.max_level": top, "amr.ref_ratio": [2] * max(top, 1), "amr.blocking_factor": 8,
+        "amr.n_cell": [nxy, nxy, nz], "amr.max_level": top, "amr.ref_ratio": [2] * max(top, 1), "amr.blocking_factor": 8,
         "amr.max_grid_size": 32 if has_can else 16, "amr.n_error_buf": 0, "amr.grid_eff": 0.95,
         "geometry.coord_sys": 0, "geometry.is_periodic": [0, 0, 0],
-        "geometry.prob_lo": [-half, -half, zlo], "geometry.prob_hi": [half, half, zlo + nz * BASE],
+        "geometry.prob_lo": [-half, -half, zlo], "geometry.prob_hi": [half, half, zlo + nz * base],
         "solid.stl": [rel(f) for f in stl],
         "run.stop_time": a.stop, "run.slice_dt": a.slice_dt, "run.wall_limit_s": a.max_wall, "run.diag_int": 200,
-        "run.plane_z": exit_z, "run.out": rel(a.output.with_suffix("")),
+        "run.plane_z": exit_z, "turb.model": a.turb, "run.out": rel(a.output.with_suffix("")),
         "refine.zones": list(zones),
     }
     for name, (kind, v, level) in zones.items():

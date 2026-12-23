@@ -24,7 +24,9 @@ void cons_to_prim (amrex::Real const* U, amrex::Real* q, Eos const& eos,
     q[QW] = U[UMZ] / rho;
     q[QY] = amrex::min(amrex::max(U[UY] / rho, amrex::Real(0)), amrex::Real(1));
     const amrex::Real ke = 0.5 * rho * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW]);
-    q[QP] = amrex::max(eos.pressure(rho, U[UE] - ke, q[QY]), p_min);
+    q[QK] = amrex::max(U[UK] / rho, amrex::Real(0));
+    q[QEPS] = amrex::max(U[UEPS] / rho, amrex::Real(0));
+    q[QP] = amrex::max(eos.pressure(rho, U[UE] - ke - rho * q[QK], q[QY]), p_min);
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
@@ -35,8 +37,10 @@ void prim_to_cons (amrex::Real const* q, amrex::Real* U, Eos const& eos) noexcep
     U[UMY] = q[QRHO] * q[QV];
     U[UMZ] = q[QRHO] * q[QW];
     U[UE] = eos.rho_e(q[QRHO], q[QP], q[QY])
-          + 0.5 * q[QRHO] * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW]);
+          + 0.5 * q[QRHO] * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW]) + q[QRHO] * q[QK];
     U[UY] = q[QRHO] * q[QY];
+    U[UK] = q[QRHO] * q[QK];
+    U[UEPS] = q[QRHO] * q[QEPS];
 }
 
 // HLLC with Einfeldt wave speeds, so the star states stay positive.
@@ -79,6 +83,8 @@ void hllc (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eo
         Us[UMX + d] = fac * SM;
         Us[UE] = fac * (U[UE] / s[QRHO] + (SM - s[n]) * (SM + s[QP] / (s[QRHO] * (S - s[n]))));
         Us[UY] = fac * s[QY];
+        Us[UK] = fac * s[QK];
+        Us[UEPS] = fac * s[QEPS];
         for (int m = 0; m < NCONS; ++m) { F[m] += S * (Us[m] - U[m]); }
     }
 }

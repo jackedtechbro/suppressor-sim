@@ -169,6 +169,22 @@ def test_closed_box():
           "relative drift: mass %.1e, energy %.1e" % (m, e))
 
 
+def test_restart():
+    """A stopped and resumed run has to reproduce an unbroken one bit for bit, turbulence and bullet included."""
+    args = dict(amr__n_cell=[16, 16, 48], amr__max_level=1, geometry__prob_lo=[-0.012, -0.012, 0], geometry__prob_hi=[0.012, 0.012, 0.072],
+                geometry__is_periodic=[0, 0, 0], refine__zones="z", refine__z__box=[-0.006, -0.006, 0.01, 0.006, 0.006, 0.05], refine__z__level=1,
+                solid__tubes="t", solid__t=[0.0051, 9, 0.04, 0.045], init__regions="a", init__a__cyl=[0.0045, -1, 0.02], init__a__p=3e6,
+                init__a__T=900, init__a__w=300, turb__model="ke", bullet__outline_s=[0, 0, 0.01, 0.01], bullet__outline_r=[0, 0.0045, 0.0045, 0],
+                bullet__t=[0, 1], bullet__z=[0.02, 320.02], bullet__v=[320, 320], probe__names="p", probe__p=[1e-4, 1e-4, 0.06], run__stop_time=5e-5)
+    whole, _ = run("restart_whole", **args)
+    parts, _ = run("restart_parts", **args, run__max_step=60)
+    keep = sorted(parts.glob("slice_*.bin"))
+    parts, d = run("restart_parts", **args, run__restart=1)
+    a, b = ((o / "probes.csv").read_bytes() == (whole / "probes.csv").read_bytes() for o in (parts, whole))
+    same = a and b and last_slice(parts).read_bytes() == last_slice(whole).read_bytes()
+    check("Restart reproduces an unbroken run exactly", same, "%d steps, stopped at 60, %d slices before the stop" % (d["step"][-1], len(keep)))
+
+
 def piston(name, n, travel, speed, length=0.02, stop=None, closed=True):
     """A 9.02 mm flat piston in a 9 mm bore, n cells per 9.6 mm."""
     dx = 0.0096 / n

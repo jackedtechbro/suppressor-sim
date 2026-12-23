@@ -29,7 +29,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(amrex)
 
 add_executable(ssim_solver
-  src/main.cpp src/Solver.cpp src/Geometry.cpp src/Output.cpp
+  src/main.cpp src/Solver.cpp src/Geometry.cpp src/Output.cpp src/Checkpoint.cpp
   src/Solid.cpp src/Bullet.cpp src/Json.cpp
 )
 target_compile_features(ssim_solver PRIVATE cxx_std_20)

@@ -3,6 +3,7 @@
 #include "Eos.H"
 #include "Json.H"
 #include "Solid.H"
+#include "Turbulence.H"
 #include <AMReX_AmrMesh.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_iMultiFab.H>
@@ -30,7 +31,7 @@ private:
     using BitFab = amrex::BaseFab<std::uint64_t>;
 
     struct Level {
-        amrex::MultiFab U, Q, V0, V1, N;
+        amrex::MultiFab U, Q, V0, V1, N, rate;
         amrex::Array<amrex::MultiFab, 3> ap, flux;
         amrex::iMultiFab mask, nb;
         std::unique_ptr<amrex::FabArray<BitFab>> bits;
@@ -60,6 +61,7 @@ private:
     void euler_step (amrex::Real dt, bool hancock);
     void compute_flux (int lev, amrex::Real dt, bool hancock);
     void update (int lev, amrex::Real dt);
+    void react (int lev, amrex::Real dt);
     void average_down ();
     amrex::Real compute_dt ();
     void advance (amrex::Real dt);
@@ -72,9 +74,12 @@ private:
     void write_diag (amrex::Real dt);
     void write_slice ();
     void write_field ();
+    void write_checkpoint ();
+    void read_checkpoint ();
 
     std::vector<Level> m_lev;
     Eos m_eos;
+    Turb m_turb;
     Solid m_solid;
     Bullet m_bullet;
     std::vector<Probe> m_probes;
@@ -82,7 +87,7 @@ private:
     std::vector<std::pair<Shape, int>> m_zones;
 
     amrex::Array<std::string, 3> m_bc_lo, m_bc_hi;
-    amrex::Real m_amb[NCONS];
+    amrex::Real m_amb[NCONS], m_inflow[NCONS], m_inflow_r = 0;
     amrex::Real m_p0 = 101325, m_T0 = 300, m_Y0 = 0;
     amrex::Real m_rho_min = 1e-6, m_p_min = 1.0;
 
@@ -97,6 +102,11 @@ private:
     amrex::Real m_field_dt = 4e-5, m_field_dt_late = 2.5e-4, m_field_switch = 1e-3;
     int m_field_level = 0, m_nfield = 0;
     bool m_rk2 = false, m_hll = false, m_still = false;
+    // Wall seconds between checkpoints; run.restart continues from the one in run.out.
+    amrex::Real m_chk_wall = 600;
+    bool m_restart = false;
+    double m_next_slice = 0, m_next_field = 0;
+    amrex::Real m_last_dt = 0;
     long m_fixes = 0;
     std::string m_out = "runs/out";
     std::ofstream m_probe_file, m_diag_file;

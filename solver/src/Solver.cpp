@@ -10,6 +10,32 @@
 using namespace amrex;
 
 namespace {
+// Turbulent stress, heat, gas and k-epsilon transport through the face between il and ir.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVect const& il, IntVect const& ir,
+                 int d, Real dx, Turb const& turb, Real* f) noexcept
+{
+    const Real rl = q(il,QRHO), rr = q(ir,QRHO);
+    const Real mu = 0.5 * (t(il,9) + t(ir,9)) * 2 * rl * rr / (rl + rr);
+    Real g[3][3];
+    for (int m = 0; m < 3; ++m) {
+        for (int e = 0; e < 3; ++e) { g[m][e] = 0.5 * (t(il,3*m+e) + t(ir,3*m+e)); }
+        g[m][d] = (q(ir,QU+m) - q(il,QU+m)) / dx;
+    }
+    const Real div = g[0][0] + g[1][1] + g[2][2];
+    Real work = 0;
+    for (int m = 0; m < 3; ++m) {
+        const Real tau = mu * (g[m][d] + g[d][m] - (m == d ? Real(2.0 / 3.0) * div : Real(0)));
+        f[UMX+m] -= tau;
+        work += tau * 0.5 * (q(il,QU+m) + q(ir,QU+m));
+    }
+    const Real a = mu / dx, fk = a / turb.sigma_k * (q(ir,QK) - q(il,QK));
+    f[UE] -= work + a / turb.prandtl * (t(ir,10) - t(il,10)) + fk;
+    f[UY] -= a / turb.schmidt * (q(ir,QY) - q(il,QY));
+    f[UK] -= fk;
+    f[UEPS] -= a / turb.sigma_e * (q(ir,QEPS) - q(il,QEPS));
+}
+
 Real interp (std::vector<double> const& x, std::vector<double> const& y, double q)
 {
     if (q <= x.front()) { return y.front(); }
@@ -57,6 +83,8 @@ Solver::Solver ()
         pp.query("out", m_out);
         pp.query("rho_min", m_rho_min);
         pp.query("p_min", m_p_min);
+        pp.query("checkpoint_wall_s", m_chk_wall);
+        pp.query("restart", m_restart);
         std::string lim = "vanleer", scheme = "hancock", flux = "hllc";
         pp.query("flux", flux);
         m_hll = flux == "hll";
@@ -131,8 +159,38 @@ Solver::Solver ()
             m_bullet.t = t; m_bullet.z = z; m_bullet.v = v;
         }
     }
-    Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0};
+    {
+        ParmParse pp("turb");
+        std::string model = "none";
+        pp.query("model", model);
+        if (model != "none" && model != "ke") { amrex::Abort("turb.model must be none or ke"); }
+        m_turb.on = model == "ke";
+        pp.query("c_mu", m_turb.c_mu);
+        pp.query("c1", m_turb.c1);
+        pp.query("c2", m_turb.c2);
+        pp.query("prandtl", m_turb.prandtl);
+        pp.query("schmidt", m_turb.schmidt);
+        pp.query("sarkar", m_turb.sarkar);
+        pp.query("k0", m_turb.k0);
+        pp.query("nut0", m_turb.nut0);
+        pp.query("intensity", m_turb.intensity);
+        pp.query("length", m_turb.length);
+    }
+    Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0, 0, 0};
+    m_turb.seed(q);
     prim_to_cons(q, m_amb, m_eos);
+    {
+        ParmParse pp("inflow");
+        Real T = m_T0;
+        pp.query("p", q[QP]);
+        pp.query("T", T);
+        pp.query("Y", q[QY]);
+        pp.query("w", q[QW]);
+        pp.query("radius", m_inflow_r);
+        q[QRHO] = m_eos.rho_pT(q[QP], T, q[QY]);
+        m_turb.seed(q);
+        prim_to_cons(q, m_inflow, m_eos);
+    }
     {
         ParmParse pp("refine");
         std::vector<std::string> names;
@@ -233,6 +291,7 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
     L.V0.define(ba, dm, 1, 4);
     L.V1.define(ba, dm, 1, 4);
     L.N.define(ba, dm, 1, 2);
+    if (m_turb.on) { L.rate.define(ba, dm, 2, 0); L.rate.setVal(0); }
     L.mask.define(ba, dm, 1, 4);
     L.nb.define(ba, dm, 1, 3);
     L.cut.define(ba, dm);
@@ -252,11 +311,12 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
 void Solver::init ()
 {
     MakeNewGrids(0.0);
+    if (m_restart) { read_checkpoint(); }
     build_masks();
     for (int lev = 0; lev <= finest_level; ++lev) { build_static_geometry(lev); }
     amrex::Print() << m_solid.check();
     if (m_bullet.active) {
-        for (int lev = 0; lev <= finest_level; ++lev) { move_geometry(lev, 0, 0); }
+        for (int lev = 0; lev <= finest_level; ++lev) { move_geometry(lev, m_time, m_time); }
         m_still = true;
     }
     sync_apertures();
@@ -265,19 +325,21 @@ void Solver::init ()
             build_neighborhoods(lev, mfi.index(), amrex::grow(mfi.validbox(), 4));
         }
     }
-    init_state();
+    if (!m_restart) { init_state(); }
     average_down();
     locate_probes();
 
-    std::filesystem::create_directories(m_out);
-    m_probe_file.open(m_out + "/probes.csv");
     m_probe_file.precision(9);
-    m_probe_file << "t_s";
-    for (auto const& p : m_probes) { m_probe_file << ",p_" << p.name << ",T_" << p.name; }
-    m_probe_file << "\n";
-    m_diag_file.open(m_out + "/diag.csv");
     m_diag_file.precision(15);
-    m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s\n";
+    if (!m_restart) {
+        std::filesystem::create_directories(m_out);
+        m_probe_file.open(m_out + "/probes.csv");
+        m_probe_file << "t_s";
+        for (auto const& p : m_probes) { m_probe_file << ",p_" << p.name << ",T_" << p.name; }
+        m_probe_file << "\n";
+        m_diag_file.open(m_out + "/diag.csv");
+        m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s\n";
+    }
 
     long cells = 0;
     for (int lev = 0; lev <= finest_level; ++lev) {
@@ -323,7 +385,7 @@ void Solver::init_state ()
                     if (!g.shape.contains(x, y, z)) { continue; }
                     Real w = g.w0;
                     if (g.w1 != g.w0) { w += (g.w1 - g.w0) * (z - g.shape.v[1]) / (g.shape.v[2] - g.shape.v[1]); }
-                    const Real s[NPRIM] = {g.rho, g.u, g.v, w, g.p, g.Y};
+                    const Real s[NPRIM] = {g.rho, g.u, g.v, w, g.p, g.Y, 0, 0};
                     std::copy_n(s, NPRIM, q);
                     set = true;
                 }
@@ -331,18 +393,19 @@ void Solver::init_state ()
                     const double xm = z - m_muzzle_z;
                     if (xm > breech && xm < base + 0.5 * m_bullet.length) {
                         const double p = interp(bx, bp, xm), T = interp(bx, bT, xm);
-                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 1), 0, 0, interp(bx, bu, xm), p, 1};
+                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 1), 0, 0, interp(bx, bu, xm), p, 1, 0, 0};
                         std::copy_n(s, NPRIM, q);
                         set = true;
                     } else if (!ax.empty() && xm > base && xm < 0) {
                         const double p = interp(ax, ap, xm), T = interp(ax, aT, xm);
-                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 0), 0, 0, interp(ax, au, xm), p, 0};
+                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 0), 0, 0, interp(ax, au, xm), p, 0, 0, 0};
                         std::copy_n(s, NPRIM, q);
                         set = true;
                     }
                 }
                 if (set) {
                     Real u[NCONS];
+                    m_turb.seed(q);
                     prim_to_cons(q, u, m_eos);
                     for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = u[m]; }
                 }
@@ -372,8 +435,17 @@ void Solver::apply_bc (MultiFab& mf, Geometry const& g) const
                 const int kind = type == "wall" ? 0 : type == "outflow" ? 1 : 2;
                 Real amb[NCONS];
                 std::copy_n(m_amb, NCONS, amb);
+                // A round inflow around the z axis; the rest of the face stays ambient.
+                Real in[NCONS];
+                std::copy_n(m_inflow, NCONS, in);
+                const Real r2 = type == "inflow" ? m_inflow_r * m_inflow_r : Real(-1);
+                const Real x0 = g.ProbLo(0), y0 = g.ProbLo(1), hx = g.CellSize(0), hy = g.CellSize(1);
                 ParallelFor(gb, NCONS, [=] (int i, int j, int k, int m) {
-                    if (kind == 2) { U(i,j,k,m) = amb[m]; return; }
+                    if (kind == 2) {
+                        const Real x = x0 + (i + 0.5) * hx, y = y0 + (j + 0.5) * hy;
+                        U(i,j,k,m) = x * x + y * y < r2 ? in[m] : amb[m];
+                        return;
+                    }
                     IntVect c(i, j, k);
                     c[d] = kind == 1 ? edge : 2 * edge + (side ? 1 : -1) - c[d];
                     const Real f = (kind == 0 && m == UMX + d) ? -1 : 1;
@@ -416,11 +488,12 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
     const int lim = m_limiter;
     const Real rmin = m_rho_min, pmin = m_p_min;
     const bool use_hll = m_hll;
+    const Turb turb = m_turb;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel
 #endif
     {
-        FArrayBox qfab, sfab;
+        FArrayBox qfab, sfab, tfab;
         for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
             const Box bx = mfi.validbox(), b1 = amrex::grow(bx, 1), b2 = amrex::grow(bx, 2);
             const bool cut = L.cut[mfi];
@@ -486,6 +559,44 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                     for (int d = 0; d < 3; ++d) { s(i,j,k,m + d * NPRIM) = good ? 0.5 * g[d][m] : 0; }
                 }
             });
+            // Velocity gradients (0-8), eddy viscosity over density (9) and enthalpy (10).
+            Array4<Real> t{};
+            if (turb.on) {
+                tfab.resize(b1, 11);
+                t = tfab.array();
+                auto const& rate = L.rate[mfi].array();
+                const GpuArray<Real, 3> dxi{1 / dx[0], 1 / dx[1], 1 / dx[2]};
+                ParallelFor(b1, [=] (int i, int j, int k) {
+                    const IntVect iv(i, j, k);
+                    for (int m = 0; m < 11; ++m) { t(iv,m) = 0; }
+                    if (cut && v0(iv) <= 0 && v1(iv) <= 0) { return; }
+                    Real g[3][3];
+                    for (int d = 0; d < 3; ++d) {
+                        const IntVect o = IntVect::TheDimensionVector(d);
+                        const bool lo = !cut || (v0(iv-o) > 0 && ap[d](iv) > 0), hi = !cut || (v0(iv+o) > 0 && ap[d](iv+o) > 0);
+                        const Real f = dxi[d] / amrex::max(1, int(lo) + int(hi));
+                        for (int m = 0; m < 3; ++m) {
+                            g[m][d] = f * ((hi ? q(iv+o,QU+m) : q(iv,QU+m)) - (lo ? q(iv-o,QU+m) : q(iv,QU+m)));
+                            t(iv, 3 * m + d) = g[m][d];
+                        }
+                    }
+                    Real s2 = 0, w2 = 0;
+                    for (int m = 0; m < 3; ++m) {
+                        for (int d = 0; d < 3; ++d) {
+                            s2 += 0.5 * (g[m][d] + g[d][m]) * (g[m][d] + g[d][m]);
+                            w2 += 0.5 * (g[m][d] - g[d][m]) * (g[m][d] - g[d][m]);
+                        }
+                    }
+                    const Real strain = std::sqrt(s2);
+                    t(iv,9) = turb.nut(q(iv,QK), q(iv,QEPS), strain);
+                    t(iv,10) = (eos.rho_e(q(iv,QRHO), q(iv,QP), q(iv,QY)) + q(iv,QP)) / q(iv,QRHO);
+                    if (bx.contains(iv)) {
+                        // Using the rotation rate keeps shock waves from producing turbulence.
+                        rate(iv,0) = amrex::min(s2, strain * std::sqrt(w2));
+                        rate(iv,1) = strain;
+                    }
+                });
+            }
             for (int d = 0; d < 3; ++d) {
                 auto const& F = L.flux[d][mfi].array();
                 auto const& a = ap[d];
@@ -505,6 +616,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
                         if (use_hll) { hll(lf ? l : r, rf ? r : l, d, f, eos); }
                         else { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
+                        if (turb.on && lf && rf) { add_mixing(q, t, il, iv, d, dx[d], turb, f); }
                     }
                     for (int m = 0; m < NCONS; ++m) { F(i,j,k,m) = area * f[m]; }
                 });
@@ -633,7 +745,7 @@ void Solver::update (int lev, Real dt)
                 const Real rho = U(i,j,k,URHO);
                 const Real ke = 0.5 * (U(i,j,k,UMX)*U(i,j,k,UMX) + U(i,j,k,UMY)*U(i,j,k,UMY) + U(i,j,k,UMZ)*U(i,j,k,UMZ)) / rho;
                 const Real Y = U(i,j,k,UY) / rho;
-                if (rho > rmin && eos.pressure(rho, U(i,j,k,UE) - ke, Y) > pmin) { return; }
+                if (rho > rmin && eos.pressure(rho, U(i,j,k,UE) - ke - U(i,j,k,UK), Y) > pmin) { return; }
                 if (std::isnan(rho) || std::isnan(U(i,j,k,UE))) { amrex::Abort("NaN in the solution"); }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
@@ -645,6 +757,33 @@ void Solver::update (int lev, Real dt)
         }
     }
     m_fixes += fixes;
+}
+
+void Solver::react (int lev, Real dt)
+{
+    auto& L = m_lev[lev];
+    const Eos eos = m_eos;
+    const Turb turb = m_turb;
+    const Real rmin = m_rho_min, pmin = m_p_min;
+#ifdef AMREX_USE_OMP
+#pragma omp parallel
+#endif
+    for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
+        if (L.mask[mfi].max<RunOn::Host>(mfi.validbox()) == 0) { continue; }
+        auto const& U = L.U[mfi].array();
+        auto const& v = L.V1[mfi].const_array();
+        auto const& rate = L.rate[mfi].const_array();
+        ParallelFor(mfi.validbox(), [=] (int i, int j, int k) {
+            if (v(i,j,k) <= 0) { return; }
+            Real u[NCONS], q[NPRIM];
+            for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
+            cons_to_prim(u, q, eos, rmin, pmin);
+            Real tk = q[QK], te = q[QEPS];
+            turb.react(tk, te, rate(i,j,k,0), rate(i,j,k,1), eos.sound2(q[QRHO], q[QP], q[QY]), dt);
+            U(i,j,k,UK) = q[QRHO] * tk;
+            U(i,j,k,UEPS) = q[QRHO] * te;
+        });
+    }
 }
 
 void Solver::average_down ()
@@ -688,7 +827,10 @@ void Solver::euler_step (Real dt, bool hancock)
             amrex::average_down_faces(m_lev[lev].flux[d], m_lev[lev-1].flux[d], refRatio(lev-1), geom[lev-1]);
         }
     }
-    for (int lev = 0; lev <= finest_level; ++lev) { update(lev, dt); }
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        update(lev, dt);
+        if (m_turb.on) { react(lev, dt); }
+    }
     average_down();
 }
 
@@ -739,6 +881,8 @@ Real Solver::compute_dt ()
             auto const& U = L.U[mfi].const_array();
             auto const& v = L.V1[mfi].const_array();
             auto const& msk = L.mask[mfi].const_array();
+            auto const& rate2 = m_turb.on ? L.rate[mfi].const_array() : Array4<Real const>{};
+            const Real diff = 12 * m_cfl * dxi[0] * dxi[0];
             Real r = 0;
             amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
                 if (v(i,j,k) <= 0 || !msk(i,j,k)) { return; }
@@ -746,7 +890,9 @@ Real Solver::compute_dt ()
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
                 cons_to_prim(u, q, eos, m_rho_min, m_p_min);
                 const Real c = std::sqrt(eos.sound2(q[QRHO], q[QP], q[QY]));
-                r = std::max(r, (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2]);
+                Real s = (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2];
+                if (rate2) { s += diff * m_turb.nut(q[QK], q[QEPS], rate2(i,j,k,1)); }
+                r = std::max(r, s);
             });
             rate = std::max(rate, r);
         }
@@ -761,40 +907,47 @@ Real Solver::compute_dt ()
 
 void Solver::run ()
 {
-    write_diag(0);
-    write_probes();
-    if (m_slice_dt > 0) { write_slice(); }
-    double next_slice = m_slice_dt, next_field = m_field_box.empty() ? 1e30 : 0;
     auto field_due = [&] {
-        if (m_time < next_field * (1 - 1e-9)) { return; }
+        if (m_time < m_next_field * (1 - 1e-9)) { return; }
         write_field();
-        while (next_field <= m_time) { next_field += next_field < m_field_switch * (1 - 1e-9) ? m_field_dt : m_field_dt_late; }
+        while (m_next_field <= m_time) { m_next_field += m_next_field < m_field_switch * (1 - 1e-9) ? m_field_dt : m_field_dt_late; }
     };
-    field_due();
+    if (!m_restart) {
+        m_next_slice = m_slice_dt;
+        m_next_field = m_field_box.empty() ? 1e30 : 0;
+        write_diag(0);
+        write_probes();
+        if (m_slice_dt > 0) { write_slice(); }
+        field_due();
+    }
     long cells = 0;
     for (int lev = 0; lev <= finest_level; ++lev) { cells += boxArray(lev).numPts(); }
     const double w0 = amrex::second();
-    Real dt = 0;
+    double next_chk = m_chk_wall;
+    const int first = m_step;
     while (m_time < m_stop * (1 - 1e-12) && m_step < m_max_step) {
         Real next = compute_dt();
-        if (m_step < 10) { next *= 0.2; } else if (dt > 0) { next = std::min(next, 1.2 * dt); }
-        dt = std::min(next, m_stop - m_time);
+        if (m_step < 10) { next *= 0.2; } else if (m_last_dt > 0) { next = std::min(next, 1.2 * m_last_dt); }
+        const Real dt = std::min(next, m_stop - m_time);
         advance(dt);
         m_time += dt;
+        m_last_dt = dt;
         ++m_step;
         write_probes();
         const double wall = amrex::second() - w0;
-        const bool last = m_time >= m_stop * (1 - 1e-12) || m_step == m_max_step
-                       || (m_wall_limit > 0 && wall > m_wall_limit);
+        const bool done = m_time >= m_stop * (1 - 1e-12);
+        const bool last = done || m_step == m_max_step || (m_wall_limit > 0 && wall > m_wall_limit);
         if (m_step % m_diag_int == 0 || last) {
             write_diag(dt);
             amrex::Print() << "step " << m_step << " t " << m_time * 1e3 << " ms dt " << dt << " wall " << wall
-                           << " s, " << double(cells) * m_step / wall << " cell-steps/s, fixes " << m_fixes << std::endl;
+                           << " s, " << double(cells) * (m_step - first) / wall << " cell-steps/s, fixes " << m_fixes << std::endl;
         }
-        if (m_slice_dt > 0 && (m_time >= next_slice || last)) { write_slice(); next_slice += m_slice_dt; }
+        if (m_slice_dt > 0 && (m_time >= m_next_slice || done)) { write_slice(); m_next_slice += m_slice_dt; }
         field_due();
+        if (m_chk_wall > 0 && !done && (last || wall > next_chk)) { write_checkpoint(); next_chk = wall + m_chk_wall; }
         if (last) { break; }
     }
     if (m_time < m_stop * (1 - 1e-12)) { amrex::Print() << "STOPPED EARLY at " << m_time << " s\n"; }
+    else { std::filesystem::remove_all(m_out + "/checkpoint"); }
     amrex::Print() << "done: " << m_step << " steps, " << amrex::second() - w0 << " s\n";
 }
