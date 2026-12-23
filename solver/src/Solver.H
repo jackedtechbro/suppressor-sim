@@ -66,6 +66,7 @@ private:
 
     struct Totals { double mass = 0, energy = 0, mz = 0, gas = 0, above = 0; };
     Totals totals () const;
+    double plane_flow () const;
     void locate_probes ();
     void write_probes ();
     void write_diag (amrex::Real dt);

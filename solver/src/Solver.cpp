@@ -275,7 +275,7 @@ void Solver::init ()
     m_probe_file << "\n";
     m_diag_file.open(m_out + "/diag.csv");
     m_diag_file.precision(15);
-    m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes\n";
+    m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s\n";
 
     long cells = 0;
     for (int lev = 0; lev <= finest_level; ++lev) {

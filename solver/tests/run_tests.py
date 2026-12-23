@@ -233,18 +233,18 @@ def gap_flow(level):
                bullet__outline_s=[0, 0, 0.010, 0.010], bullet__outline_r=[0, 0.0046, 0.0046, 0],
                bullet__t=[0, 1], bullet__z=[0.005, 0.005], bullet__v=[0, 0], refine__zones="ring",
                refine__ring__cyl=[0.0056, 0.0095, 0.0155, 0.0043], refine__ring__level=level,
-               run__stop_time=5e-5, run__plane_z=0.012, run__diag_int=5)
-    t = d["t_s"]
-    late = [np.polyfit(t[s], d["mass_above_plane_kg"][s], 1)[0] * 4 / ideal
-            for s in ((t > 2.5e-5) & (t < 3.75e-5), t > 3.75e-5)]
-    return late
+               run__stop_time=4e-5, run__plane_z=0.012, run__diag_int=5)
+    t, flow = d["t_s"], d["plane_flow_kg_per_s"] * 4 / ideal
+    return [flow[(t > a) & (t <= b)].mean() for a, b in ((2e-5, 3e-5), (3e-5, 4.1e-5))]
 
 
 def test_gap():
     flows = [gap_flow(level) for level in (1, 2, 3)]
     cd = [f[1] for f in flows]
-    check("Choked 0.5 mm annulus at 2/4/8 cells, flow over ideal", abs(cd[1] / cd[2] - 1) < abs(cd[0] / cd[2] - 1) and max(cd) < 1.02,
-          "%.4f %.4f %.4f (vs 8 cells: %+.1f%%, %+.1f%%); change over the last quarter: " % (*cd, 100 * (cd[0] / cd[2] - 1), 100 * (cd[1] / cd[2] - 1))
+    steady = max(abs(b / a - 1) for a, b in flows)
+    check("Choked 0.5 mm annulus at 2/4/8 cells, flow over ideal",
+          0.6 < min(cd) and max(cd) < 1.02 and steady < 0.02 and abs(cd[1] / cd[2] - 1) < abs(cd[0] / cd[2] - 1),
+          "%.4f %.4f %.4f (vs 8 cells: %+.1f%%, %+.1f%%); change over the last 10 us: " % (*cd, 100 * (cd[0] / cd[2] - 1), 100 * (cd[1] / cd[2] - 1))
           + " ".join("%+.2f%%" % (100 * (b / a - 1)) for a, b in flows))
 
 

@@ -37,6 +37,29 @@ Solver::Totals Solver::totals () const
     return t;
 }
 
+// Mass flow in kg/s through the plane, over the last step. The plane should lie on a cell face of every level it crosses.
+double Solver::plane_flow () const
+{
+    double flow = 0;
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        auto const& L = m_lev[lev];
+        auto const dx = geom[lev].CellSizeArray();
+        const int k = int(std::lround((m_plane_z - geom[lev].ProbLo(2)) / dx[2]));
+        for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
+            const Box b = mfi.validbox();
+            if (k < b.smallEnd(2) || k > b.bigEnd(2)) { continue; }
+            auto const& f = L.flux[2][mfi].const_array();
+            auto const& m = L.mask[mfi].const_array();
+            for (int j = b.smallEnd(1); j <= b.bigEnd(1); ++j) {
+                for (int i = b.smallEnd(0); i <= b.bigEnd(0); ++i) {
+                    if (m(i,j,k)) { flow += f(i,j,k,URHO) * dx[0] * dx[1]; }
+                }
+            }
+        }
+    }
+    return flow;
+}
+
 void Solver::locate_probes ()
 {
     for (auto& p : m_probes) {
@@ -91,7 +114,8 @@ void Solver::write_diag (Real dt)
     }
     m_diag_file << m_step << ',' << m_time << ',' << dt << ',' << t.mass << ',' << t.energy << ',' << t.mz << ','
                 << t.gas << ',' << t.above << ',' << pmax << ',' << pmin << ',' << rmin << ',' << tmax << ',' << smax << ','
-                << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << m_fixes << std::endl;
+                << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << m_fixes << ','
+                << plane_flow() << std::endl;
     m_probe_file.flush();
 }
 
