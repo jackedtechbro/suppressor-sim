@@ -1,0 +1,27 @@
+id: "cnc-warrior-24928"
+name: "CNC Warrior M14x1 LH to 5/8-24 adapter"
+brand: "CNC Warrior"
+part_number: "24928"
+kind: "adapter"
+barrel_threads:
+  M14x1LH: {}
+can_thread: "5/8x24"
+
+dimensions:
+  barrel_thread_depth_mm: 15
+  seat_offset_mm: 17.78
+  can_thread_length_mm: 13.97
+  flange_od_mm: 20
+  bore_mm: 8.9
+
+provenance:
+  barrel_thread_depth_mm: { estimate: true, note: "Not published; leaves a wall of about 2.8 mm ahead of the thread" }
+  seat_offset_mm: { source: "maker", note: "Length of body: .700 in" }
+  can_thread_length_mm: { source: "maker", note: "Overall length 1.250 in less the .700 in body" }
+  flange_od_mm: { estimate: true, note: "Not published; 20 mm assumed" }
+  bore_mm: { estimate: true, note: "Not published; .30 cal bullet plus about 0.55 mm per side" }
+  barrel_threads: { source: "maker", note: "Female M14x1LH" }
+  can_thread: { source: "maker", note: "Male 5/8x24" }
+
+sources:
+  maker: { title: "CNC Warrior, M14x1 LH to 5/8-24 adapter", url: "https://www.cncwarrior.com/M14x1-LH-to-5-8-24-RH-Muzzle-Thread-Adapter-p/24928.htm" }

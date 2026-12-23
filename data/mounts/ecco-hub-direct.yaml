@@ -1,0 +1,33 @@
+id: "ecco-hub-direct"
+name: "ECCO Machine HUB direct thread mount, through-threaded"
+brand: "ECCO Machine"
+kind: "hub_direct"
+barrel_threads:
+  1/2x28: {}
+  1/2x36: { dimensions: { bore_mm: 11.94 } }
+  9/16x24: { dimensions: { bore_mm: 13.14 } }
+  .578x28: { dimensions: { bore_mm: 13.7 } }
+  5/8x24: { dimensions: { bore_mm: 14.73 } }
+  5/8x32: { dimensions: { bore_mm: 15.02 } }
+  11/16x24: { dimensions: { bore_mm: 16.32 } }
+  3/4x24: { dimensions: { bore_mm: 17.9 } }
+can_thread: "1-3/8x24"
+
+dimensions:
+  barrel_thread_depth_mm: 16.0
+  seat_offset_mm: 5.08
+  can_thread_length_mm: 10.92
+  flange_od_mm: 38.1
+  bore_mm: 11.72
+
+provenance:
+  can_thread: { source: "ecco", note: "External thread: 1.375-24" }
+  barrel_threads: { source: "ecco", note: "Muzzle thread options" }
+  seat_offset_mm: { source: "ecco", note: "Flange thickness: .2 in, barrel shoulder on its rear face" }
+  can_thread_length_mm: { source: "ecco", note: "Male thread length: .43 in" }
+  flange_od_mm: { source: "ecco", note: "Flange diameter: 1.5 in" }
+  barrel_thread_depth_mm: { source: "ecco", note: "Length: .63 in, through-threaded" }
+  bore_mm: { source: "ecco", note: "Through-threaded, so the bore is the thread's basic minor diameter" }
+
+sources:
+  ecco: { title: "ECCO Machine, 1.375-24 Bravo (HUB) direct thread mounts", url: "https://www.eccomachine.net/product/direct-thread-mounts" }

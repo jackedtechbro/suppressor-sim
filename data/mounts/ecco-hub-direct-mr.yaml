@@ -1,0 +1,32 @@
+id: "ecco-hub-direct-mr"
+name: "ECCO Machine HUB direct thread mount, muzzle registering"
+brand: "ECCO Machine"
+kind: "hub_direct"
+registers_on: "muzzle"
+barrel_threads:
+  M13.5x1LH: {}
+  M14x1LH: { dimensions: { barrel_thread_depth_mm: 12.7, bore_mm: 9.4 } }
+  M15x1: { dimensions: { barrel_thread_depth_mm: 12.7, bore_mm: 9.4 } }
+  9/16x24LH: { dimensions: { barrel_thread_depth_mm: 12.7, bore_mm: 9.4 } }
+  M16x1LH: { dimensions: { barrel_thread_depth_mm: 11.11, bore_mm: 11.94 } }
+can_thread: "1-3/8x24"
+
+dimensions:
+  barrel_thread_depth_mm: 11.11
+  seat_offset_mm: 5.08
+  can_thread_length_mm: 10.92
+  flange_od_mm: 38.1
+  bore_mm: 9.4
+note: "The muzzle rests on the inner shoulder, so a longer barrel thread leaves a gap behind the mount."
+
+provenance:
+  can_thread: { source: "ecco", note: "External thread: 1.375-24" }
+  barrel_threads: { source: "ecco", note: "Muzzle thread options" }
+  seat_offset_mm: { source: "ecco", note: "Flange thickness: .2 in, barrel shoulder on its rear face" }
+  can_thread_length_mm: { source: "ecco", note: "Male thread length: .43 in" }
+  flange_od_mm: { source: "ecco", note: "Flange diameter: 1.5 in" }
+  barrel_thread_depth_mm: { source: "ecco", note: "Internal shoulder 7/16 in from the rear face for M13.5 and M16, 1/2 in for 9/16, M14 and M15" }
+  bore_mm: { source: "ecco", note: "MR through bore .37 in for up to 9mm, .47 in on M16x1LH for .45" }
+
+sources:
+  ecco: { title: "ECCO Machine, 1.375-24 Bravo (HUB) direct thread mounts", url: "https://www.eccomachine.net/product/direct-thread-mounts" }

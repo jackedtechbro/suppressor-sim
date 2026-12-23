@@ -1,0 +1,29 @@
+id: "otter-creek-hub-direct"
+name: "Otter Creek Labs ASR/HUB Direct Thread Adapter"
+brand: "Otter Creek Labs"
+kind: "hub_direct"
+barrel_threads:
+  1/2x28: {}
+  5/8x24: { dimensions: { bore_mm: 14.73 } }
+  3/4x24: { dimensions: { bore_mm: 17.9 } }
+can_thread: "1-3/8x24"
+
+dimensions:
+  barrel_thread_depth_mm: 16.0
+  seat_offset_mm: 5.08
+  can_thread_length_mm: 10.92
+  flange_od_mm: 38.1
+  bore_mm: 11.72
+
+provenance:
+  barrel_threads: { source: "maker", note: "Size options" }
+  can_thread: { source: "maker", note: "1.375x24 HUB" }
+  barrel_thread_depth_mm: { estimate: true, note: "Not published; ECCO's .63 in through thread assumed, or its 7/16 and 1/2 in face-mount depths on M13.5 and M14", source: "ecco" }
+  seat_offset_mm: { estimate: true, note: "Not published; ECCO's .2 in flange assumed", source: "ecco" }
+  can_thread_length_mm: { estimate: true, note: "Not published; ECCO's .43 in thread assumed", source: "ecco" }
+  flange_od_mm: { estimate: true, note: "Not published; ECCO's 1.5 in flange assumed", source: "ecco" }
+  bore_mm: { estimate: true, note: "Not published; assumed bored to the thread's minor diameter, or .37 in on M13.5 and M14 as ECCO does", source: "ecco" }
+
+sources:
+  maker: { title: "Otter Creek Labs, direct thread adapter", url: "https://ottercreeklabs.com/product/asr-direct-thread-adapter" }
+  ecco: { title: "ECCO Machine, 1.375-24 Bravo (HUB) direct thread mounts", url: "https://www.eccomachine.net/product/direct-thread-mounts" }

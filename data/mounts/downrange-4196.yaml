@@ -1,0 +1,27 @@
+id: "downrange-4196"
+name: "Downrange Products M13.5x1 LH to 1/2-28 adapter"
+brand: "Downrange Products"
+part_number: "4196"
+kind: "adapter"
+barrel_threads:
+  M13.5x1LH: {}
+can_thread: "1/2x28"
+
+dimensions:
+  barrel_thread_depth_mm: 12.5
+  seat_offset_mm: 14.6
+  can_thread_length_mm: 12.7
+  flange_od_mm: 19
+  bore_mm: 9.4
+
+provenance:
+  barrel_thread_depth_mm: { estimate: true, note: "Not published; leaves a 2 mm wall ahead of the thread" }
+  seat_offset_mm: { estimate: true, note: "Published length 1.075 in less an assumed .5 in male thread", source: "maker" }
+  can_thread_length_mm: { estimate: true, note: "Not published; .5 in assumed" }
+  flange_od_mm: { estimate: true, note: "Not published; 19 mm assumed" }
+  bore_mm: { estimate: true, note: "Not published; ECCO's .37 in bore for M13.5 assumed" }
+  barrel_threads: { source: "maker", note: "Female M13.5x1LH" }
+  can_thread: { source: "maker", note: "Male 1/2x28" }
+
+sources:
+  maker: { title: "Downrange Products, M13.5x1 LH to 1/2-28 adapter", url: "https://www.downrangeproductsco.com/product/metric-thread-adapter-13-5x1-left-hand-to-1-2x28-4196" }

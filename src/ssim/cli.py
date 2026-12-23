@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from ssim import __version__
 from ssim.ballistics import commands as ballistics
+from ssim.geometry import commands as geometry
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -14,6 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
     ballistics.register(subparsers)
+    geometry.register(subparsers)
     return parser
 
 

@@ -1,0 +1,27 @@
+id: "hughes-057"
+name: "Hughes Precision 1/2-28 to 5/8-24 adapter"
+brand: "Hughes Precision"
+part_number: "057"
+kind: "adapter"
+barrel_threads:
+  1/2x28: {}
+can_thread: "5/8x24"
+
+dimensions:
+  barrel_thread_depth_mm: 16.75
+  seat_offset_mm: 5.08
+  can_thread_length_mm: 15.75
+  flange_od_mm: 20.62
+  bore_mm: 11.73
+
+provenance:
+  barrel_thread_depth_mm: { estimate: true, note: "Not published; SAAMI's .620 in thread plus 1 mm" }
+  seat_offset_mm: { estimate: true, note: "Not published; a .2 in flange assumed" }
+  can_thread_length_mm: { estimate: true, note: "Not published; SAAMI's .620 in 5/8-24 thread" }
+  flange_od_mm: { source: "maker", note: "OD 0.812 in" }
+  bore_mm: { source: "maker", note: "ID/Bore 0.462 in" }
+  barrel_threads: { source: "maker", note: "Female 1/2x28" }
+  can_thread: { source: "maker", note: "Male 5/8x24" }
+
+sources:
+  maker: { title: "Hughes Precision, 1/2-28 to 5/8-24 adapter", url: "https://hughesprecision.com/product/12-28-id-to-58-24-od-barrel-adapter-thread-converter" }

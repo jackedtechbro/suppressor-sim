@@ -1,0 +1,126 @@
+import json
+import math
+
+import numpy as np
+import pytest
+
+from conftest import EXAMPLES
+from ssim.cli import main
+from ssim.geometry import mesh as meshes
+from ssim.geometry.prep import prepare
+from ssim.geometry.solids import tube
+
+REQUIRED = ("muzzle_z_mm", "front_z_mm", "barrel_length_mm", "barrel_bore_mm")
+HUB = "generic:1/2x28:1-3/8x24"
+
+
+def codes(result):
+    return {i.code for i in result.issues}
+
+
+@pytest.mark.parametrize("name", ["bare", "traditional", "advanced-final"])
+def test_examples_keep_their_muzzle(name, tmp_path):
+    """The example cans hold their mounts already, so the barrel screws straight in."""
+    want = json.loads((EXAMPLES / name / "geometry.json").read_text())
+    can = EXAMPLES / name / "can.stl" if want["files"]["can"] else None
+    result = prepare(can, "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7)
+    assert result.ok
+    result.write(tmp_path)
+    got = json.loads((tmp_path / "geometry.json").read_text())
+    assert got["muzzle_z_mm"] == pytest.approx(want["muzzle_z_mm"], abs=0.501)
+    assert got["front_z_mm"] == pytest.approx(want["front_z_mm"], abs=0.01)
+    assert got["barrel_length_mm"] == want["barrel_length_mm"]
+    assert all(c["open_edges"] == 0 and c["signed_volume_mm3"] > 0 for c in got["mesh_check"].values())
+    assert all(s["status"] == "ok" for s in got["bore_clearance"])
+
+
+def test_stated_seat_is_exact():
+    result = prepare(EXAMPLES / "advanced-final" / "can.stl", "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7, seat_z=31.9)
+    assert result.geometry["muzzle_z_mm"] == 44.6
+
+
+def test_adapter_and_hub_can(hub_can, tmp_path):
+    result = prepare(hub_can, "9mm-luger", 406.4, [HUB], "1/2x28", 12.7)
+    assert result.ok and not result.geometry["warnings"]
+    g = result.geometry
+    # The barrel shoulder rests on the back of the 5.08 mm flange, and the flange on the can at z = 0.
+    assert g["barrel_shoulder_z_mm"] == pytest.approx(-5.08) and g["muzzle_z_mm"] == pytest.approx(-5.08 + 12.7)
+    assert g["rear_z_mm"] == pytest.approx(-5.08, abs=1e-3) and g["front_z_mm"] == pytest.approx(178, abs=0.01)
+    checks = result.write(tmp_path)
+    assert checks["can"]["open_edges"] == 0
+    assert checks["can"]["bbox_mm"][0][2] == pytest.approx(-5.08, abs=1e-3)
+    # One body: the flange, the thread and the can are joined, so the rear of the can is sealed around the barrel.
+    joined = meshes.repair(meshes.read_stl(tmp_path / "can.stl"))
+    assert len(meshes._shells(joined)) == 1
+    k = meshes.bore_profile(joined).at(np.arange(-4, 7, 0.5))
+    assert k.max() < 12.7 / 2
+    assert [s["where"] for s in g["bore_clearance"]][0] == HUB and len(g["bore_clearance"]) == 8
+
+
+def test_two_mounts_stack(hub_can):
+    result = prepare(hub_can, "300-blk", None, ["generic:1/2x28:5/8x24", "ecco-hub-direct"], "1/2x28")
+    first, second = result.geometry["mount"]["stack"]
+    assert result.ok and first["can_seat_z_mm"] == second["barrel_seat_z_mm"] == pytest.approx(-5.08)
+    assert result.geometry["barrel_shoulder_z_mm"] == first["barrel_seat_z_mm"]
+
+
+def test_muzzle_registering_mount(hub_can):
+    """A 13 mm thread in a 7/16 in deep mount rests on its muzzle and holds the shoulder 1.9 mm back."""
+    result = prepare(hub_can, "9mm-luger", 406.4, ["ecco-hub-direct-mr"], "M13.5x1LH", 13)
+    assert result.ok
+    assert result.geometry["muzzle_z_mm"] == pytest.approx(-5.08 + 11.11, abs=0.01)
+
+
+def test_bullet_clearance(hub_can, tmp_path):
+    small = prepare(hub_can, "9mm-luger", 406.4, ["dead-air-keymo-hub"], "1/2x28")
+    assert not small.ok and "bullet_contact" in codes(small)
+    fine = prepare(hub_can, "223-rem", 406.4, ["dead-air-keymo-hub"], "1/2x28")
+    # Its long flash hider reaches the first baffle of this short can.
+    assert fine.ok and codes(fine) == {"mount_overlap"}
+    measured = {"base": "dead-air-keymo-hub", "device": {"bore_mm": 9.6}}
+    tight = prepare(hub_can, "9mm-luger", 406.4, [measured], "1/2x28")
+    assert tight.ok and "tight_bore" in codes(tight)
+
+
+def test_wrong_thread_and_long_thread(hub_can):
+    direct = prepare(hub_can, "9mm-luger", 406.4, barrel_thread="1/2x28")
+    assert not direct.ok and any("1-3/8x24" in i.message for i in direct.issues)
+    assert "thread_too_long" in codes(prepare(hub_can, "9mm-luger", 406.4, [HUB], "1/2x28", 25))
+    with pytest.raises(ValueError, match="doesn't fit"):
+        prepare(hub_can, "9mm-luger", 406.4, [HUB], "5/8x24")
+
+
+def test_oversize_thread_hole_is_sealed(hub_can, tmp_path):
+    wide = meshes.read_solid(hub_can) - tube(-1, 12.7, 17.7)
+    meshes.write_stl(meshes.from_solid(wide), tmp_path / "wide.stl")
+    result = prepare(tmp_path / "wide.stl", "9mm-luger", 406.4, [HUB], "1/2x28", 12.7)
+    assert result.ok and "thread_sealed" in codes(result)
+    assert len(meshes._shells(result.can)) == 1
+
+
+def test_muzzle_override(hub_can):
+    result = prepare(hub_can, "9mm-luger", 406.4, [HUB], "1/2x28", 12.7, muzzle_z=10)
+    assert result.geometry["muzzle_z_mm"] == 10 and "muzzle_override" in codes(result)
+
+
+def test_barrel_matches_the_cartridge():
+    g = prepare(None, "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7)
+    low, high = g.barrel.vertices[:, 2].min(), g.barrel.vertices[:, 2].max()
+    assert (low, high) == (pytest.approx(12.7 - 406.4 - 6), pytest.approx(12.7))
+    assert g.geometry["barrel_bore_mm"] == pytest.approx(math.sqrt(4 * 0.0968 / math.pi) * 25.4, abs=1e-3)
+
+
+def test_command_line(hub_can, tmp_path, capsys):
+    out = tmp_path / "job"
+    assert main(["geometry", "prep", str(hub_can), "--cartridge", "9mm-luger", "--mount", HUB, "--out", str(out), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    written = json.loads((out / "geometry.json").read_text())
+    assert report["ok"] and all(written[k] is not None for k in REQUIRED)
+    bad = tmp_path / "bad"
+    assert main(["geometry", "prep", str(hub_can), "--cartridge", "9mm-luger", "--barrel-thread", "1/2x28", "--out", str(bad)]) == 1
+    assert not bad.exists()
+    capsys.readouterr()
+    assert main(["mounts", "list", "--json"]) == 0
+    assert {"dead-air-keymo-hub", HUB} <= {m["id"] for m in json.loads(capsys.readouterr().out)["mounts"]}
+    assert main(["mounts", "show", "ecco-hub-direct", "--barrel-thread", "5/8x24"]) == 0
+    assert main(["mounts", "schema"]) == 0

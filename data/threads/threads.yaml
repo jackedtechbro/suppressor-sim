@@ -1,0 +1,81 @@
+# Muzzle and can threads. Major diameter and pitch follow from the name; minor diameters are computed.
+# barrel_length is shoulder to muzzle, by cartridge class where it differs. Measure the real barrel when you can.
+sources:
+  saami:
+    title: ANSI/SAAMI Z299.6-2025, firearm sound suppressors, muzzle thread drawings
+    url: https://saami.org/wp-content/uploads/2025/07/SAAMI-Z299.6-202X-Suppressors-Approved-2025-07-30.pdf
+  capitol:
+    title: Capitol Armory, common thread pitches
+    url: https://www.capitolarmory.com/support/common-thread-pitches.html
+  capitol_guide:
+    title: Capitol Armory, suppressor thread pitch guide
+    url: https://www.capitolarmory.com/articles/suppressor-thread-pitch-guide
+  clarksville:
+    title: Clarksville Guns and Archery, NFA suppressor guide
+    url: https://clarksvillegunsandarchery.com/nfa-suppressor-guide
+  mygunlab:
+    title: My Gun Lab, AR-15 barrel thread size chart
+    url: https://mygunlab.com/blog/ar-15-barrel-thread-size-chart
+  downrange:
+    title: Downrange Products, 1/2-28 to 3/4-16 adapter
+    url: https://www.downrangeproductsco.com/product/12-x-28-to-34-x-16-barrel-thread-adapter-stainless-4073
+  ecco:
+    title: ECCO Machine, 1.375-24 Bravo (HUB) direct thread mounts
+    url: https://www.eccomachine.net/product/direct-thread-mounts
+  rugged:
+    title: Rugged Suppressors, HUB and universal mounts explained
+    url: https://www.ruggedsuppressors.com/blog/suppressor-hub-universal-mounts-explained.html
+
+threads:
+  - { id: 1/2x28, name: "1/2-28 UNEF", major_in: 0.5, tpi: 28, hand: right, source: saami, aliases: [".5x28"],
+      typical_use: ".22 LR, 9mm, 5.56",
+      barrel_length: { mm: 15.75, source: saami, note: ".620 - .010 in, centerfire rifle to .225 bore",
+        by_class: { rimfire: { mm: 10.67, source: saami, note: ".420 - .010 in" }, pistol: { mm: 11.18, source: saami, note: ".440 - .010 in, to .355 bore" } } } }
+  - { id: 5/8x24, name: "5/8-24 UNEF", major_in: 0.625, tpi: 24, hand: right, source: saami, aliases: [".625x24"],
+      typical_use: ".30 cal rifle",
+      barrel_length: { mm: 15.75, source: saami, note: ".620 - .010 in" } }
+  - { id: 9/16x24, name: "9/16-24 UNEF", major_in: 0.5625, tpi: 24, hand: right, source: saami, aliases: [".5625x24"],
+      typical_use: ".40 S&W, 10mm",
+      barrel_length: { mm: 11.43, source: saami, note: ".450 - .010 in" } }
+  - { id: 9/16x24LH, name: "9/16-24 LH", major_in: 0.5625, tpi: 24, hand: left, source: capitol, aliases: [".5625x24LH"],
+      typical_use: "FN FNC, FN FAL",
+      barrel_length: { mm: 12.7, estimate: true, note: "Common 0.5 in" } }
+  - { id: 11/16x24, name: "11/16-24 UNEF", major_in: 0.6875, tpi: 24, hand: right, source: saami, aliases: [".6875x24"],
+      typical_use: "Large-bore rifle to .450",
+      barrel_length: { mm: 15.24, source: saami, note: ".600 - .010 in" } }
+  - { id: 3/4x24, name: "3/4-24 UNS", major_in: 0.75, tpi: 24, hand: right, source: saami, aliases: [".75x24"],
+      typical_use: "Heavy rifle to .450",
+      barrel_length: { mm: 15.75, source: saami, note: ".620 - .010 in" } }
+  - { id: 3/4x16, name: "3/4-16 UNF", major_in: 0.75, tpi: 16, hand: right, source: downrange, aliases: [".75x16"],
+      typical_use: "Oil-filter and solvent-trap style cans, adapters",
+      barrel_length: { mm: 15.9, estimate: true, note: "Assumed 0.625 in, like other 3/4 in threads" } }
+  - { id: .578x28, name: ".578-28 UNS", major_in: 0.578, tpi: 28, hand: right, source: capitol, aliases: ["0.578x28"],
+      typical_use: ".45 ACP",
+      barrel_length: { mm: 11.4, estimate: true, note: "Assumed equal to SAAMI's 9/16-24 pistol thread, .450 in" } }
+  - { id: 1/2x36, name: "1/2-36", major_in: 0.5, tpi: 36, hand: right, source: capitol, aliases: [".5x36"],
+      typical_use: "Some 9mm AR and Colt-pattern barrels",
+      barrel_length: { mm: 12.7, estimate: true, note: "Common 0.5 in" } }
+  - { id: 3/8x24, name: "3/8-24 UNF", major_in: 0.375, tpi: 24, hand: right, source: clarksville, aliases: [".375x24"],
+      typical_use: ".22 LR pistols such as the M&P22 Compact",
+      barrel_length: { mm: 9.5, estimate: true, note: "Assumed one diameter" } }
+  - { id: 5/8x32, name: "5/8-32", major_in: 0.625, tpi: 32, hand: right, source: mygunlab, aliases: [".625x32"],
+      typical_use: ".450 Bushmaster, .458 SOCOM",
+      barrel_length: { mm: 15.75, estimate: true, note: "Assumed equal to SAAMI's 5/8-24" } }
+  - { id: M13.5x1LH, name: "M13.5x1 LH", major_mm: 13.5, pitch_mm: 1, hand: left, source: capitol_guide,
+      typical_use: "European 9mm pistols, SIG MPX",
+      barrel_length: { mm: 11, estimate: true, note: "Assumed; fits ECCO's 7/16 in face mount" } }
+  - { id: M14x1LH, name: "M14x1 LH", major_mm: 14, pitch_mm: 1, hand: left, source: capitol,
+      typical_use: "AK 7.62x39",
+      barrel_length: { mm: 12.7, estimate: true, note: "Assumed; matches ECCO's 1/2 in face mount" } }
+  - { id: M15x1, name: "M15x1", major_mm: 15, pitch_mm: 1, hand: right, source: capitol_guide,
+      typical_use: "HK 33, 93, 91 and G3",
+      barrel_length: { mm: 12.7, estimate: true, note: "Assumed; matches ECCO's 1/2 in face mount" } }
+  - { id: M16x1LH, name: "M16x1 LH", major_mm: 16, pitch_mm: 1, hand: left, source: ecco,
+      typical_use: ".45 ACP, KRISS Vector",
+      barrel_length: { mm: 11, estimate: true, note: "Assumed; fits ECCO's 7/16 in face mount" } }
+  - { id: M18x1, name: "M18x1", major_mm: 18, pitch_mm: 1, hand: right, source: capitol_guide,
+      typical_use: "Sako TRG, Tikka T3x, some Blaser R8",
+      barrel_length: { mm: 18, estimate: true, note: "Assumed equal to SAAMI's M18x1.5, .710 in" } }
+  - { id: 1-3/8x24, name: "1-3/8-24 (HUB)", major_in: 1.375, tpi: 24, hand: right, source: rugged, aliases: ["1.375x24", "HUB", "Bravo"],
+      typical_use: "Can side of HUB mounts",
+      barrel_length: { mm: 10.92, source: ecco, note: "Male thread length .43 in on a HUB mount; not a barrel thread" } }

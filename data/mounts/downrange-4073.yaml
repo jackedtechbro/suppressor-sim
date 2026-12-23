@@ -1,0 +1,27 @@
+id: "downrange-4073"
+name: "Downrange Products 1/2-28 to 3/4-16 adapter"
+brand: "Downrange Products"
+part_number: "4073"
+kind: "adapter"
+barrel_threads:
+  1/2x28: {}
+can_thread: "3/4x16"
+
+dimensions:
+  barrel_thread_depth_mm: 16.75
+  seat_offset_mm: 5.08
+  can_thread_length_mm: 15.88
+  flange_od_mm: 25.15
+  bore_mm: 11.7
+
+provenance:
+  barrel_thread_depth_mm: { estimate: true, note: "Not published; SAAMI's .620 in thread plus 1 mm" }
+  seat_offset_mm: { estimate: true, note: "Published length .825 in split as a .2 in flange and .625 in thread", source: "maker" }
+  can_thread_length_mm: { estimate: true, note: "Published length .825 in split as a .2 in flange and .625 in thread", source: "maker" }
+  flange_od_mm: { source: "maker", note: ".990 large diameter" }
+  bore_mm: { estimate: true, note: "Not published; bored to the 1/2-28 minor diameter" }
+  barrel_threads: { source: "maker", note: "Female 1/2x28" }
+  can_thread: { source: "maker", note: "Male 3/4x16" }
+
+sources:
+  maker: { title: "Downrange Products, 1/2-28 to 3/4-16 adapter", url: "https://www.downrangeproductsco.com/product/12-x-28-to-34-x-16-barrel-thread-adapter-stainless-4073" }
