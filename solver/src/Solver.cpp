@@ -57,7 +57,9 @@ Solver::Solver ()
         pp.query("out", m_out);
         pp.query("rho_min", m_rho_min);
         pp.query("p_min", m_p_min);
-        std::string lim = "vanleer", scheme = "hancock";
+        std::string lim = "vanleer", scheme = "hancock", flux = "hllc";
+        pp.query("flux", flux);
+        m_hll = flux == "hll";
         pp.query("limiter", lim);
         pp.query("scheme", scheme);
         m_limiter = lim == "minmod" ? LIM_MINMOD : lim == "vanleer" ? LIM_VANLEER : LIM_NONE;
@@ -413,6 +415,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
     const Eos eos = m_eos;
     const int lim = m_limiter;
     const Real rmin = m_rho_min, pmin = m_p_min;
+    const bool use_hll = m_hll;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel
 #endif
@@ -500,7 +503,8 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         }
                         l[QY] = amrex::min(amrex::max(l[QY], Real(0)), Real(1));
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
-                        hllc(lf ? l : r, rf ? r : l, d, f, eos);
+                        if (use_hll) { hll(lf ? l : r, rf ? r : l, d, f, eos); }
+                        else { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
                     }
                     for (int m = 0; m < NCONS; ++m) { F(i,j,k,m) = area * f[m]; }
                 });

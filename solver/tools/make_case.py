@@ -46,6 +46,7 @@ def main():
     ap.add_argument("--field-switch", type=float, default=1e-3, help="s after which the late interval applies")
     ap.add_argument("--field-level", type=int, default=4)
     ap.add_argument("--max-wall", type=float, default=6 * 3600, help="s")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra input line")
     a = ap.parse_args()
 
     g = json.loads((a.geometry / "geometry.json").read_text())
@@ -118,6 +119,8 @@ def main():
         p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle}
     p["probe.names"] = list(probes)
     p |= {f"probe.{k}": v for k, v in probes.items()}
+
+    p |= dict(kv.split("=", 1) for kv in a.set)
 
     a.output.parent.mkdir(parents=True, exist_ok=True)
     fmt = lambda v: f"{v:.10g}" if isinstance(v, float) else str(v)

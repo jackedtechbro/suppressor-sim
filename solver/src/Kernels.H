@@ -83,6 +83,25 @@ void hllc (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eo
     }
 }
 
+// HLL with the wave speeds of OpenFOAM's Kurganov flux. It smears shear layers, so it's here for comparisons.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void hll (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eos const& eos) noexcept
+{
+    using amrex::Real;
+    const int n = QU + d;
+    const Real cl = std::sqrt(eos.sound2(l[QRHO], l[QP], l[QY])), cr = std::sqrt(eos.sound2(r[QRHO], r[QP], r[QY]));
+    const Real ap = amrex::max(l[n] + cl, r[n] + cr, Real(0)), am = amrex::min(l[n] - cl, r[n] - cr, Real(0));
+    Real Ul[NCONS], Ur[NCONS];
+    prim_to_cons(l, Ul, eos);
+    prim_to_cons(r, Ur, eos);
+    for (int m = 0; m < NCONS; ++m) {
+        Real fl = Ul[m] * l[n], fr = Ur[m] * r[n];
+        if (m == UMX + d) { fl += l[QP]; fr += r[QP]; }
+        if (m == UE) { fl += l[QP] * l[n]; fr += r[QP] * r[n]; }
+        F[m] = (ap * fl - am * fr + ap * am * (Ur[m] - Ul[m])) / (ap - am);
+    }
+}
+
 // Exact Riemann pressure at a slip wall; un is the gas speed into the wall, relative to it.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real wall_pressure (amrex::Real const* q, amrex::Real un, Eos const& eos) noexcept

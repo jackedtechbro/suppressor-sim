@@ -96,7 +96,7 @@ private:
     std::vector<amrex::Real> m_field_box;
     amrex::Real m_field_dt = 4e-5, m_field_dt_late = 2.5e-4, m_field_switch = 1e-3;
     int m_field_level = 0, m_nfield = 0;
-    bool m_rk2 = false, m_still = false;
+    bool m_rk2 = false, m_hll = false, m_still = false;
     long m_fixes = 0;
     std::string m_out = "runs/out";
     std::ofstream m_probe_file, m_diag_file;
