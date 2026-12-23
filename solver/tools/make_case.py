@@ -56,6 +56,8 @@ def main():
     breech = muzzle - g["barrel_length_mm"] / 1e3
     has_can = (a.geometry / "can.stl").exists()
     exit_z = g["front_z_mm"] / 1e3 if has_can else muzzle
+    # A joined mount can stick out behind the can's rear face.
+    rear = min(0.0, (g.get("rear_z_mm") or 0) / 1e3) - 0.002
     # Every variant is meshed as far as the longest can, like the kit.
     ref = max(exit_z, muzzle + 0.1653)
     zlo = breech - 0.03
@@ -72,7 +74,7 @@ def main():
         "bore": ("cyl", [g["barrel_bore_mm"] / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
     }
     if has_can:
-        zones["can"] = ("cyl", [outer_radius(a.geometry / "can.stl") + 0.001, -0.002, exit_z + 0.002], a.fine_level)
+        zones["can"] = ("cyl", [outer_radius(a.geometry / "can.stl") + 0.001, rear, exit_z + 0.002], a.fine_level)
     if a.path_level:
         zones["path"] = ("cyl", [0.009, exit_z - 0.005, exit_z + a.path_length], a.path_level)
 
@@ -104,7 +106,7 @@ def main():
         p[f"refine.{name}.level"] = level
     if a.field_dt > 0:
         r = zones["can"][1][0] if has_can else 0.025
-        p |= {"field.box": [-r, -r, min(-0.002, muzzle - 0.02), r, r, exit_z + 0.03], "field.level": a.field_level,
+        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.02), r, r, exit_z + 0.03], "field.level": a.field_level,
               "field.dt": a.field_dt, "field.dt_late": a.field_dt_late, "field.switch_time": a.field_switch}
     if a.mode == "kit":
         m = json.loads((ROOT / "reference/openfoam-kit/summary.json").read_text())["bare"]["muzzle_state"]
