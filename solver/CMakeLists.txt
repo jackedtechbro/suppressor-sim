@@ -12,7 +12,8 @@ option(AMReX_MPI "MPI" OFF)
 
 set(AMReX_SPACEDIM 3)
 set(AMReX_PRECISION DOUBLE)
-set(AMReX_EB ON)
+# The solver builds its own cut cells: AMReX's cannot move or hold several thin walls per cell.
+set(AMReX_EB OFF)
 set(AMReX_FORTRAN OFF)
 set(AMReX_LINEAR_SOLVERS OFF)
 set(AMReX_PARTICLES OFF)
@@ -26,3 +27,11 @@ FetchContent_Declare(
   GIT_TAG db5d6cd20249c0a559d10361e5b5c05d45b3e9eb # 26.12
 )
 FetchContent_MakeAvailable(amrex)
+
+add_executable(ssim_solver
+  src/main.cpp src/Solver.cpp src/Geometry.cpp src/Output.cpp
+  src/Solid.cpp src/Bullet.cpp src/Json.cpp
+)
+target_compile_features(ssim_solver PRIVATE cxx_std_20)
+target_link_libraries(ssim_solver PRIVATE AMReX::amrex)
+target_compile_options(ssim_solver PRIVATE -fno-math-errno -fno-trapping-math)
