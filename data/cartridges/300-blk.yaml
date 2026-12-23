@@ -1,0 +1,89 @@
+id: 300-blk
+name: .300 AAC Blackout
+
+dimensions:
+  case_capacity_grH2O: 25.1
+  case_length_in: 1.368
+  max_average_pressure_psi: 55000
+  bore_diameter_in: 0.3
+  groove_diameter_in: 0.308
+  bore_groove_area_in2: 0.0737
+  twist_in: 8
+  test_barrel_in: 16.0
+  default_barrel_in: 16.0
+
+# Resistance is a pressure on the bore area.
+model:
+  start_pressure_MPa: 8
+  engraving_pressure_MPa: 23.58
+  engraving_length_mm: 6
+  bore_friction_MPa: 19.69
+  primer_gas_mg: 5
+  heat_loss_factor: 0.5774
+  burn_rate_multiplier: 1.0
+
+provenance:
+  case_capacity_grH2O: { kind: estimated, note: "Wikipedia infobox value, marked there as unreferenced" }
+  case_length_in: { kind: published, source: saami, note: "PDF page 115, maximum" }
+  max_average_pressure_psi: { kind: published, source: saami, note: "PDF page 31, transducer" }
+  bore_diameter_in: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
+  groove_diameter_in: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
+  bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
+  twist_in: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
+  test_barrel_in: { kind: published, source: saami, note: "SAAMI pages 242 and 315; the manual names a 16 in barrel for this powder's 150 gr load, p. 12" }
+  default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
+  start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
+  engraving_pressure_MPa: { kind: fitted, note: "To the loads below" }
+  engraving_length_mm: { kind: estimated, note: "Assumed, about one bearing length" }
+  bore_friction_MPa: { kind: fitted, note: "To the loads below" }
+  primer_gas_mg: { kind: estimated, note: "Assumed; its effect is absorbed by the fitted burn rate" }
+  heat_loss_factor: { kind: fitted, note: "Multiplier on Nordheim convective loss, to the loads below" }
+  burn_rate_multiplier: { kind: estimated, note: "Multiplier on the powder burn rate in this case" }
+
+sources:
+  saami:
+    title: SAAMI Z299.4-2025, centerfire rifle
+    url: https://saami.org/wp-content/uploads/2026/04/SAAMI-Z299.4-CFR-2025-Centerfire-Rifle-Approved-2-10-2025-2026-04-27.pdf
+  shooters_world:
+    title: Shooters World Handgun and Rifle Load Data manual (2022)
+    url: https://shootersworldpowder.com/wp-content/uploads/shooters-world-manual.pdf
+  jbm:
+    title: JBM Ballistics bullet length list (archived 2020-12-26)
+    url: https://web.archive.org/web/20201226105529/http://www.jbmballistics.com/ballistics/lengths/lengths.shtml
+
+# Nose shape is estimated from bullet type. It sets the outline the solver sees.
+bullets:
+  smk-125:
+    name: Sierra 125 gr OTM
+    weight_gr: 125
+    diameter_in: 0.308
+    length_in: 1.183
+    length_kind: estimated
+    length_note: "JBM value for the Sierra 125 gr OTM; the load table only says HP"
+    nose: { shape: ogive, length_in: 0.6, meplat_in: 0.06 }
+    base: { shape: flat }
+  hpbt-208:
+    name: Hornady HPBT 208 gr
+    weight_gr: 208
+    diameter_in: 0.308
+    length_in: 1.377
+    length_kind: estimated
+    length_note: "From mass, nose shape and a mean density"
+    nose: { shape: ogive, length_in: 0.75, meplat_in: 0.06 }
+    base: { shape: boat_tail, tail_length_in: 0.17, tail_diameter_in: 0.25 }
+  smk-220:
+    name: Sierra MatchKing 220 gr
+    weight_gr: 220
+    diameter_in: 0.308
+    length_in: 1.489
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: ogive, length_in: 0.72, meplat_in: 0.07 }
+    base: { shape: boat_tail, tail_length_in: 0.17, tail_diameter_in: 0.25 }
+
+loads:
+  - { id: 125-super-socom-start, bullet: smk-125, powder: sw-socom, charge_gr: 16.0, overall_length_in: 2.245, velocity_fps: 1784, pressure_psi: null, source: shooters_world, page: "p. 33" }
+  - { id: 125-super-socom-max, bullet: smk-125, powder: sw-socom, charge_gr: 21.0, overall_length_in: 2.245, velocity_fps: 2184, pressure_psi: 39970, source: shooters_world, page: "p. 33" }
+  - { id: 208-sub-socom-max, bullet: hpbt-208, powder: sw-socom, charge_gr: 11.0, overall_length_in: 2.24, velocity_fps: 1075, pressure_psi: 19700, source: shooters_world, page: "p. 33" }
+  - { id: 220-sub-socom-start, bullet: smk-220, powder: sw-socom, charge_gr: 10.0, overall_length_in: 2.245, velocity_fps: 1013, pressure_psi: null, source: shooters_world, page: "p. 33" }
+  - { id: 220-sub-socom-max, bullet: smk-220, powder: sw-socom, charge_gr: 14.4, overall_length_in: 2.245, velocity_fps: 1433, pressure_psi: 42245, source: shooters_world, page: "p. 33" }

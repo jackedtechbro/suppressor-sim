@@ -5,7 +5,11 @@ description = "3D bullet-in-can suppressor simulator: barrel model, job runner a
 readme = "README.md"
 requires-python = "==3.12.*"
 classifiers = ["Private :: Do Not Upload"]
-dependencies = []
+dependencies = [
+    "numpy>=2.5.5",
+    "pyyaml>=6.0.5",
+    "scipy>=1.18.1",
+]
 
 [project.scripts]
 ssim = "ssim.cli:main"
@@ -13,3 +17,8 @@ ssim = "ssim.cli:main"
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

@@ -1,0 +1,39 @@
+id: rimfire-generic
+name: Generic .22 LR rimfire powder
+base: unknown
+grain: unknown
+
+thermochemistry:
+  impetus_J_per_kg: 1076000
+  flame_temperature_K: 3319
+  covolume_m3_per_kg: 0.001008
+  gamma: 1.2238
+  solid_density_kg_per_m3: 1652
+  molar_mass_kg_per_mol: 0.02565
+
+# Vieille's law with the web folded into the rate: d(burnt)/dt = rate (P/100 MPa)^n (1 + deterrence burnt) (1 - burnt)^taper
+burn:
+  rate_at_100MPa_per_s: 4684
+  pressure_exponent: 0.8981
+  deterrence: 1.338
+  grain_taper: 0.5957
+
+provenance:
+  impetus_J_per_kg: { kind: estimated, source: pibs, note: "Composition unknown, no published values for this powder; M2 (19.5 % nitroglycerin) used" }
+  flame_temperature_K: { kind: estimated, source: pibs, note: "Composition unknown, no published values for this powder; M2 (19.5 % nitroglycerin) used" }
+  covolume_m3_per_kg: { kind: estimated, source: pibs, note: "Composition unknown, no published values for this powder; M2 (19.5 % nitroglycerin) used" }
+  gamma: { kind: estimated, source: pibs, note: "Composition unknown, no published values for this powder; M2 (19.5 % nitroglycerin) used" }
+  solid_density_kg_per_m3: { kind: estimated, source: pibs, note: "Composition unknown, no published values for this powder; M2 (19.5 % nitroglycerin) used" }
+  molar_mass_kg_per_mol: { kind: estimated, note: "Follows from impetus and flame temperature" }
+  pressure_exponent: { kind: fitted, source: pibs, note: "Prior 0.9, between WC 846 (0.81) and M2 (0.93)" }
+  rate_at_100MPa_per_s: { kind: fitted, note: "To Ballistics By The Inch velocities, with an unverified 1.2 gr charge" }
+  deterrence: { kind: fitted, note: "To Ballistics By The Inch velocities, with an unverified 1.2 gr charge" }
+  grain_taper: { kind: fitted, note: "To Ballistics By The Inch velocities, with an unverified 1.2 gr charge. Starts at a flattened sphere" }
+
+sources:
+  pibs:
+    title: PIBS propellants.csv (citing AMCP 706-150 and ADA086093)
+    url: https://github.com/Prethea-Phoenixia/Phoenix-s-Interior-Ballistic-Solver-PIBS/blob/c78cfa9345d77d06da951bcae3eac23b7d771b5a/pibs/ballistics/resource/propellants.csv
+  lovex_sds:
+    title: Lovex double-base powder safety data sheet (nitroglycerin up to 51 %)
+    url: https://shootersworldpowder.com/wp-content/uploads/2022/06/MSDS-Download.pdf

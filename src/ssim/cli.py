@@ -1,20 +1,30 @@
 import argparse
+import sys
 from collections.abc import Sequence
 
 from ssim import __version__
+from ssim.ballistics import commands as ballistics
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ssim",
-        description="3D bullet-in-can suppressor simulator. No commands are implemented yet.",
+        description="3D bullet-in-can suppressor simulator.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subparsers = parser.add_subparsers(dest="command")
+    ballistics.register(subparsers)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
-    parser.print_help()
-    return 0
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        return args.run(args)
+    except (ValueError, FileNotFoundError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2

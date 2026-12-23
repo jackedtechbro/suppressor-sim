@@ -1,0 +1,90 @@
+id: 40-sw
+name: .40 S&W
+
+dimensions:
+  case_capacity_grH2O: 19.3
+  case_length_in: 0.85
+  max_average_pressure_psi: 35000
+  bore_diameter_in: 0.39
+  groove_diameter_in: 0.4005
+  bore_groove_area_in2: 0.1232
+  twist_in: 16
+  test_barrel_in: 4.0
+  default_barrel_in: 16.0
+
+# Resistance is a pressure on the bore area.
+model:
+  start_pressure_MPa: 5
+  engraving_pressure_MPa: 24.97
+  engraving_length_mm: 5
+  bore_friction_MPa: 2.667
+  primer_gas_mg: 3
+  heat_loss_factor: 0.9413
+  burn_rate_multiplier: 0.8335
+
+provenance:
+  case_capacity_grH2O: { kind: published, source: wikipedia }
+  case_length_in: { kind: published, source: saami, note: "PDF page 52, maximum" }
+  max_average_pressure_psi: { kind: published, source: saami, note: "PDF page 22, transducer" }
+  bore_diameter_in: { kind: published, source: saami, note: "PDF page 52, minimum barrel" }
+  groove_diameter_in: { kind: published, source: saami, note: "PDF page 52, minimum barrel" }
+  bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 52, minimum barrel" }
+  twist_in: { kind: published, source: saami, note: "PDF page 52, minimum barrel" }
+  test_barrel_in: { kind: published, source: saami, note: "SAAMI page 148; the manual doesn't state its barrel, so the SAAMI test barrel is assumed" }
+  default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
+  start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
+  engraving_pressure_MPa: { kind: fitted, note: "To the loads below" }
+  engraving_length_mm: { kind: estimated, note: "Assumed, about one bearing length" }
+  bore_friction_MPa: { kind: fitted, note: "To the loads below" }
+  primer_gas_mg: { kind: estimated, note: "Assumed; its effect is absorbed by the fitted burn rate" }
+  heat_loss_factor: { kind: fitted, note: "Multiplier on Nordheim convective loss, to the loads below" }
+  burn_rate_multiplier: { kind: fitted, note: "Multiplier on the powder burn rate in this case" }
+
+sources:
+  saami:
+    title: SAAMI Z299.3-2022, centerfire pistol and revolver
+    url: https://saami.org/wp-content/uploads/2025/05/SAAMI-Z299.3-2022-Centerfire-Pistol-Revolver-Approved-12-13-2022.pdf
+  shooters_world:
+    title: Shooters World Handgun and Rifle Load Data manual (2022)
+    url: https://shootersworldpowder.com/wp-content/uploads/shooters-world-manual.pdf
+  jbm:
+    title: JBM Ballistics bullet length list (archived 2020-12-26)
+    url: https://web.archive.org/web/20201226105529/http://www.jbmballistics.com/ballistics/lengths/lengths.shtml
+  wikipedia:
+    title: .40 S&W, infobox
+    url: https://en.wikipedia.org/wiki/.40_S%26W
+  bbti:
+    title: Ballistics By The Inch, results by barrel length
+    url: http://www.ballisticsbytheinch.com/40sw.html
+
+# Nose shape is estimated from bullet type. It sets the outline the solver sees.
+bullets:
+  xtp-155:
+    name: Hornady XTP 155 gr
+    weight_gr: 155
+    diameter_in: 0.4
+    length_in: 0.556
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: hollow_point, length_in: 0.28, meplat_in: 0.22 }
+    base: { shape: flat }
+  xtp-180:
+    name: Hornady XTP 180 gr
+    weight_gr: 180
+    diameter_in: 0.4
+    length_in: 0.624
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: hollow_point, length_in: 0.28, meplat_in: 0.22 }
+    base: { shape: flat }
+
+loads:
+  - { id: 155-xtp-ultimate-start, bullet: xtp-155, powder: sw-ultimate-pistol, charge_gr: 4.6, overall_length_in: 1.125, velocity_fps: 682, pressure_psi: null, source: shooters_world, page: "p. 27" }
+  - { id: 155-xtp-ultimate-max, bullet: xtp-155, powder: sw-ultimate-pistol, charge_gr: 7.7, overall_length_in: 1.125, velocity_fps: 1232, pressure_psi: 31800, source: shooters_world, page: "p. 27" }
+  - { id: 180-xtp-ultimate-start, bullet: xtp-180, powder: sw-ultimate-pistol, charge_gr: 4.0, overall_length_in: 1.125, velocity_fps: 618, pressure_psi: null, source: shooters_world, page: "p. 27" }
+  - { id: 180-xtp-ultimate-max, bullet: xtp-180, powder: sw-ultimate-pistol, charge_gr: 6.4, overall_length_in: 1.125, velocity_fps: 1081, pressure_psi: 34700, source: shooters_world, page: "p. 27" }
+
+# Similar factory rounds from two barrel lengths. They fix how much speed a longer barrel adds.
+barrel_gains:
+  - { load: 155-xtp-ultimate-max, round: Federal 155 gr Hydra-Shok, barrel_in: 16, reference_in: 4, velocity_fps: 1317, reference_velocity_fps: 1126, source: bbti }
+  - { load: 180-xtp-ultimate-max, round: Federal 180 gr Hydra-Shok, barrel_in: 16, reference_in: 4, velocity_fps: 1175, reference_velocity_fps: 1022, source: bbti }

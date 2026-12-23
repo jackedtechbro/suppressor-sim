@@ -1,0 +1,118 @@
+id: 9mm-luger
+name: 9mm Luger
+
+dimensions:
+  case_capacity_grH2O: 13.9
+  case_length_in: 0.754
+  max_average_pressure_psi: 35000
+  bore_diameter_in: 0.346
+  groove_diameter_in: 0.355
+  bore_groove_area_in2: 0.0968
+  twist_in: 10
+  test_barrel_in: 4.0
+  default_barrel_in: 16.0
+
+# Resistance is a pressure on the bore area.
+model:
+  start_pressure_MPa: 5
+  engraving_pressure_MPa: 73.59
+  engraving_length_mm: 5
+  bore_friction_MPa: 4.194
+  primer_gas_mg: 3
+  heat_loss_factor: 1.006
+  burn_rate_multiplier: 0.8809
+
+provenance:
+  case_capacity_grH2O: { kind: published, source: grt, note: "CIP case volume; Wikipedia gives 0.862 cm3, or 13.3 gr" }
+  case_length_in: { kind: published, source: saami, note: "PDF page 33, maximum" }
+  max_average_pressure_psi: { kind: published, source: saami, note: "PDF page 18, transducer" }
+  bore_diameter_in: { kind: published, source: saami, note: "PDF page 33, minimum barrel" }
+  groove_diameter_in: { kind: published, source: saami, note: "PDF page 33, minimum barrel" }
+  bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 33, minimum barrel" }
+  twist_in: { kind: published, source: saami, note: "PDF page 33, minimum barrel" }
+  test_barrel_in: { kind: published, source: saami, note: "PDF page 139; the manual doesn't state its barrel, so the SAAMI test barrel is assumed" }
+  default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
+  start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
+  engraving_pressure_MPa: { kind: fitted, note: "To the loads below" }
+  engraving_length_mm: { kind: estimated, note: "Assumed, about one bearing length" }
+  bore_friction_MPa: { kind: fitted, note: "To the loads below" }
+  primer_gas_mg: { kind: estimated, note: "Assumed; its effect is absorbed by the fitted burn rate" }
+  heat_loss_factor: { kind: fitted, note: "Multiplier on Nordheim convective loss, to the loads below" }
+  burn_rate_multiplier: { kind: fitted, note: "Multiplier on the powder burn rate in this case" }
+
+sources:
+  saami:
+    title: SAAMI Z299.3-2022, centerfire pistol and revolver
+    url: https://saami.org/wp-content/uploads/2025/05/SAAMI-Z299.3-2022-Centerfire-Pistol-Revolver-Approved-12-13-2022.pdf
+  shooters_world:
+    title: Shooters World Handgun and Rifle Load Data manual (2022)
+    url: https://shootersworldpowder.com/wp-content/uploads/shooters-world-manual.pdf
+  jbm:
+    title: JBM Ballistics bullet length list (archived 2020-12-26)
+    url: https://web.archive.org/web/20201226105529/http://www.jbmballistics.com/ballistics/lengths/lengths.shtml
+  grt:
+    title: GRT community database, 9 mm Luger caliber file (CC0)
+    url: https://github.com/zen/grt_databases
+  bbti:
+    title: Ballistics By The Inch, results by barrel length
+    url: http://www.ballisticsbytheinch.com/9luger.html
+
+# Nose shape is estimated from bullet type. It sets the outline the solver sees.
+bullets:
+  xtp-115:
+    name: Hornady XTP 115 gr
+    weight_gr: 115
+    diameter_in: 0.355
+    length_in: 0.538
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: hollow_point, length_in: 0.25, meplat_in: 0.18 }
+    base: { shape: flat }
+  fmj-115:
+    name: Winchester FMJ 115 gr
+    weight_gr: 115
+    diameter_in: 0.355
+    length_in: 0.567
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: round, length_in: 0.33, meplat_in: 0.1 }
+    base: { shape: flat }
+  xtp-124:
+    name: Hornady XTP 124 gr
+    weight_gr: 124
+    diameter_in: 0.355
+    length_in: 0.5645
+    length_kind: estimated
+    length_note: "Interpolated from the 115 and 147 gr XTP. JBM lists 0.603, which the mass rules out"
+    nose: { shape: hollow_point, length_in: 0.25, meplat_in: 0.18 }
+    base: { shape: flat }
+  xtp-147:
+    name: Hornady XTP 147 gr
+    weight_gr: 147
+    diameter_in: 0.355
+    length_in: 0.655
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: hollow_point, length_in: 0.27, meplat_in: 0.2 }
+    base: { shape: flat }
+
+loads:
+  - { id: 115-xtp-ultimate-start, bullet: xtp-115, powder: sw-ultimate-pistol, charge_gr: 4.7, overall_length_in: 1.075, velocity_fps: 975, pressure_psi: null, source: shooters_world, page: "p. 26" }
+  - { id: 115-xtp-ultimate-max, bullet: xtp-115, powder: sw-ultimate-pistol, charge_gr: 5.7, overall_length_in: 1.075, velocity_fps: 1188, pressure_psi: 34300, source: shooters_world, page: "p. 26" }
+  - { id: 115-fmj-ultimate-start, bullet: fmj-115, powder: sw-ultimate-pistol, charge_gr: 4.6, overall_length_in: 1.16, velocity_fps: 927, pressure_psi: null, source: shooters_world, page: "p. 26" }
+  - { id: 115-fmj-ultimate-max, bullet: fmj-115, powder: sw-ultimate-pistol, charge_gr: 6.4, overall_length_in: 1.16, velocity_fps: 1237, pressure_psi: 34500, source: shooters_world, page: "p. 26" }
+  - { id: 124-xtp-ultimate-start, bullet: xtp-124, powder: sw-ultimate-pistol, charge_gr: 4.3, overall_length_in: 1.06, velocity_fps: 902, pressure_psi: null, source: shooters_world, page: "p. 26" }
+  - { id: 124-xtp-ultimate-max, bullet: xtp-124, powder: sw-ultimate-pistol, charge_gr: 5.5, overall_length_in: 1.06, velocity_fps: 1163, pressure_psi: 34344, source: shooters_world, page: "p. 26" }
+  - { id: 147-xtp-ultimate-max, bullet: xtp-147, powder: sw-ultimate-pistol, charge_gr: 4.5, overall_length_in: 1.1, velocity_fps: 995, pressure_psi: 34269, source: shooters_world, page: "p. 26" }
+  - { id: 115-xtp-auto-start, bullet: xtp-115, powder: sw-auto-pistol, charge_gr: 5.0, overall_length_in: 1.075, velocity_fps: 925, pressure_psi: null, source: shooters_world, page: "p. 28" }
+  - { id: 115-xtp-auto-max, bullet: xtp-115, powder: sw-auto-pistol, charge_gr: 6.4, overall_length_in: 1.075, velocity_fps: 1189, pressure_psi: 34943, source: shooters_world, page: "p. 28" }
+  - { id: 124-xtp-auto-start, bullet: xtp-124, powder: sw-auto-pistol, charge_gr: 4.8, overall_length_in: 1.06, velocity_fps: 916, pressure_psi: null, source: shooters_world, page: "p. 28" }
+  - { id: 124-xtp-auto-max, bullet: xtp-124, powder: sw-auto-pistol, charge_gr: 5.7, overall_length_in: 1.06, velocity_fps: 1079, pressure_psi: 34739, source: shooters_world, page: "p. 28" }
+  - { id: 147-xtp-auto-start, bullet: xtp-147, powder: sw-auto-pistol, charge_gr: 4.0, overall_length_in: 1.1, velocity_fps: 752, pressure_psi: null, source: shooters_world, page: "p. 28" }
+  - { id: 147-xtp-auto-max, bullet: xtp-147, powder: sw-auto-pistol, charge_gr: 5.2, overall_length_in: 1.1, velocity_fps: 969, pressure_psi: 35000, source: shooters_world, page: "p. 28" }
+
+# Similar factory rounds from two barrel lengths. They fix how much speed a longer barrel adds.
+barrel_gains:
+  - { load: 115-xtp-ultimate-max, round: Federal 115 gr JHP, barrel_in: 16, reference_in: 4, velocity_fps: 1295, reference_velocity_fps: 1094, source: bbti }
+  - { load: 124-xtp-ultimate-max, round: Federal 124 gr Hydra-Shok, barrel_in: 16, reference_in: 4, velocity_fps: 1243, reference_velocity_fps: 1061, source: bbti }
+  - { load: 147-xtp-ultimate-max, round: Federal 147 gr Hydra-Shok, barrel_in: 16, reference_in: 4, velocity_fps: 1073, reference_velocity_fps: 951, source: bbti }

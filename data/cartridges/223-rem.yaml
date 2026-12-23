@@ -1,0 +1,93 @@
+id: 223-rem
+name: .223 Remington / 5.56
+
+dimensions:
+  case_capacity_grH2O: 28.8
+  case_length_in: 1.76
+  max_average_pressure_psi: 55000
+  bore_diameter_in: 0.219
+  groove_diameter_in: 0.224
+  bore_groove_area_in2: 0.0388
+  twist_in: 12
+  test_barrel_in: 24.0
+  default_barrel_in: 16.0
+
+# Resistance is a pressure on the bore area.
+model:
+  start_pressure_MPa: 8
+  engraving_pressure_MPa: 33.33
+  engraving_length_mm: 5
+  bore_friction_MPa: 3.698
+  primer_gas_mg: 5
+  heat_loss_factor: 0.6878
+  burn_rate_multiplier: 1.0
+
+provenance:
+  case_capacity_grH2O: { kind: published, source: wikipedia }
+  case_length_in: { kind: published, source: saami, note: "PDF page 84, maximum" }
+  max_average_pressure_psi: { kind: published, source: saami, note: "PDF page 26, transducer" }
+  bore_diameter_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
+  groove_diameter_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
+  bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
+  twist_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
+  test_barrel_in: { kind: published, source: saami, note: "SAAMI pages 242 and 284; the manual doesn't state its barrel, so the SAAMI test barrel is assumed" }
+  default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
+  start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
+  engraving_pressure_MPa: { kind: fitted, note: "To the loads below" }
+  engraving_length_mm: { kind: estimated, note: "Assumed, about one bearing length" }
+  bore_friction_MPa: { kind: fitted, note: "To the loads below" }
+  primer_gas_mg: { kind: estimated, note: "Assumed; its effect is absorbed by the fitted burn rate" }
+  heat_loss_factor: { kind: fitted, note: "Multiplier on Nordheim convective loss, to the loads below" }
+  burn_rate_multiplier: { kind: estimated, note: "Multiplier on the powder burn rate in this case" }
+
+sources:
+  saami:
+    title: SAAMI Z299.4-2025, centerfire rifle
+    url: https://saami.org/wp-content/uploads/2026/04/SAAMI-Z299.4-CFR-2025-Centerfire-Rifle-Approved-2-10-2025-2026-04-27.pdf
+  shooters_world:
+    title: Shooters World Handgun and Rifle Load Data manual (2022)
+    url: https://shootersworldpowder.com/wp-content/uploads/shooters-world-manual.pdf
+  jbm:
+    title: JBM Ballistics bullet length list (archived 2020-12-26)
+    url: https://web.archive.org/web/20201226105529/http://www.jbmballistics.com/ballistics/lengths/lengths.shtml
+  wikipedia:
+    title: .223 Remington, infobox
+    url: https://en.wikipedia.org/wiki/.223_Remington
+
+# Nose shape is estimated from bullet type. It sets the outline the solver sees.
+bullets:
+  fmj-55:
+    name: 55 gr FMJ (maker not stated)
+    weight_gr: 55
+    diameter_in: 0.224
+    length_in: 0.7564
+    length_kind: estimated
+    length_note: "Middle of the 0.735 to 0.776 in the JBM list gives for this type"
+    nose: { shape: ogive, length_in: 0.42, meplat_in: 0.04 }
+    base: { shape: boat_tail, tail_length_in: 0.1, tail_diameter_in: 0.18 }
+  m855-62:
+    name: 62 gr M855
+    weight_gr: 62
+    diameter_in: 0.224
+    length_in: 0.907
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: ogive, length_in: 0.5, meplat_in: 0.04 }
+    base: { shape: boat_tail, tail_length_in: 0.1, tail_diameter_in: 0.18 }
+  smk-69:
+    name: Sierra MatchKing 69 gr
+    weight_gr: 69
+    diameter_in: 0.224
+    length_in: 0.9
+    length_kind: published
+    length_note: "JBM bullet length list"
+    nose: { shape: ogive, length_in: 0.5, meplat_in: 0.05 }
+    base: { shape: boat_tail, tail_length_in: 0.12, tail_diameter_in: 0.18 }
+
+loads:
+  - { id: 55-fmj-tactical-start, bullet: fmj-55, powder: sw-tactical-rifle, charge_gr: 17.5, overall_length_in: 2.245, velocity_fps: 2509, pressure_psi: null, source: shooters_world, page: "p. 36" }
+  - { id: 55-fmj-tactical-max, bullet: fmj-55, powder: sw-tactical-rifle, charge_gr: 24.5, overall_length_in: 2.245, velocity_fps: 3241, pressure_psi: 54699, source: shooters_world, page: "p. 36" }
+  - { id: 62-m855-tactical-start, bullet: m855-62, powder: sw-tactical-rifle, charge_gr: 17.5, overall_length_in: 2.245, velocity_fps: 2190, pressure_psi: null, source: shooters_world, page: "p. 36", excluded_from_fit: "14 % less energy than the 55 gr load on the same charge" }
+  - { id: 62-m855-tactical-max, bullet: m855-62, powder: sw-tactical-rifle, charge_gr: 24.1, overall_length_in: 2.245, velocity_fps: 3035, pressure_psi: 54405, source: shooters_world, page: "p. 36" }
+  - { id: 69-smk-tactical-start, bullet: smk-69, powder: sw-tactical-rifle, charge_gr: 18.0, overall_length_in: 2.245, velocity_fps: 2350, pressure_psi: null, source: shooters_world, page: "p. 36" }
+  - { id: 69-smk-tactical-max, bullet: smk-69, powder: sw-tactical-rifle, charge_gr: 23.0, overall_length_in: 2.245, velocity_fps: 2936, pressure_psi: 53994, source: shooters_world, page: "p. 36" }

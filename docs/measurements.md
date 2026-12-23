@@ -1,0 +1,45 @@
+# Measurements that would improve the barrel model
+
+The model is calibrated to published load data only. In order of value:
+
+1. **Chronograph.** Velocities from your own barrel fix heat loss and friction at the barrel length you care about. Fire at least 10 shots per load, and two loads or two barrel lengths if you can.
+2. **Pressure trace.** A chamber pressure curve separates burn rate from friction, which velocity alone can't do.
+3. **Sound meter.** This checks the can simulation, not the barrel model. Put the microphone 1 m left of the muzzle and 1.6 m above the ground (MIL-STD-1474E). The meter must be fast enough for gunfire peaks.
+
+## Known misses
+
+`uv run ssim ballistics check` compares every load with its published numbers. The goal is 5 % on velocity and 10 % on peak pressure. Three fitted loads miss it, each by less than 1 %:
+
+| Load | Velocity | Pressure |
+|---|---|---|
+| 9mm `147-xtp-auto-max` | +0.8 % | **+10.4 %** |
+| .300 BLK `125-super-socom-start` | **-5.6 %** | not published |
+| .300 BLK `208-sub-socom-max` | **+5.6 %** | +9.5 % |
+
+.223 `62-m855-tactical-start` is 10.6 % fast. It is left out of the fit because its published speed doesn't agree with the other loads.
+
+## CSV formats
+
+Chronograph, one row per shot. `load_id` must exist in the cartridge file, so add your load there first.
+
+```csv
+load_id,barrel_length_in,velocity_fps
+147-xtp-ultimate-max,16,1068
+147-xtp-ultimate-max,16,1074
+```
+
+Pressure trace, one file per shot. Pressure is absolute, and time can start anywhere because the fitter lines up the peaks.
+
+```csv
+t_s,pressure_Pa
+0.000000,101325
+0.000005,2400000
+```
+
+## Fitting
+
+```sh
+uv run ssim ballistics fit 9mm-luger --chronograph shots.csv --trace 147-xtp-ultimate-max,16,trace.csv
+```
+
+Add `--write` to save the result into `data/`. Cartridges that share a powder are fitted together when you name them together. A one-cartridge fit with `--write` changes that powder for the others too, so run `uv run ssim ballistics check` afterwards.

@@ -1,0 +1,94 @@
+import csv
+import json
+
+import numpy as np
+import pytest
+
+from ssim.ballistics.air import air_ahead
+from ssim.ballistics.data import load_cartridge, load_powder
+from ssim.ballistics.handoff import build
+from ssim.ballistics.model import piston_pressure
+from ssim.cli import main
+
+BARREL = 0.4064
+
+
+def open_load(load_id="147-xtp-ultimate-max"):
+    cartridge = load_cartridge("9mm-luger")
+    load = cartridge.load(load_id)
+    return cartridge, load, load_powder(load.powder_id)
+
+
+@pytest.fixture(scope="module", params=["lagrange", "pidduck_kent"])
+def document(request):
+    return build(*open_load(), BARREL, distance=0.2, gradient=request.param)[0]
+
+
+def test_gas_profile_follows_the_contract(document):
+    gas, behind, instant = document["gas"], document["behind"], document["handoff"]
+    x, rho, u, p, t, area = (
+        np.array(behind[k]) for k in ("x_m", "rho_kg_per_m3", "u_m_per_s", "p_Pa", "T_K", "area_m2")
+    )
+    assert x[0] == -BARREL and x[-1] == instant["x_base_m"] == -0.2
+    assert (np.diff(x) > 0).all()
+    np.testing.assert_allclose(p * (1 / rho - gas["covolume_m3_per_kg"]), gas["R_J_per_kgK"] * t, rtol=1e-9)
+    assert np.trapezoid(rho * area, x) == pytest.approx(instant["gas_mass_kg"], rel=1e-6)
+    assert u[0] == 0 and u[-1] == pytest.approx(instant["v_m_per_s"])
+    assert p[0] == pytest.approx(instant["breech_pressure_Pa"])
+    assert p[-1] == pytest.approx(instant["base_pressure_Pa"])
+
+
+def test_motion_runs_from_the_handoff_to_the_muzzle(document):
+    motion = document["motion"]
+    assert motion["t_s"][0] == document["handoff"]["t_s"]
+    assert (motion["x_base_m"][0], motion["x_base_m"][-1]) == (-0.2, 0)
+    assert (np.diff(motion["t_s"]) > 0).all() and (np.diff(motion["x_base_m"]) > 0).all()
+
+
+def test_air_ahead_starts_at_the_nose_and_ends_undisturbed(document):
+    ahead, air = document["ahead"], document["air"]
+    assert ahead["x_m"][0] == pytest.approx(-0.2 + document["bullet"]["length_m"])
+    assert ahead["x_m"][-1] == 0
+    assert ahead["u_m_per_s"][0] == pytest.approx(document["handoff"]["v_m_per_s"], rel=0.01)
+    assert ahead["p_Pa"][-1] == pytest.approx(air["p_Pa"], rel=0.01)
+
+
+def test_a_shock_past_the_muzzle_is_refused():
+    with pytest.raises(ValueError, match="already left the muzzle"):
+        build(*open_load(), BARREL, distance=0.05)
+    ambient = build(*open_load(), BARREL, distance=0.05, ahead="ambient")[0]
+    assert ambient["ahead"]["model"] == "ambient"
+
+
+def test_constant_speed_piston_gives_the_exact_shock():
+    """The column must reproduce the closed-form shock for a steady piston."""
+
+    class Steady:
+        t = np.array([0.0, 1e-5, 1e-3])
+        travel = np.array([0.0, 300 * 1e-5, 300 * 1e-3])
+        x_base = travel - 0.5
+
+        class shot:
+            class bullet:
+                length_m = 0.0
+
+    column = air_ahead(Steady, until=5e-4)
+    assert column.arrived is None
+    assert column.p[20:80].mean() == pytest.approx(piston_pressure(300), rel=0.01)
+
+
+def test_cli_writes_a_strict_json_file_and_history(tmp_path):
+    code = main([
+        "ballistics", "handoff", "9mm-luger", "147-xtp-ultimate-max", "--barrel-in", "16",
+        "--distance-mm", "200", "--out", str(tmp_path),
+    ])
+    assert code == 0
+
+    def refuse(token):
+        raise AssertionError(token)
+
+    document = json.loads((tmp_path / "handoff.json").read_text(), parse_constant=refuse)
+    with (tmp_path / document["history_file"]).open() as file:
+        rows = list(csv.DictReader(file))
+    assert float(rows[0]["t_s"]) == 0 and float(rows[-1]["x_base_m"]) == 0
+    assert any(float(row["t_s"]) == document["handoff"]["t_s"] for row in rows)
