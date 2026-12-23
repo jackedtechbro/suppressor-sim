@@ -4,8 +4,9 @@
 
 ## Method
 
-- **Equations:** Euler (no viscosity, no heat loss to walls). Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction.
+- **Equations:** compressible flow with a turbulence model for jet mixing. No wall friction and no heat loss to walls. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction.
 - **Scheme:** HLLC, MUSCL-Hancock with van Leer or minmod slopes. `run.scheme=rk2` uses SSP-RK2 instead, for static geometry only. A cell drops to first order where an edge state would approach vacuum.
+- **Turbulence:** `turb.model=ke` is a k-epsilon model with Sarkar's compressibility correction. `none` solves plain Euler. `make_case.py` uses `ke`.
 - **Walls:** each cell holds 8 x 8 x 8 sub-cells. They give its open volume and the open area of each face. Wall area comes from the difference between opposite faces, so a gas at rest stays at rest. Only the largest connected pocket in a cell is kept, so a wall thinner than a cell doesn't leak.
 - **Small cells:** state redistribution with their best-connected neighbours. It conserves mass, momentum and energy.
 - **Bullet:** a body of revolution. Its axial position is exact, and axial face areas are averaged over the step, so volume change equals swept volume. A cell the bullet uncovers starts from the gas behind it. What a covered cell still holds moves on to the cell ahead.
@@ -19,6 +20,15 @@ cmake -S solver -B solver/build -DOpenMP_ROOT=/opt/homebrew/opt/libomp -DCMAKE_C
 cmake --build solver/build -j 8
 ```
 
+For an NVIDIA GPU (needs CUDA 12.2 or newer; written against AMReX's GPU API but **never compiled or run yet**):
+
+```sh
+cmake -S solver -B solver/build-cuda -DAMReX_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=<80 for A100, 89 for L4 and L40S, 90 for H100>
+cmake --build solver/build-cuda -j 8
+```
+
+GPUs want bigger boxes than CPUs: add `--set amr.max_grid_size=128` to `make_case.py`.
+
 ## Run
 
 From the repo root:
@@ -29,6 +39,10 @@ python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
 `make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
+
+Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
+
+A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint.
 
 Results go to the folder in `run.out`:
 
@@ -43,4 +57,6 @@ Results go to the folder in `run.out`:
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `piston_mass`, `piston_shock` and `gap`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `piston_mass`, `piston_shock` and `gap`.
+
+`python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `python3 solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

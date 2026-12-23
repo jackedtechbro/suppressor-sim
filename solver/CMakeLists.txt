@@ -10,6 +10,15 @@ set(AMReX_GPU_BACKEND NONE CACHE STRING "NONE for CPU, CUDA for NVIDIA GPUs")
 option(AMReX_OMP "OpenMP threading (CPU builds)" ON)
 option(AMReX_MPI "MPI" OFF)
 
+if(AMReX_GPU_BACKEND STREQUAL "CUDA")
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "Compute capability, such as 80")
+  endif()
+  enable_language(CUDA)
+  # AMReX runs one thread per GPU, so the two can't be combined.
+  set(AMReX_OMP OFF CACHE BOOL "" FORCE)
+endif()
+
 set(AMReX_SPACEDIM 3)
 set(AMReX_PRECISION DOUBLE)
 # The solver builds its own cut cells: AMReX's cannot move or hold several thin walls per cell.
@@ -34,4 +43,8 @@ add_executable(ssim_solver
 )
 target_compile_features(ssim_solver PRIVATE cxx_std_20)
 target_link_libraries(ssim_solver PRIVATE AMReX::amrex)
-target_compile_options(ssim_solver PRIVATE -fno-math-errno -fno-trapping-math)
+target_compile_options(ssim_solver PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno -fno-trapping-math>)
+if(AMReX_GPU_BACKEND STREQUAL "CUDA")
+  target_compile_features(ssim_solver PRIVATE cuda_std_20)
+  setup_target_for_cuda_compilation(ssim_solver)
+endif()

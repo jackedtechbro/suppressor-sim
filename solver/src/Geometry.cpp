@@ -1,19 +1,41 @@
 #include "Solver.H"
-#include <bit>
 #include <AMReX_MultiFabUtil.H>
 #include <cmath>
 
 using namespace amrex;
 
-namespace {
+// Named, because CUDA kernels can't capture types from an unnamed namespace.
+namespace cutcell {
+constexpr int NS = 8;
 constexpr std::uint64_t COL0 = 0x0101010101010101ULL, COL7 = COL0 << 7;
 
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+int popcount (std::uint64_t w) noexcept
+{
+#if AMREX_DEVICE_COMPILE && defined(AMREX_USE_CUDA)
+    return __popcll(w);
+#else
+    return __builtin_popcountll(w);
+#endif
+}
+
+// The bullet's axial span over each sub-column near the axis.
+struct SpanTable {
+    GpuArray<double, 2> const* data;
+    int n, i0, j0, ns;
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    GpuArray<double, 2> const& operator() (int i, int j, int sx, int sy) const noexcept {
+        return data[std::size_t((j - j0) * ns + sy) * n + std::size_t((i - i0) * ns + sx)];
+    }
+};
+
 // Keep only the largest connected pocket, so a wall thinner than a cell still separates its two sides.
-void keep_largest (std::uint64_t* w)
+AMREX_GPU_HOST_DEVICE inline
+void keep_largest (std::uint64_t* w) noexcept
 {
     std::uint64_t rest[8], best[8] = {};
     int nbest = 0;
-    std::copy_n(w, 8, rest);
+    for (int z = 0; z < 8; ++z) { rest[z] = w[z]; }
     for (int z0 = 0; z0 < 8; ++z0) {
         while (rest[z0]) {
             std::uint64_t c[8] = {};
@@ -29,15 +51,20 @@ void keep_largest (std::uint64_t* w)
                 }
             }
             int n = 0;
-            for (int z = 0; z < 8; ++z) { n += std::popcount(c[z]); rest[z] &= ~c[z]; }
-            if (n > nbest) { nbest = n; std::copy_n(c, 8, best); }
+            for (int z = 0; z < 8; ++z) { n += popcount(c[z]); rest[z] &= ~c[z]; }
+            if (n > nbest) { nbest = n; for (int z = 0; z < 8; ++z) { best[z] = c[z]; } }
         }
     }
-    std::copy_n(best, 8, w);
+    for (int z = 0; z < 8; ++z) { w[z] = best[z]; }
 }
 
-double overlap (double a0, double a1, double b0, double b1) { return std::max(0.0, std::min(a1, b1) - std::max(a0, b0)); }
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+double overlap (double a0, double a1, double b0, double b1) noexcept { return amrex::max(0.0, amrex::min(a1, b1) - amrex::max(a0, b0)); }
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+double clean (double v) noexcept { return v < 1e-10 ? 0.0 : v; }
 }
+using namespace cutcell;
 
 void Solver::build_masks ()
 {
@@ -49,11 +76,12 @@ void Solver::build_masks ()
             const BoxArray fine = amrex::coarsen(boxArray(lev + 1), refRatio(lev));
             for (MFIter mfi(L.mask); mfi.isValid(); ++mfi) {
                 for (auto const& is : fine.intersections(mfi.validbox())) {
-                    L.mask[mfi].setVal<RunOn::Host>(0, is.second);
+                    L.mask[mfi].setVal<RunOn::Device>(0, is.second);
                 }
             }
         }
         L.mask.FillBoundary(geom[lev].periodicity());
+        for (MFIter mfi(L.mask); mfi.isValid(); ++mfi) { L.active[mfi] = L.mask[mfi].max<RunOn::Device>(mfi.validbox()) > 0; }
     }
 }
 
@@ -63,9 +91,9 @@ void Solver::measure_static (int lev, int box, Box const& cells)
     auto const& b = (*L.bits)[box].const_array();
     auto const& v0 = L.V0[box].array();
     auto const& v1 = L.V1[box].array();
-    ParallelFor(cells & L.V0[box].box(), [=] (int i, int j, int k) {
+    ParallelFor(cells & L.V0[box].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         int n = 0;
-        for (int z = 0; z < NS; ++z) { n += std::popcount(b(i,j,k,z)); }
+        for (int z = 0; z < NS; ++z) { n += popcount(b(i,j,k,z)); }
         v0(i,j,k) = v1(i,j,k) = n / 512.0;
     });
     auto const& ax = L.ap[0][box].array();
@@ -75,18 +103,18 @@ void Solver::measure_static (int lev, int box, Box const& cells)
     auto inner = [&] (int d) {
         return amrex::surroundingNodes(cells, d).growLo(d, -1).growHi(d, -1) & L.ap[d][box].box();
     };
-    ParallelFor(inner(0), [=] (int i, int j, int k) {
+    ParallelFor(inner(0), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         int n = 0;
-        for (int z = 0; z < NS; ++z) { n += std::popcount((b(i-1,j,k,z) >> 7) & b(i,j,k,z) & COL0); }
+        for (int z = 0; z < NS; ++z) { n += popcount((b(i-1,j,k,z) >> 7) & b(i,j,k,z) & COL0); }
         ax(i,j,k) = n / 64.0;
     });
-    ParallelFor(inner(1), [=] (int i, int j, int k) {
+    ParallelFor(inner(1), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         int n = 0;
-        for (int z = 0; z < NS; ++z) { n += std::popcount((b(i,j-1,k,z) >> 56) & b(i,j,k,z) & 0xffULL); }
+        for (int z = 0; z < NS; ++z) { n += popcount((b(i,j-1,k,z) >> 56) & b(i,j,k,z) & 0xffULL); }
         ay(i,j,k) = n / 64.0;
     });
-    ParallelFor(inner(2), [=] (int i, int j, int k) {
-        az(i,j,k) = std::popcount(b(i,j,k-1,7) & b(i,j,k,0)) / 64.0;
+    ParallelFor(inner(2), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+        az(i,j,k) = popcount(b(i,j,k-1,7) & b(i,j,k,0)) / 64.0;
     });
 }
 
@@ -95,36 +123,55 @@ void Solver::build_static_geometry (int lev)
     auto& L = m_lev[lev];
     auto const dx = geom[lev].CellSizeArray();
     auto const plo = geom[lev].ProbLoArray();
+    const Solid::View solid = m_solid.view();
     L.bits = std::make_unique<FabArray<BitFab>>(L.U.boxArray(), L.U.DistributionMap(), NS, 4);
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
         auto& fab = (*L.bits)[mfi];
-        fab.setVal<RunOn::Host>(~std::uint64_t(0));
+        fab.setVal<RunOn::Device>(~std::uint64_t(0));
         auto const& b = fab.array();
         const Box bx = fab.box();
-        const auto lo = amrex::lbound(bx), hi = amrex::ubound(bx);
-        Intervals iv;
         if (!m_solid.empty()) {
-            for (int j = lo.y; j <= hi.y; ++j) {
-            for (int i = lo.x; i <= hi.x; ++i) {
+            const auto lo = amrex::lbound(bx), hi = amrex::ubound(bx);
+            const Box base(IntVect(lo.x, lo.y, 0), IntVect(hi.x, hi.y, 0));
+            IArrayBox counts(base, 2 * std::max(solid.nmesh, 1));
+            Elixir hold = counts.elixir();
+            auto const& c = counts.array();
+            ParallelFor(base, [=] AMREX_GPU_DEVICE (int i, int j, int) {
+                for (int m = 0; m < 2 * solid.nmesh; ++m) { c(i,j,0,m) = 0; }
+                Solid::Spans iv;
                 for (int sy = 0; sy < NS; ++sy) {
                 for (int sx = 0; sx < NS; ++sx) {
-                    m_solid.column(plo[0] + (i + (sx + 0.5) / NS) * dx[0], plo[1] + (j + (sy + 0.5) / NS) * dx[1], iv);
+                    int asked, bad;
+                    solid.column(plo[0] + (i + (sx + 0.5) / NS) * dx[0], plo[1] + (j + (sy + 0.5) / NS) * dx[1], iv, asked, bad);
+                    for (int m = 0; m < solid.nmesh; ++m) {
+                        c(i,j,0,2*m) += (asked >> m) & 1;
+                        c(i,j,0,2*m+1) += (bad >> m) & 1;
+                    }
                     const std::uint64_t bit = std::uint64_t(1) << (sx + NS * sy);
-                    for (auto const& s : iv) {
+                    for (int s = 0; s < iv.n; ++s) {
                         const double h = dx[2] / NS;
-                        const long a = std::max(long(std::ceil((s.first - plo[2]) / h - 0.5)), long(lo.z) * NS);
-                        const long e = std::min(long(std::ceil((s.second - plo[2]) / h - 0.5)), long(hi.z + 1) * NS);
+                        // Clamped as doubles, because a solid may reach far outside the box.
+                        const double zlo = double(lo.z) * NS, zhi = double(hi.z + 1) * NS;
+                        const long a = long(amrex::max(std::ceil((iv.z0[s] - plo[2]) / h - 0.5), zlo));
+                        const long e = long(amrex::min(std::ceil((iv.z1[s] - plo[2]) / h - 0.5), zhi));
                         for (long q = a; q < e; ++q) {
                             const long k = q >= 0 ? q / NS : -((-q + NS - 1) / NS);
                             b(i, j, int(k), int(q - k * NS)) &= ~bit;
                         }
                     }
                 }}
-            }}
-            amrex::LoopOnCpu(bx, [&] (int i, int j, int k) {
+            });
+            for (int m = 0; m < solid.nmesh; ++m) {
+                const long asked = counts.sum<RunOn::Device>(base, 2 * m), bad = counts.sum<RunOn::Device>(base, 2 * m + 1);
+#ifdef AMREX_USE_OMP
+#pragma omp critical (solid_count)
+#endif
+                m_solid.count(m, asked, bad);
+            }
+            ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 std::uint64_t w[8];
                 bool all = true, none = true;
                 for (int z = 0; z < NS; ++z) { w[z] = b(i,j,k,z); all = all && !~w[z]; none = none && !w[z]; }
@@ -134,7 +181,7 @@ void Solver::build_static_geometry (int lev)
             });
         }
         measure_static(lev, mfi.index(), bx);
-        const Real vmin = L.V0[mfi].min<RunOn::Host>(bx);
+        const Real vmin = L.V0[mfi].min<RunOn::Device>(bx);
         L.cut[mfi] = vmin < 1;
     }
     if (m_bullet.active) {
@@ -142,7 +189,7 @@ void Solver::build_static_geometry (int lev)
         const int half = (int(std::ceil(m_bullet.r_max / std::min(dx[0], dx[1]))) + 5);
         L.span_half = half;
         const int n = 2 * half * NS;
-        L.span.resize(std::size_t(n) * n);
+        Gpu::HostVector<GpuArray<double, 2>> table(std::size_t(n) * n);
         const int ic = int(std::lround(-plo[0] / dx[0])), jc = int(std::lround(-plo[1] / dx[1]));
         for (int q = 0; q < n; ++q) {
             for (int p = 0; p < n; ++p) {
@@ -150,9 +197,11 @@ void Solver::build_static_geometry (int lev)
                 const double y = plo[1] + (jc - half + (q + 0.5) / NS) * dx[1];
                 double s0, s1;
                 if (!m_bullet.span(std::hypot(x, y), s0, s1)) { s0 = 1e20; s1 = -1e20; }
-                L.span[std::size_t(q) * n + p] = {s0, s1};
+                table[std::size_t(q) * n + p] = {s0, s1};
             }
         }
+        L.span.resize(table.size());
+        Gpu::copy(Gpu::hostToDevice, table.begin(), table.end(), L.span.begin());
     } else {
         L.bits.reset();
     }
@@ -179,10 +228,10 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
     const int n = 2 * L.span_half * NS;
     const int i0 = int(std::lround(-plo[0] / dx[0])) - L.span_half, j0 = int(std::lround(-plo[1] / dx[1])) - L.span_half;
     const double z0 = m_bullet.base(t0), z1 = m_bullet.base(t1), zm = 0.5 * (z0 + z1), h = dx[2] / NS;
-    auto const* span = L.span.data();
+    const SpanTable sub{L.span.data(), n, i0, j0, NS};
 
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
         const int box = mfi.index();
@@ -193,11 +242,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
         auto const& b = (*L.bits)[mfi].const_array();
         auto const& v0 = L.V0[mfi].array();
         auto const& v1 = L.V1[mfi].array();
-        auto sub = [=] (int i, int j, int sx, int sy) -> std::array<double, 2> const& {
-            return span[std::size_t((j - j0) * NS + sy) * n + std::size_t((i - i0) * NS + sx)];
-        };
-
-        amrex::LoopOnCpu(cells, [&] (int i, int j, int k) {
+        ParallelFor(cells, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             const double zc = plo[2] + k * dx[2], zt = zc + dx[2];
             double c0 = 0, c1 = 0;
             std::uint64_t full0 = 0, full1 = 0;
@@ -220,12 +265,11 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
             }}
             if (full0 | full1) {
                 for (int z = 0; z < NS; ++z) {
-                    c0 += std::popcount(b(i,j,k,z) & full0) * h;
-                    c1 += std::popcount(b(i,j,k,z) & full1) * h;
+                    c0 += popcount(b(i,j,k,z) & full0) * h;
+                    c1 += popcount(b(i,j,k,z) & full1) * h;
                 }
             }
             const double f = 1.0 / (h * 512);
-            auto clean = [] (double v) { return v < 1e-10 ? 0.0 : v; };
             v0(i,j,k) = clean(v0(i,j,k) - c0 * f);
             v1(i,j,k) = clean(v1(i,j,k) - c1 * f);
         });
@@ -236,7 +280,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
             auto const& a = L.ap[d][mfi].array();
             Box faces = amrex::surroundingNodes(cells, d);
             faces.growLo(d, -1).growHi(d, -1);
-            amrex::LoopOnCpu(faces & L.ap[d][mfi].box(), [&] (int i, int j, int k) {
+            ParallelFor(faces & L.ap[d][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 if (a(i,j,k) <= 0) { return; }
                 const double zc = plo[2] + k * dx[2];
                 double c = 0;
@@ -245,7 +289,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
                     auto const& sl = sub(i - (d == 0), j - (d == 1), lx, ly);
                     auto const& sr = sub(i, j, rx, ry);
                     // Neighbouring columns of a convex outline overlap, so their union is one interval.
-                    const double s0 = std::min(sl[0], sr[0]), s1 = std::max(sl[1], sr[1]);
+                    const double s0 = amrex::min(sl[0], sr[0]), s1 = amrex::max(sl[1], sr[1]);
                     if (s1 < s0 || zm + s1 <= zc || zm + s0 >= zc + dx[2]) { continue; }
                     for (int z = 0; z < NS; ++z) {
                         const bool open = ((b(i - (d == 0), j - (d == 1), k, z) >> (lx + NS * ly)) & 1)
@@ -260,7 +304,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
         auto const& az = L.ap[2][mfi].array();
         Box faces = amrex::surroundingNodes(cells, 2);
         faces.growLo(2, -1).growHi(2, -1);
-        amrex::LoopOnCpu(faces & L.ap[2][mfi].box(), [&] (int i, int j, int k) {
+        ParallelFor(faces & L.ap[2][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             if (az(i,j,k) <= 0) { return; }
             const double zf = plo[2] + k * dx[2];
             const std::uint64_t open = b(i,j,k-1,7) & b(i,j,k,0);
@@ -300,7 +344,7 @@ void Solver::build_neighborhoods (int lev, int box, Box const& cells)
     auto const& nb = L.nb[box].array();
     auto const& cnt = L.N[box].array();
 
-    amrex::LoopOnCpu(cells & L.nb[box].box(), [&] (int i, int j, int k) {
+    ParallelFor(cells & L.nb[box].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         nb(i,j,k) = 0;
         if (!m(i,j,k) || v(i,j,k) <= 0) { return; }
         int set = 1 << 13;
@@ -336,7 +380,7 @@ void Solver::build_neighborhoods (int lev, int box, Box const& cells)
         }
         nb(i,j,k) = set;
     });
-    amrex::LoopOnCpu(cells & L.N[box].box(), [&] (int i, int j, int k) {
+    ParallelFor(cells & L.N[box].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         int n = 0;
         for (int q = 0; q < 27; ++q) {
             n += (nb(i - (q % 3 - 1), j - ((q / 3) % 3 - 1), k - (q / 9 - 1)) >> q) & 1;

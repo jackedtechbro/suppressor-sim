@@ -1,5 +1,6 @@
 #include "Solver.H"
 #include "Kernels.H"
+#include <AMReX_ParReduce.H>
 #include <AMReX_Print.H>
 #include <cmath>
 #include <iomanip>
@@ -14,25 +15,20 @@ Solver::Totals Solver::totals () const
         auto const& L = m_lev[lev];
         auto const dx = geom[lev].CellSizeArray();
         const Real zlo = geom[lev].ProbLo(2), vol = dx[0] * dx[1] * dx[2];
-        double mass = 0, energy = 0, mz = 0, gas = 0, above = 0;
-#ifdef AMREX_USE_OMP
-#pragma omp parallel reduction(+:mass,energy,mz,gas,above)
-#endif
-        for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
-            auto const& U = L.U[mfi].const_array();
-            auto const& v = L.V1[mfi].const_array();
-            auto const& m = L.mask[mfi].const_array();
-            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
-                if (!m(i,j,k)) { return; }
-                const Real w = v(i,j,k) * vol;
-                mass += w * U(i,j,k,URHO);
-                energy += w * U(i,j,k,UE);
-                mz += w * U(i,j,k,UMZ);
-                gas += w * U(i,j,k,UY);
-                if (zlo + (k + 0.5) * dx[2] > m_plane_z) { above += w * U(i,j,k,URHO); }
+        const Real plane = m_plane_z;
+        auto const& U = L.U.const_arrays();
+        auto const& v = L.V1.const_arrays();
+        auto const& msk = L.mask.const_arrays();
+        const auto sum = ParReduce(TypeList<ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum>{},
+                                   TypeList<Real, Real, Real, Real, Real>{}, L.U, IntVect(0),
+            [=] AMREX_GPU_DEVICE (int b, int i, int j, int k) -> GpuTuple<Real, Real, Real, Real, Real> {
+                if (!msk[b](i,j,k)) { return {0, 0, 0, 0, 0}; }
+                const Real w = v[b](i,j,k) * vol, mass = w * U[b](i,j,k,URHO);
+                return {mass, w * U[b](i,j,k,UE), w * U[b](i,j,k,UMZ), w * U[b](i,j,k,UY),
+                        zlo + (k + 0.5) * dx[2] > plane ? mass : Real(0)};
             });
-        }
-        t.mass += mass; t.energy += energy; t.mz += mz; t.gas += gas; t.above += above;
+        t.mass += amrex::get<0>(sum); t.energy += amrex::get<1>(sum); t.mz += amrex::get<2>(sum);
+        t.gas += amrex::get<3>(sum); t.above += amrex::get<4>(sum);
     }
     return t;
 }
@@ -45,17 +41,20 @@ double Solver::plane_flow () const
         auto const& L = m_lev[lev];
         auto const dx = geom[lev].CellSizeArray();
         const int k = int(std::lround((m_plane_z - geom[lev].ProbLo(2)) / dx[2]));
+        const Real area = dx[0] * dx[1];
+        ReduceOps<ReduceOpSum> ops;
+        ReduceData<Real> sum(ops);
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
-            const Box b = mfi.validbox();
+            Box b = mfi.validbox();
             if (k < b.smallEnd(2) || k > b.bigEnd(2)) { continue; }
+            b.setRange(2, k);
             auto const& f = L.flux[2][mfi].const_array();
             auto const& m = L.mask[mfi].const_array();
-            for (int j = b.smallEnd(1); j <= b.bigEnd(1); ++j) {
-                for (int i = b.smallEnd(0); i <= b.bigEnd(0); ++i) {
-                    if (m(i,j,k)) { flow += f(i,j,k,URHO) * dx[0] * dx[1]; }
-                }
-            }
+            ops.eval(b, sum, [=] AMREX_GPU_DEVICE (int i, int j, int kk) -> GpuTuple<Real> {
+                return {m(i,j,kk) ? f(i,j,kk,URHO) * area : Real(0)};
+            });
         }
+        flow += amrex::get<0>(sum.value(ops));
     }
     return flow;
 }
@@ -70,18 +69,39 @@ void Solver::locate_probes ()
         }
         if (p.lev < 0) { amrex::Abort("probe " + p.name + " is outside the domain"); }
     }
+    std::vector<ProbeCell> cells;
+    for (auto const& p : m_probes) {
+        cells.push_back({m_lev[p.lev].U[p.box].const_array(), m_lev[p.lev].V1[p.box].const_array(), p.iv});
+    }
+    m_probe_cells = to_device(cells);
 }
 
 void Solver::write_probes ()
 {
+    const int n = int(m_probes.size());
+    Gpu::DeviceVector<Real> found(2 * n);
+    std::vector<Real> pT(2 * n);
+    if (n > 0) {
+        auto const* cell = m_probe_cells.data();
+        auto* out = found.data();
+        const Eos eos = m_eos;
+        const Real rmin = m_rho_min, pmin = m_p_min;
+        ParallelFor(n, [=] AMREX_GPU_DEVICE (int c) {
+            auto const& p = cell[c];
+            out[2*c] = -1;
+            if (p.V(p.iv) <= 0) { return; }
+            Real u[NCONS], q[NPRIM];
+            for (int m = 0; m < NCONS; ++m) { u[m] = p.U(p.iv, m); }
+            cons_to_prim(u, q, eos, rmin, pmin);
+            out[2*c] = q[QP];
+            out[2*c+1] = eos.temperature(q[QRHO], q[QP], q[QY]);
+        });
+        Gpu::copy(Gpu::deviceToHost, found.begin(), found.end(), pT.begin());
+    }
     m_probe_file << m_time;
-    for (auto const& p : m_probes) {
-        auto const& L = m_lev[p.lev];
-        if (L.V1[p.box](p.iv) <= 0) { m_probe_file << ",nan,nan"; continue; }
-        Real u[NCONS], q[NPRIM];
-        for (int m = 0; m < NCONS; ++m) { u[m] = L.U[p.box](p.iv, m); }
-        cons_to_prim(u, q, m_eos, m_rho_min, m_p_min);
-        m_probe_file << ',' << q[QP] << ',' << m_eos.temperature(q[QRHO], q[QP], q[QY]);
+    for (int c = 0; c < n; ++c) {
+        if (pT[2*c] < 0) { m_probe_file << ",nan,nan"; }
+        else { m_probe_file << ',' << pT[2*c] << ',' << pT[2*c+1]; }
     }
     m_probe_file << '\n';
 }
@@ -89,28 +109,29 @@ void Solver::write_probes ()
 void Solver::write_diag (Real dt)
 {
     const Totals t = totals();
-    double pmax = 0, pmin = 1e30, rmin = 1e30, tmax = 0, smax = 0;
+    Real pmax = 0, pmin = 1e30, rmin = 1e30, tmax = 0, smax = 0;
+    const Eos eos = m_eos;
+    const Real rho_min = m_rho_min, p_min = m_p_min;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto const& L = m_lev[lev];
-#ifdef AMREX_USE_OMP
-#pragma omp parallel reduction(max:pmax,tmax,smax) reduction(min:pmin,rmin)
-#endif
-        for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
-            auto const& U = L.U[mfi].const_array();
-            auto const& v = L.V1[mfi].const_array();
-            auto const& msk = L.mask[mfi].const_array();
-            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
-                if (v(i,j,k) <= 0 || !msk(i,j,k)) { return; }
+        auto const& U = L.U.const_arrays();
+        auto const& v = L.V1.const_arrays();
+        auto const& msk = L.mask.const_arrays();
+        const auto r = ParReduce(TypeList<ReduceOpMax, ReduceOpMin, ReduceOpMin, ReduceOpMax, ReduceOpMax>{},
+                                 TypeList<Real, Real, Real, Real, Real>{}, L.U, IntVect(0),
+            [=] AMREX_GPU_DEVICE (int b, int i, int j, int k) -> GpuTuple<Real, Real, Real, Real, Real> {
+                if (v[b](i,j,k) <= 0 || !msk[b](i,j,k)) { return {0, 1e30, 1e30, 0, 0}; }
                 Real u[NCONS], q[NPRIM];
-                for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
-                cons_to_prim(u, q, m_eos, m_rho_min, m_p_min);
-                pmax = std::max(pmax, double(q[QP]));
-                pmin = std::min(pmin, double(q[QP]));
-                rmin = std::min(rmin, double(q[QRHO]));
-                tmax = std::max(tmax, double(m_eos.temperature(q[QRHO], q[QP], q[QY])));
-                smax = std::max(smax, std::hypot(q[QU], q[QV], q[QW]));
+                for (int m = 0; m < NCONS; ++m) { u[m] = U[b](i,j,k,m); }
+                cons_to_prim(u, q, eos, rho_min, p_min);
+                return {q[QP], q[QP], q[QRHO], eos.temperature(q[QRHO], q[QP], q[QY]),
+                        std::sqrt(q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW])};
             });
-        }
+        pmax = std::max(pmax, amrex::get<0>(r));
+        pmin = std::min(pmin, amrex::get<1>(r));
+        rmin = std::min(rmin, amrex::get<2>(r));
+        tmax = std::max(tmax, amrex::get<3>(r));
+        smax = std::max(smax, amrex::get<4>(r));
     }
     m_diag_file << m_step << ',' << m_time << ',' << dt << ',' << t.mass << ',' << t.energy << ',' << t.mz << ','
                 << t.gas << ',' << t.above << ',' << pmax << ',' << pmin << ',' << rmin << ',' << tmax << ',' << smax << ','
@@ -127,6 +148,8 @@ void Solver::write_slice ()
     std::ofstream f(name.str(), std::ios::binary);
     const double head[2] = {m_time, m_bullet.active ? m_bullet.base(m_time) : 0.0};
     f.write(reinterpret_cast<char const*>(head), sizeof(head));
+    const Eos eos = m_eos;
+    const Real rmin = m_rho_min, pmin = m_p_min;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto const& L = m_lev[lev];
         const int j = geom[lev].CellIndex(RealVect(geom[lev].ProbLo(0), 1e-9, geom[lev].ProbLo(2)).begin())[1];
@@ -137,20 +160,21 @@ void Solver::write_slice ()
             const std::int32_t h[5] = {lev, b.smallEnd(0), b.bigEnd(0), b.smallEnd(2), b.bigEnd(2)};
             f.write(reinterpret_cast<char const*>(h), sizeof(h));
             f.write(reinterpret_cast<char const*>(g), sizeof(g));
-            std::vector<float> d(std::size_t(b.length(0)) * b.length(2) * 7);
-            const std::size_t n = d.size() / 7;
-            std::size_t c = 0;
-            for (int k = h[3]; k <= h[4]; ++k) {
-                for (int i = h[1]; i <= h[2]; ++i, ++c) {
-                    const IntVect iv(i, j, k);
-                    Real u[NCONS], q[NPRIM];
-                    for (int m = 0; m < NCONS; ++m) { u[m] = L.U[mfi](iv, m); }
-                    cons_to_prim(u, q, m_eos, m_rho_min, m_p_min);
-                    const Real vals[7] = {L.V1[mfi](iv), q[QP], m_eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY]};
-                    for (int m = 0; m < 7; ++m) { d[m * n + c] = float(vals[m]); }
-                }
-            }
-            f.write(reinterpret_cast<char const*>(d.data()), std::streamsize(d.size() * 4));
+            Box flat = b;
+            flat.setRange(1, j);
+            BaseFab<float> out(flat, 7, The_Pinned_Arena());
+            auto const& d = out.array();
+            auto const& U = L.U[mfi].const_array();
+            auto const& v = L.V1[mfi].const_array();
+            ParallelFor(flat, [=] AMREX_GPU_DEVICE (int i, int jj, int k) {
+                Real u[NCONS], q[NPRIM];
+                for (int m = 0; m < NCONS; ++m) { u[m] = U(i,jj,k,m); }
+                cons_to_prim(u, q, eos, rmin, pmin);
+                const Real vals[7] = {v(i,jj,k), q[QP], eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY]};
+                for (int m = 0; m < 7; ++m) { d(i,jj,k,m) = float(vals[m]); }
+            });
+            Gpu::streamSynchronize();
+            f.write(reinterpret_cast<char const*>(out.dataPtr()), std::streamsize(out.size() * 4));
         }
     }
 }
@@ -163,7 +187,13 @@ void Solver::write_field ()
     auto const& g = geom[out];
     const Box region = Box(g.CellIndex(m_field_box.data()), g.CellIndex(m_field_box.data() + 3)) & g.Domain();
     const std::size_t n = std::size_t(region.numPts());
-    std::vector<float> d(4 * n, std::nanf(""));
+    const float solid = std::nanf("");
+    BaseFab<float> gathered(region, 4, The_Pinned_Arena());
+    float* d = gathered.dataPtr();
+    std::fill_n(d, 4 * n, solid);
+    auto const& a = gathered.array();
+    const Eos eos = m_eos;
+    const Real rmin = m_rho_min, pmin = m_p_min;
     const auto lo = amrex::lbound(region);
     const auto len = amrex::length(region);
     for (int lev = 0; lev <= out; ++lev) {
@@ -174,14 +204,13 @@ void Solver::write_field ()
             if (b.isEmpty()) { continue; }
             auto const& U = L.U[mfi].const_array();
             auto const& v = L.V1[mfi].const_array();
-            amrex::LoopOnCpu(b, [&] (int i, int j, int k) {
+            ParallelFor(b, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 const IntVect iv = amrex::coarsen(IntVect(i, j, k), r);
-                const std::size_t c = std::size_t(i - lo.x) + std::size_t(len.x) * (std::size_t(j - lo.y) + std::size_t(len.y) * std::size_t(k - lo.z));
-                if (v(iv) <= 0) { for (int m = 0; m < 4; ++m) { d[m * n + c] = std::nanf(""); } return; }
+                if (v(iv) <= 0) { for (int m = 0; m < 4; ++m) { a(i,j,k,m) = solid; } return; }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(iv, m); }
-                cons_to_prim(u, q, m_eos, m_rho_min, m_p_min);
-                d[c] = float(q[QU]); d[n + c] = float(q[QV]); d[2 * n + c] = float(q[QW]); d[3 * n + c] = float(q[QP]);
+                cons_to_prim(u, q, eos, rmin, pmin);
+                a(i,j,k,0) = float(q[QU]); a(i,j,k,1) = float(q[QV]); a(i,j,k,2) = float(q[QW]); a(i,j,k,3) = float(q[QP]);
             });
         }
     }

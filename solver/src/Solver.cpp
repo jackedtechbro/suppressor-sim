@@ -2,7 +2,9 @@
 #include "Kernels.H"
 #include <AMReX_FillPatchUtil.H>
 #include <AMReX_MultiFabUtil.H>
+#include <AMReX_ParReduce.H>
 #include <AMReX_ParmParse.H>
+#include <AMReX_Reduce.H>
 #include <AMReX_Utility.H>
 #include <cmath>
 #include <filesystem>
@@ -36,35 +38,36 @@ void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVe
     f[UEPS] -= a / turb.sigma_e * (q(ir,QEPS) - q(il,QEPS));
 }
 
-Real interp (std::vector<double> const& x, std::vector<double> const& y, double q)
-{
-    if (q <= x.front()) { return y.front(); }
-    if (q >= x.back()) { return y.back(); }
-    const auto i = std::size_t(std::upper_bound(x.begin(), x.end(), q) - x.begin()) - 1;
-    return y[i] + (y[i+1] - y[i]) * (q - x[i]) / (x[i+1] - x[i]);
-}
 }
 
-bool Shape::contains (Real x, Real y, Real z, Real pad) const
-{
-    if (kind == Box) {
-        return x > v[0]-pad && y > v[1]-pad && z > v[2]-pad && x < v[3]+pad && y < v[4]+pad && z < v[5]+pad;
+// A hand-off profile along the barrel, with the columns of one table.
+struct Profile {
+    double const *x, *p, *T, *u;
+    int n;
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    Real at (double const* y, double q) const noexcept {
+        if (q <= x[0]) { return y[0]; }
+        if (q >= x[n-1]) { return y[n-1]; }
+        int lo = 0, hi = n - 1;
+        while (hi - lo > 1) {
+            const int mid = (lo + hi) / 2;
+            if (x[mid] <= q) { lo = mid; } else { hi = mid; }
+        }
+        return y[lo] + (y[lo+1] - y[lo]) * (q - x[lo]) / (x[lo+1] - x[lo]);
     }
-    if (kind == Cyl) {
-        const Real r = std::hypot(x, y);
-        return r < v[0]+pad && z > v[1]-pad && z < v[2]+pad && (v.size() < 4 || r > v[3]-pad);
-    }
-    return std::hypot(x-v[0], y-v[1], z-v[2]) < v[3]+pad;
-}
+};
 
 Shape Shape::parse (std::string const& prefix)
 {
     ParmParse pp(prefix);
     Shape s;
-    if (pp.queryarr("box", s.v)) { s.kind = Box; AMREX_ALWAYS_ASSERT(s.v.size() == 6); }
-    else if (pp.queryarr("cyl", s.v)) { s.kind = Cyl; AMREX_ALWAYS_ASSERT(s.v.size() == 3 || s.v.size() == 4); }
-    else if (pp.queryarr("sphere", s.v)) { s.kind = Sphere; AMREX_ALWAYS_ASSERT(s.v.size() == 4); }
+    std::vector<Real> v;
+    if (pp.queryarr("box", v)) { s.kind = Box; AMREX_ALWAYS_ASSERT(v.size() == 6); }
+    else if (pp.queryarr("cyl", v)) { s.kind = Cyl; AMREX_ALWAYS_ASSERT(v.size() == 3 || v.size() == 4); }
+    else if (pp.queryarr("sphere", v)) { s.kind = Sphere; AMREX_ALWAYS_ASSERT(v.size() == 4); }
     else { amrex::Abort(prefix + ": needs box, cyl or sphere"); }
+    s.n = int(v.size());
+    std::copy(v.begin(), v.end(), s.v.begin());
     return s;
 }
 
@@ -178,7 +181,7 @@ Solver::Solver ()
     }
     Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0, 0, 0};
     m_turb.seed(q);
-    prim_to_cons(q, m_amb, m_eos);
+    prim_to_cons(q, m_amb.data(), m_eos);
     {
         ParmParse pp("inflow");
         Real T = m_T0;
@@ -189,7 +192,7 @@ Solver::Solver ()
         pp.query("radius", m_inflow_r);
         q[QRHO] = m_eos.rho_pT(q[QP], T, q[QY]);
         m_turb.seed(q);
-        prim_to_cons(q, m_inflow, m_eos);
+        prim_to_cons(q, m_inflow.data(), m_eos);
     }
     {
         ParmParse pp("refine");
@@ -198,7 +201,7 @@ Solver::Solver ()
         for (auto const& n : names) {
             int level = 0;
             ParmParse("refine." + n).get("level", level);
-            m_zones.emplace_back(Shape::parse("refine." + n), level);
+            m_zones.push_back({Shape::parse("refine." + n), level});
         }
     }
     {
@@ -272,12 +275,15 @@ void Solver::ErrorEst (int lev, TagBoxArray& tags, Real, int)
 {
     auto const dx = geom[lev].CellSizeArray();
     auto const plo = geom[lev].ProbLoArray();
+    auto const zones = to_device(m_zones);
+    auto const* zone = zones.data();
+    const int nzone = int(zones.size());
     for (MFIter mfi(tags); mfi.isValid(); ++mfi) {
         auto const& t = tags[mfi].array();
-        amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
+        ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             const Real x = plo[0] + (i + 0.5) * dx[0], y = plo[1] + (j + 0.5) * dx[1], z = plo[2] + (k + 0.5) * dx[2];
-            for (auto const& [shape, level] : m_zones) {
-                if (level > lev && shape.contains(x, y, z, 0.5 * dx[0])) { t(i,j,k) = TagBox::SET; break; }
+            for (int n = 0; n < nzone; ++n) {
+                if (zone[n].level > lev && zone[n].shape.contains(x, y, z, 0.5 * dx[0])) { t(i,j,k) = TagBox::SET; break; }
             }
         });
     }
@@ -295,6 +301,7 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
     L.mask.define(ba, dm, 1, 4);
     L.nb.define(ba, dm, 1, 3);
     L.cut.define(ba, dm);
+    L.active.define(ba, dm);
     for (int d = 0; d < 3; ++d) {
         const BoxArray fba = amrex::convert(ba, IntVect::TheDimensionVector(d));
         L.ap[d].define(fba, dm, 1, 4);
@@ -357,16 +364,29 @@ void Solver::init ()
 
 void Solver::init_state ()
 {
-    std::vector<double> bx, bp, bT, bu, ax, ap, aT, au;
+    std::vector<double> table[8];
     double base = 0, breech = 0;
     if (m_has_handoff) {
-        auto const& b = m_handoff["behind"];
-        auto const& a = m_handoff["ahead"];
-        bx = b["x_m"].nums(); bp = b["p_Pa"].nums(); bT = b["T_K"].nums(); bu = b["u_m_per_s"].nums();
-        ax = a["x_m"].nums(); ap = a["p_Pa"].nums(); aT = a["T_K"].nums(); au = a["u_m_per_s"].nums();
+        char const* columns[4] = {"x_m", "p_Pa", "T_K", "u_m_per_s"};
+        for (int c = 0; c < 4; ++c) {
+            table[c] = m_handoff["behind"][columns[c]].nums();
+            table[4 + c] = m_handoff["ahead"][columns[c]].nums();
+        }
         base = m_handoff["handoff"]["x_base_m"].num();
         breech = -m_handoff["barrel"]["barrel_length_m"].num();
     }
+    Gpu::DeviceVector<double> columns[8];
+    for (int c = 0; c < 8; ++c) { columns[c] = to_device(table[c]); }
+    const Profile behind{columns[0].data(), columns[1].data(), columns[2].data(), columns[3].data(), int(columns[0].size())};
+    const Profile ahead{columns[4].data(), columns[5].data(), columns[6].data(), columns[7].data(), int(columns[4].size())};
+    auto const regions = to_device(m_regions);
+    auto const* region = regions.data();
+    const int nregion = int(regions.size());
+    const Eos eos = m_eos;
+    const Turb turb = m_turb;
+    const bool handoff = m_has_handoff;
+    const Real muzzle = m_muzzle_z;
+    const double front = base + 0.5 * m_bullet.length;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto& L = m_lev[lev];
         auto const dx = geom[lev].CellSizeArray();
@@ -376,37 +396,38 @@ void Solver::init_state ()
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
             auto const& U = L.U[mfi].array();
             auto const& V = L.V1[mfi].const_array();
-            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
+            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 if (V(i,j,k) <= 0) { return; }
                 const Real x = plo[0] + (i + 0.5) * dx[0], y = plo[1] + (j + 0.5) * dx[1], z = plo[2] + (k + 0.5) * dx[2];
                 Real q[NPRIM];
                 bool set = false;
-                for (auto const& g : m_regions) {
+                for (int n = 0; n < nregion; ++n) {
+                    auto const& g = region[n];
                     if (!g.shape.contains(x, y, z)) { continue; }
                     Real w = g.w0;
                     if (g.w1 != g.w0) { w += (g.w1 - g.w0) * (z - g.shape.v[1]) / (g.shape.v[2] - g.shape.v[1]); }
                     const Real s[NPRIM] = {g.rho, g.u, g.v, w, g.p, g.Y, 0, 0};
-                    std::copy_n(s, NPRIM, q);
+                    for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                     set = true;
                 }
-                if (m_has_handoff && std::hypot(x, y) < rb) {
-                    const double xm = z - m_muzzle_z;
-                    if (xm > breech && xm < base + 0.5 * m_bullet.length) {
-                        const double p = interp(bx, bp, xm), T = interp(bx, bT, xm);
-                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 1), 0, 0, interp(bx, bu, xm), p, 1, 0, 0};
-                        std::copy_n(s, NPRIM, q);
+                if (handoff && std::hypot(x, y) < rb) {
+                    const double xm = z - muzzle;
+                    if (xm > breech && xm < front) {
+                        const double p = behind.at(behind.p, xm), T = behind.at(behind.T, xm);
+                        const Real s[NPRIM] = {eos.rho_pT(p, T, 1), 0, 0, behind.at(behind.u, xm), p, 1, 0, 0};
+                        for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                         set = true;
-                    } else if (!ax.empty() && xm > base && xm < 0) {
-                        const double p = interp(ax, ap, xm), T = interp(ax, aT, xm);
-                        const Real s[NPRIM] = {m_eos.rho_pT(p, T, 0), 0, 0, interp(ax, au, xm), p, 0, 0, 0};
-                        std::copy_n(s, NPRIM, q);
+                    } else if (ahead.n > 0 && xm > base && xm < 0) {
+                        const double p = ahead.at(ahead.p, xm), T = ahead.at(ahead.T, xm);
+                        const Real s[NPRIM] = {eos.rho_pT(p, T, 0), 0, 0, ahead.at(ahead.u, xm), p, 0, 0, 0};
+                        for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                         set = true;
                     }
                 }
                 if (set) {
                     Real u[NCONS];
-                    m_turb.seed(q);
-                    prim_to_cons(q, u, m_eos);
+                    turb.seed(q);
+                    prim_to_cons(q, u, eos);
                     for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = u[m]; }
                 }
             });
@@ -418,7 +439,7 @@ void Solver::apply_bc (MultiFab& mf, Geometry const& g) const
 {
     const Box dom = g.Domain();
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     for (MFIter mfi(mf); mfi.isValid(); ++mfi) {
         const Box all = mf[mfi].box();
@@ -433,14 +454,11 @@ void Solver::apply_bc (MultiFab& mf, Geometry const& g) const
                 if (gb.isEmpty()) { continue; }
                 std::string const& type = side ? m_bc_hi[d] : m_bc_lo[d];
                 const int kind = type == "wall" ? 0 : type == "outflow" ? 1 : 2;
-                Real amb[NCONS];
-                std::copy_n(m_amb, NCONS, amb);
+                auto const amb = m_amb, in = m_inflow;
                 // A round inflow around the z axis; the rest of the face stays ambient.
-                Real in[NCONS];
-                std::copy_n(m_inflow, NCONS, in);
                 const Real r2 = type == "inflow" ? m_inflow_r * m_inflow_r : Real(-1);
                 const Real x0 = g.ProbLo(0), y0 = g.ProbLo(1), hx = g.CellSize(0), hy = g.CellSize(1);
-                ParallelFor(gb, NCONS, [=] (int i, int j, int k, int m) {
+                ParallelFor(gb, NCONS, [=] AMREX_GPU_DEVICE (int i, int j, int k, int m) {
                     if (kind == 2) {
                         const Real x = x0 + (i + 0.5) * hx, y = y0 + (j + 0.5) * hy;
                         U(i,j,k,m) = x * x + y * y < r2 ? in[m] : amb[m];
@@ -490,20 +508,23 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
     const bool use_hll = m_hll;
     const Turb turb = m_turb;
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     {
         FArrayBox qfab, sfab, tfab;
         for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
             const Box bx = mfi.validbox(), b1 = amrex::grow(bx, 1), b2 = amrex::grow(bx, 2);
             const bool cut = L.cut[mfi];
-            if (L.mask[mfi].max<RunOn::Host>(bx) == 0) { continue; }
-            if (cut && L.V0[mfi].max<RunOn::Host>(b1) <= 0 && L.V1[mfi].max<RunOn::Host>(b1) <= 0) {
+            if (!L.active[mfi]) { continue; }
+            // A shortcut for boxes inside a solid; on a GPU the test costs more than it saves.
+            if (Gpu::notInLaunchRegion() && cut && L.V0[mfi].max<RunOn::Host>(b1) <= 0 && L.V1[mfi].max<RunOn::Host>(b1) <= 0) {
                 for (int d = 0; d < 3; ++d) { L.flux[d][mfi].setVal<RunOn::Host>(0.0); }
                 continue;
             }
             qfab.resize(b2, NPRIM);
+            Elixir qhold = qfab.elixir();
             sfab.resize(b1, 4 * NPRIM);
+            Elixir shold = sfab.elixir();
             auto const& U = L.U[mfi].const_array();
             auto const& q = qfab.array();
             auto const& w = sfab.array(0);
@@ -512,7 +533,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
             auto const& v1 = L.V1[mfi].const_array();
             GpuArray<Array4<Real const>, 3> ap{L.ap[0][mfi].const_array(), L.ap[1][mfi].const_array(), L.ap[2][mfi].const_array()};
 
-            ParallelFor(b2, [=] (int i, int j, int k) {
+            ParallelFor(b2, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 Real u[NCONS], p[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
                 cons_to_prim(u, p, eos, rmin, pmin);
@@ -520,13 +541,13 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
             });
             if (cut && m_bullet.active) {
                 // A cell the bullet has just uncovered has no history; it starts from the gas behind it.
-                ParallelFor(b2, [=] (int i, int j, int k) {
+                ParallelFor(b2, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     if (v0(i,j,k) <= 0 && v1(i,j,k) > 0 && k > b2.smallEnd(2)) {
                         for (int m = 0; m < NPRIM; ++m) { q(i,j,k,m) = q(i,j,k-1,m); }
                     }
                 });
             }
-            ParallelFor(b1, [=] (int i, int j, int k) {
+            ParallelFor(b1, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 if (cut && v0(i,j,k) <= 0 && v1(i,j,k) <= 0) { return; }
                 Real g[3][NPRIM], c[NPRIM];
                 for (int m = 0; m < NPRIM; ++m) { c[m] = q(i,j,k,m); }
@@ -561,12 +582,14 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
             });
             // Velocity gradients (0-8), eddy viscosity over density (9) and enthalpy (10).
             Array4<Real> t{};
+            Elixir thold;
             if (turb.on) {
                 tfab.resize(b1, 11);
+                thold = tfab.elixir();
                 t = tfab.array();
                 auto const& rate = L.rate[mfi].array();
                 const GpuArray<Real, 3> dxi{1 / dx[0], 1 / dx[1], 1 / dx[2]};
-                ParallelFor(b1, [=] (int i, int j, int k) {
+                ParallelFor(b1, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     const IntVect iv(i, j, k);
                     for (int m = 0; m < 11; ++m) { t(iv,m) = 0; }
                     if (cut && v0(iv) <= 0 && v1(iv) <= 0) { return; }
@@ -601,7 +624,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                 auto const& F = L.flux[d][mfi].array();
                 auto const& a = ap[d];
                 const IntVect o = IntVect::TheDimensionVector(d);
-                ParallelFor(L.flux[d][mfi].box(), [=] (int i, int j, int k) {
+                ParallelFor(L.flux[d][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     const IntVect iv(i, j, k), il = iv - o;
                     const Real area = a(iv);
                     Real f[NCONS] = {};
@@ -634,7 +657,7 @@ void Solver::update (int lev, Real dt)
     const Real rmin = m_rho_min, pmin = m_p_min;
     const bool moving = m_bullet.active;
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
         auto const& U = L.U[mfi].const_array();
@@ -648,8 +671,8 @@ void Solver::update (int lev, Real dt)
         auto const& ay = L.ap[1][mfi].const_array();
         auto const& az = L.ap[2][mfi].const_array();
         const bool cut = L.cut[mfi];
-        if (L.mask[mfi].max<RunOn::Host>(mfi.validbox()) == 0) { continue; }
-        ParallelFor(mfi.validbox(), [=] (int i, int j, int k) {
+        if (!L.active[mfi]) { continue; }
+        ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             for (int m = 0; m < NCONS; ++m) {
                 Q(i,j,k,m) = v0(i,j,k) * U(i,j,k,m) - dtdx[0] * (fx(i+1,j,k,m) - fx(i,j,k,m))
                            - dtdx[1] * (fy(i,j+1,k,m) - fy(i,j,k,m)) - dtdx[2] * (fz(i,j,k+1,m) - fz(i,j,k,m));
@@ -673,19 +696,21 @@ void Solver::update (int lev, Real dt)
     }
     L.Q.FillBoundary(geom[lev].periodicity());
 
-    long fixes = 0;
+    ReduceOps<ReduceOpSum, ReduceOpSum> ops;
+    ReduceData<Long, Long> counts(ops);
 #ifdef AMREX_USE_OMP
-#pragma omp parallel reduction(+:fixes)
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     {
         FArrayBox hat;
         for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
             const Box bx = mfi.validbox();
             // Boxes a finer level covers completely get their state from average_down.
-            if (L.mask[mfi].max<RunOn::Host>(bx) == 0) { continue; }
+            if (!L.active[mfi]) { continue; }
             auto const& U = L.U[mfi].array();
             auto const& Q = L.Q[mfi].array();
             const bool cut = L.cut[mfi];
+            Elixir hold;
             if (cut) {
                 auto const& v0 = L.V0[mfi].const_array();
                 auto const& v1 = L.V1[mfi].const_array();
@@ -694,7 +719,7 @@ void Solver::update (int lev, Real dt)
                 auto const& msk = L.mask[mfi].const_array();
                 if (moving) {
                     // What a newly covered cell still holds moves on with the bullet.
-                    ParallelFor(amrex::grow(bx, 2), [=] (int i, int j, int k) {
+                    ParallelFor(amrex::grow(bx, 2), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                         if (msk(i,j,k) && msk(i,j,k-1) && v1(i,j,k) > 0 && v1(i,j,k-1) <= 0 && v0(i,j,k-1) > 0) {
                             for (int m = 0; m < NCONS; ++m) { Q(i,j,k,m) += Q(i,j,k-1,m); }
                         }
@@ -702,8 +727,9 @@ void Solver::update (int lev, Real dt)
                 }
                 const Box b1 = amrex::grow(bx, 1);
                 hat.resize(b1, NCONS);
+                hold = hat.elixir();
                 auto const& h = hat.array();
-                ParallelFor(b1, [=] (int i, int j, int k) {
+                ParallelFor(b1, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     const int set = nb(i,j,k);
                     if (!set) { return; }
                     Real vol = 0, sum[NCONS] = {};
@@ -716,9 +742,8 @@ void Solver::update (int lev, Real dt)
                     }
                     for (int m = 0; m < NCONS; ++m) { h(i,j,k,m) = sum[m] / vol; }
                 });
-                Real amb[NCONS];
-                std::copy_n(m_amb, NCONS, amb);
-                ParallelFor(bx, [=] (int i, int j, int k) {
+                auto const amb = m_amb;
+                ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     if (v1(i,j,k) <= 0) {
                         for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = amb[m]; }
                         return;
@@ -737,26 +762,28 @@ void Solver::update (int lev, Real dt)
                     for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = sum[m] / cnt(i,j,k); }
                 });
             } else {
-                ParallelFor(bx, NCONS, [=] (int i, int j, int k, int m) { U(i,j,k,m) = Q(i,j,k,m); });
+                ParallelFor(bx, NCONS, [=] AMREX_GPU_DEVICE (int i, int j, int k, int m) { U(i,j,k,m) = Q(i,j,k,m); });
             }
             auto const& msk = L.mask[mfi].const_array();
-            amrex::LoopOnCpu(bx, [&] (int i, int j, int k) {
-                if (!msk(i,j,k)) { return; }
+            ops.eval(bx, counts, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Long, Long> {
+                if (!msk(i,j,k)) { return {0, 0}; }
                 const Real rho = U(i,j,k,URHO);
                 const Real ke = 0.5 * (U(i,j,k,UMX)*U(i,j,k,UMX) + U(i,j,k,UMY)*U(i,j,k,UMY) + U(i,j,k,UMZ)*U(i,j,k,UMZ)) / rho;
                 const Real Y = U(i,j,k,UY) / rho;
-                if (rho > rmin && eos.pressure(rho, U(i,j,k,UE) - ke - U(i,j,k,UK), Y) > pmin) { return; }
-                if (std::isnan(rho) || std::isnan(U(i,j,k,UE))) { amrex::Abort("NaN in the solution"); }
+                if (rho > rmin && eos.pressure(rho, U(i,j,k,UE) - ke - U(i,j,k,UK), Y) > pmin) { return {0, 0}; }
+                if (amrex::isnan(rho) || amrex::isnan(U(i,j,k,UE))) { return {0, 1}; }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
                 cons_to_prim(u, q, eos, rmin, pmin);
                 prim_to_cons(q, u, eos);
                 for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = u[m]; }
-                ++fixes;
+                return {1, 0};
             });
         }
     }
-    m_fixes += fixes;
+    const auto total = counts.value(ops);
+    if (amrex::get<1>(total)) { amrex::Abort("NaN in the solution"); }
+    m_fixes += amrex::get<0>(total);
 }
 
 void Solver::react (int lev, Real dt)
@@ -766,14 +793,14 @@ void Solver::react (int lev, Real dt)
     const Turb turb = m_turb;
     const Real rmin = m_rho_min, pmin = m_p_min;
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
     for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
-        if (L.mask[mfi].max<RunOn::Host>(mfi.validbox()) == 0) { continue; }
+        if (!L.active[mfi]) { continue; }
         auto const& U = L.U[mfi].array();
         auto const& v = L.V1[mfi].const_array();
         auto const& rate = L.rate[mfi].const_array();
-        ParallelFor(mfi.validbox(), [=] (int i, int j, int k) {
+        ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             if (v(i,j,k) <= 0) { return; }
             Real u[NCONS], q[NPRIM];
             for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
@@ -794,15 +821,14 @@ void Solver::average_down ()
         const BoxArray cba = amrex::coarsen(F.U.boxArray(), refRatio(lev-1));
         MultiFab tmp(cba, F.U.DistributionMap(), NCONS, 0);
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
         for (MFIter mfi(tmp); mfi.isValid(); ++mfi) {
             auto const& c = tmp[mfi].array();
             auto const& u = F.U[mfi].const_array();
             auto const& v = F.V1[mfi].const_array();
-            Real amb[NCONS];
-            std::copy_n(m_amb, NCONS, amb);
-            ParallelFor(mfi.validbox(), [=] (int i, int j, int k) {
+            auto const amb = m_amb;
+            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 Real vol = 0, sum[NCONS] = {};
                 for (int n = 0; n < 8; ++n) {
                     const IntVect f(2*i + (n & 1), 2*j + ((n >> 1) & 1), 2*k + (n >> 2));
@@ -843,7 +869,7 @@ void Solver::advance (Real dt)
         for (int lev = 0; lev <= finest_level; ++lev) {
             const Box tube = tube_box(lev, m_time, m_time + dt);
 #ifdef AMREX_USE_OMP
-#pragma omp parallel
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
             for (MFIter mfi(m_lev[lev].U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
                 const Box b = tube & amrex::grow(mfi.validbox(), 3);
@@ -869,35 +895,39 @@ void Solver::advance (Real dt)
 
 Real Solver::compute_dt ()
 {
-    Real rate = 0;
+    Real fastest = 0;
     const Eos eos = m_eos;
+    const Turb turb = m_turb;
+    const Real rmin = m_rho_min, pmin = m_p_min;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto& L = m_lev[lev];
         auto const dxi = geom[lev].InvCellSizeArray();
+        const Real diff = 12 * m_cfl * dxi[0] * dxi[0];
+        ReduceOps<ReduceOpMax> ops;
+        ReduceData<Real> top(ops);
 #ifdef AMREX_USE_OMP
-#pragma omp parallel reduction(max:rate)
+#pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
         for (MFIter mfi(L.U, MFItInfo().SetDynamic(true)); mfi.isValid(); ++mfi) {
+            if (!L.active[mfi]) { continue; }
             auto const& U = L.U[mfi].const_array();
             auto const& v = L.V1[mfi].const_array();
             auto const& msk = L.mask[mfi].const_array();
-            auto const& rate2 = m_turb.on ? L.rate[mfi].const_array() : Array4<Real const>{};
-            const Real diff = 12 * m_cfl * dxi[0] * dxi[0];
-            Real r = 0;
-            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
-                if (v(i,j,k) <= 0 || !msk(i,j,k)) { return; }
+            auto const rate = turb.on ? L.rate[mfi].const_array() : Array4<Real const>{};
+            ops.eval(mfi.validbox(), top, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Real> {
+                if (v(i,j,k) <= 0 || !msk(i,j,k)) { return {Real(0)}; }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
-                cons_to_prim(u, q, eos, m_rho_min, m_p_min);
+                cons_to_prim(u, q, eos, rmin, pmin);
                 const Real c = std::sqrt(eos.sound2(q[QRHO], q[QP], q[QY]));
                 Real s = (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2];
-                if (rate2) { s += diff * m_turb.nut(q[QK], q[QEPS], rate2(i,j,k,1)); }
-                r = std::max(r, s);
+                if (turb.on) { s += diff * turb.nut(q[QK], q[QEPS], rate(i,j,k,1)); }
+                return {s};
             });
-            rate = std::max(rate, r);
         }
+        fastest = std::max(fastest, amrex::get<0>(top.value(ops)));
     }
-    Real dt = m_cfl / rate;
+    Real dt = m_cfl / fastest;
     if (m_bullet.active) {
         const Real w = std::abs(m_bullet.speed(m_time));
         if (w > 0) { dt = std::min(dt, 0.4 * geom[finest_level].CellSize(2) / w); }

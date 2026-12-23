@@ -14,8 +14,19 @@
 // Axis-aligned box, z cylinder (radius, z0, z1 and an optional inner radius) or sphere, used for refinement zones and initial regions.
 struct Shape {
     enum Kind { Box, Cyl, Sphere } kind = Box;
-    std::vector<amrex::Real> v;
-    bool contains (amrex::Real x, amrex::Real y, amrex::Real z, amrex::Real pad = 0) const;
+    amrex::GpuArray<amrex::Real, 6> v{};
+    int n = 0;
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    bool contains (amrex::Real x, amrex::Real y, amrex::Real z, amrex::Real pad = 0) const noexcept {
+        if (kind == Box) {
+            return x > v[0]-pad && y > v[1]-pad && z > v[2]-pad && x < v[3]+pad && y < v[4]+pad && z < v[5]+pad;
+        }
+        if (kind == Cyl) {
+            const amrex::Real r = std::hypot(x, y);
+            return r < v[0]+pad && z > v[1]-pad && z < v[2]+pad && (n < 4 || r > v[3]-pad);
+        }
+        return std::sqrt((x-v[0])*(x-v[0]) + (y-v[1])*(y-v[1]) + (z-v[2])*(z-v[2])) < v[3]+pad;
+    }
     static Shape parse (std::string const& prefix);
 };
 
@@ -25,7 +36,7 @@ public:
     void init ();
     void run ();
 
-private:
+    // Everything below is internal. It's public because CUDA doesn't allow kernels in private members.
     // Sub-cells per cell edge used to measure volumes and face openings.
     static constexpr int NS = 8;
     using BitFab = amrex::BaseFab<std::uint64_t>;
@@ -35,11 +46,14 @@ private:
         amrex::Array<amrex::MultiFab, 3> ap, flux;
         amrex::iMultiFab mask, nb;
         std::unique_ptr<amrex::FabArray<BitFab>> bits;
-        amrex::LayoutData<int> cut;
-        std::vector<std::array<double, 2>> span;
+        // cut: some cells aren't plain open cells; active: some cells aren't covered by a finer level.
+        amrex::LayoutData<int> cut, active;
+        amrex::Gpu::DeviceVector<amrex::GpuArray<double, 2>> span;
         int span_half = 0;
     };
     struct Probe { std::string name; amrex::RealVect x; int lev = -1, box = -1; amrex::IntVect iv; };
+    struct ProbeCell { amrex::Array4<amrex::Real const> U, V; amrex::IntVect iv; };
+    struct Zone { Shape shape; int level; };
     struct Region { Shape shape; amrex::Real p, rho, u, v, w0, w1, Y; };
 
     void ErrorEst (int lev, amrex::TagBoxArray& tags, amrex::Real time, int ngrow) override;
@@ -84,10 +98,12 @@ private:
     Bullet m_bullet;
     std::vector<Probe> m_probes;
     std::vector<Region> m_regions;
-    std::vector<std::pair<Shape, int>> m_zones;
+    std::vector<Zone> m_zones;
+    amrex::Gpu::DeviceVector<ProbeCell> m_probe_cells;
 
     amrex::Array<std::string, 3> m_bc_lo, m_bc_hi;
-    amrex::Real m_amb[NCONS], m_inflow[NCONS], m_inflow_r = 0;
+    amrex::GpuArray<amrex::Real, NCONS> m_amb, m_inflow;
+    amrex::Real m_inflow_r = 0;
     amrex::Real m_p0 = 101325, m_T0 = 300, m_Y0 = 0;
     amrex::Real m_rho_min = 1e-6, m_p_min = 1.0;
 
