@@ -478,6 +478,13 @@ void Solver::apply_bc (MultiFab& mf, Geometry const& g) const
     }
 }
 
+// A named type, because nvcc rejects a lambda as a template argument of AMReX's fill kernels.
+struct LevelBC {
+    Solver const* solver;
+    int lev;
+    void operator() (MultiFab& mf, int, int, IntVect const&, Real, int) const { solver->apply_bc(mf, solver->Geom(lev)); }
+};
+
 void Solver::fill_ghosts (int lev, MultiFab& U)
 {
     if (lev == 0) {
@@ -485,10 +492,7 @@ void Solver::fill_ghosts (int lev, MultiFab& U)
         apply_bc(U, geom[0]);
         return;
     }
-    auto make_bc = [this] (int l) {
-        return [this, l] (MultiFab& mf, int, int, IntVect const&, Real, int) { apply_bc(mf, geom[l]); };
-    };
-    auto cbc = make_bc(lev - 1), fbc = make_bc(lev);
+    LevelBC cbc{this, lev - 1}, fbc{this, lev};
     Vector<BCRec> bcs(NCONS);
     for (auto& b : bcs) {
         for (int d = 0; d < 3; ++d) {
