@@ -90,7 +90,10 @@ def solver_tests(names: list[str], gpu: bool, run_id: str) -> dict:
 def launch(name: str, gpu: str, hours: float, *args) -> modal.FunctionCall:
     """Deploy the current code and start one call that outlives this process."""
     with modal.enable_output():
-        app.deploy()
+        try:
+            app.deploy()
+        except modal.exception.AlreadyExistsError:  # another launch created the app at the same moment
+            app.deploy()
     function = modal.Function.from_name(APP_NAME, name).with_options(
         gpu=GPUS[gpu], cpu=CPU_CORES[gpu], timeout=min(24 * 3600, int(hours * 3600) + GRACE_S))
     return function.spawn(*args)
