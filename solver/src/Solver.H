@@ -81,6 +81,9 @@ public:
     void update (int lev, amrex::Real dt);
     void react (int lev, amrex::Real dt);
     void average_down ();
+    // For run.debug_cells: open cells that found too little volume to merge with, and cells the safety floors changed.
+    void list_stranded () const;
+    void list_floored (int lev);
     amrex::Real compute_dt ();
     void advance (amrex::Real dt);
 
@@ -124,7 +127,8 @@ public:
     bool m_rk2 = false, m_hll = false, m_still = false;
     // Wall seconds between checkpoints; run.restart continues from the one in run.out.
     amrex::Real m_chk_wall = 600;
-    bool m_restart = false;
+    bool m_restart = false, m_debug = false;
+    int m_dumps = 0;
     // The bullet base position that releases the until_exit zones.
     amrex::Real m_drop_z = 1e30;
     bool m_dropped = false;

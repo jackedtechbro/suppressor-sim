@@ -239,3 +239,95 @@ void Solver::write_field ()
     f.write(reinterpret_cast<char const*>(scale), sizeof(scale));
     f.write(reinterpret_cast<char const*>(s.data()), std::streamsize(s.size() * 2));
 }
+
+namespace {
+// A copy that host code can read.
+template <class FAB>
+FabArray<FAB> to_host (FabArray<FAB> const& from, int ncomp, int ng)
+{
+    FabArray<FAB> to(from.boxArray(), from.DistributionMap(), ncomp, ng, MFInfo().SetArena(The_Pinned_Arena()));
+    amrex::Copy(to, from, 0, 0, ncomp, ng);
+    Gpu::streamSynchronize();
+    return to;
+}
+}
+
+void Solver::list_stranded () const
+{
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        auto const& L = m_lev[lev];
+        auto const v = to_host<FArrayBox>(L.V1, 1, 1);
+        auto const nb = to_host<IArrayBox>(L.nb, 1, 0);
+        auto const mask = to_host<IArrayBox>(L.mask, 1, 1);
+        long count = 0, shown = 0;
+        for (MFIter mfi(v); mfi.isValid(); ++mfi) {
+            auto const& V = v[mfi].const_array();
+            auto const& n = nb[mfi].const_array();
+            auto const& m = mask[mfi].const_array();
+            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k) {
+                if (!n(i,j,k)) { return; }
+                double sum = 0;
+                for (int q = 0; q < 27; ++q) {
+                    if ((n(i,j,k) >> q) & 1) { sum += V(i + q % 3 - 1, j + (q / 3) % 3 - 1, k + q / 9 - 1); }
+                }
+                if (sum >= 0.5) { return; }
+                ++count;
+                int covered = 0;
+                for (int d = 0; d < 3; ++d) {
+                    for (int s = -1; s <= 1; s += 2) {
+                        const IntVect o = IntVect(i, j, k) + s * IntVect::TheDimensionVector(d);
+                        covered += !m(o) && V(o) > 0;
+                    }
+                }
+                if (shown++ < 8) {
+                    amrex::Print() << "  stranded: level " << lev << " x " << (geom[lev].ProbLo(0) + (i + 0.5) * geom[lev].CellSize(0)) * 1e3
+                                   << " y " << (geom[lev].ProbLo(1) + (j + 0.5) * geom[lev].CellSize(1)) * 1e3
+                                   << " z " << (geom[lev].ProbLo(2) + (k + 0.5) * geom[lev].CellSize(2)) * 1e3 << " mm, volume " << V(i,j,k)
+                                   << ", merged " << sum << ", open neighbours on another level " << covered << "\n";
+                }
+            });
+        }
+        amrex::Print() << "level " << lev << ": " << count << " stranded cells\n";
+    }
+}
+
+void Solver::list_floored (int lev)
+{
+    auto const& L = m_lev[lev];
+    auto const U = to_host<FArrayBox>(L.U, NCONS, 1);
+    auto const Q = to_host<FArrayBox>(L.Q, NCONS, 1);
+    auto const v0 = to_host<FArrayBox>(L.V0, 1, 1);
+    auto const v1 = to_host<FArrayBox>(L.V1, 1, 1);
+    auto const N = to_host<FArrayBox>(L.N, 1, 1);
+    auto const nb = to_host<IArrayBox>(L.nb, 1, 1);
+    auto const mask = to_host<IArrayBox>(L.mask, 1, 1);
+    for (MFIter mfi(U); mfi.isValid(); ++mfi) {
+        auto const& u = U[mfi].const_array();
+        auto const& q = Q[mfi].const_array();
+        const Box bx = mfi.validbox();
+        amrex::LoopOnCpu(bx, [&] (int i, int j, int k) {
+            const IntVect iv(i, j, k);
+            if (!mask[mfi](iv) || v1[mfi](iv) <= 0 || m_dumps >= 12) { return; }
+            Real c[NCONS], p[NPRIM];
+            for (int m = 0; m < NCONS; ++m) { c[m] = u(i,j,k,m); }
+            cons_to_prim(c, p, m_eos, m_rho_min, m_p_min);
+            const bool fine = c[URHO] > 1.001 * m_rho_min && p[QP] > 1.001 * m_p_min && !amrex::isnan(c[UE]);
+            if (fine) { return; }
+            ++m_dumps;
+            amrex::Print() << "floored: step " << m_step << " t " << m_time << " bullet " << (m_bullet.active ? m_bullet.base(m_time) : 0.0)
+                           << " level " << lev << " box " << bx << " cell " << iv << " at";
+            for (int d = 0; d < 3; ++d) { amrex::Print() << ' ' << (geom[lev].ProbLo(d) + (iv[d] + 0.5) * geom[lev].CellSize(d)) * 1e3; }
+            amrex::Print() << " mm\n";
+            for (int s = 0; s < 7; ++s) {
+                const int d = (s - 1) / 2;
+                const IntVect o = s == 0 ? iv : iv + (s % 2 ? -1 : 1) * IntVect::TheDimensionVector(d);
+                amrex::Print() << (s == 0 ? "   itself" : "   beside") << " mask " << mask[mfi](o) << " V0 " << v0[mfi](o) << " V1 " << v1[mfi](o)
+                               << " count " << N[mfi](o) << " set " << nb[mfi](o) << " | U";
+                for (int m = 0; m < NCONS; ++m) { amrex::Print() << ' ' << u(o, m); }
+                amrex::Print() << " | before merging";
+                for (int m = 0; m < NCONS; ++m) { amrex::Print() << ' ' << q(o, m); }
+                amrex::Print() << "\n";
+            }
+        });
+    }
+}

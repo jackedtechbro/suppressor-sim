@@ -91,6 +91,7 @@ Solver::Solver ()
         pp.query("p_min", m_p_min);
         pp.query("checkpoint_wall_s", m_chk_wall);
         pp.query("restart", m_restart);
+        pp.query("debug_cells", m_debug);
         std::string lim = "vanleer", scheme = "hancock", flux = "hllc";
         pp.query("flux", flux);
         m_hll = flux == "hll";
@@ -348,6 +349,7 @@ void Solver::init ()
     if (m_restart) { read_checkpoint(); }
     build_geometry();
     amrex::Print() << m_solid.check();
+    if (m_debug) { list_stranded(); }
     if (!m_restart) { init_state(); }
     average_down();
     locate_probes();
@@ -849,6 +851,7 @@ void Solver::update (int lev, Real dt)
         }
     }
     const auto total = counts.value(ops);
+    if (m_debug && (amrex::get<0>(total) || amrex::get<1>(total)) && m_dumps < 12) { list_floored(lev); }
     if (amrex::get<1>(total)) { amrex::Abort("NaN in the solution"); }
     m_fixes += amrex::get<0>(total);
 }
