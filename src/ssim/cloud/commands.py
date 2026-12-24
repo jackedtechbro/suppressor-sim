@@ -1,0 +1,216 @@
+"""`ssim run`, `ssim fetch`, `ssim stop` and `ssim spend`"""
+
+import argparse
+import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+RUNS = ROOT / "runs"
+FIELDS = "field_"
+
+
+def register(subparsers) -> None:
+    p = subparsers.add_parser("run", help="run a solver case on a Modal GPU", description=(
+        "Upload a case, run it on Modal, and bring the results back to runs/<name>. The run goes on if this command stops; "
+        "`ssim fetch` picks it up. Options after -- go to solver/tools/make_case.py."))
+    p.add_argument("case", type=Path, nargs="?", help="geometry folder, or a solver .inputs file; leave out with --resume")
+    p.add_argument("options", nargs="*", metavar="-- CASE OPTIONS", help="e.g. -- --mode bullet --handoff <handoff.json> --gap-cells 4")
+    p.add_argument("--modal", action="store_true", required=True, help="run on Modal, which costs money")
+    p.add_argument("--gpu", choices=("h100", "a100", "cpu"), default="h100", help="cpu is for checking the GPU build")
+    p.add_argument("--name", help="run name; default: the case's name and the time")
+    p.add_argument("--max-hours", type=float, default=6, help="stop with a checkpoint after this long (default 6)")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra solver input")
+    p.add_argument("--resume", metavar="NAME", help="continue a stopped run from its checkpoint")
+    p.add_argument("--detach", action="store_true", help="return as soon as it has started")
+    p.set_defaults(run=_run)
+
+    p = subparsers.add_parser("fetch", help="wait for a Modal run and download its results")
+    p.add_argument("name")
+    p.add_argument("--fields", choices=("yes", "no"), default="yes", help="3D output around the can, which `ssim pack` needs")
+    p.add_argument("--now", action="store_true", help="download what there is so far, without waiting")
+    p.set_defaults(run=_fetch)
+
+    p = subparsers.add_parser("stop", help="cancel a Modal run; it can be resumed from its last checkpoint")
+    p.add_argument("name")
+    p.set_defaults(run=_stop)
+
+    p = subparsers.add_parser("spend", help="estimated Modal spend so far")
+    p.set_defaults(run=_spend)
+
+
+def _open_runs() -> list[tuple[str, dict]]:
+    from ssim.cloud import case
+
+    found = [(f.parent.name, case.load(f.parent)) for f in RUNS.glob("*/run.json")]
+    return [(name, run) for name, run in found if run["status"] == "running"]
+
+
+def _run(args) -> int:
+    from ssim.cloud import app, case, spend
+
+    if bool(args.resume) == bool(args.case):
+        raise ValueError("give a case, or --resume NAME")
+    if not 0 < args.max_hours <= app.MAX_HOURS:
+        raise ValueError(f"--max-hours must be between 0 and {app.MAX_HOURS}")
+    gpu = args.gpu != "cpu"
+    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()))
+    if args.resume:
+        name, folder = args.resume, RUNS / args.resume
+        run = case.load(folder)
+        if run["status"] == "running":
+            raise ValueError(f"{name} is still running")
+        if run["status"] == "done":
+            raise ValueError(f"{name} has already finished")
+    else:
+        name = args.name or f"{args.case.resolve().stem}-{datetime.now():%m%d-%H%M%S}"
+        if not re.fullmatch(r"[\w.-]+", name):
+            raise ValueError("--name can hold letters, digits, dots, dashes and underscores")
+        folder = RUNS / name
+        inputs = case.prepare(args.case, folder, args.options, args.set, gpu)
+        run = {"name": name, "mode": "bullet" if "bullet.handoff" in inputs else "kit", "wall_s": 0, "cost_usd": 0}
+        with app.volume.batch_upload() as batch:
+            batch.put_directory(str(folder), f"/{name}")
+    call = app.launch("solve", args.gpu, args.max_hours, name, gpu, args.max_hours * 3600, args.set if args.resume else [])
+    run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
+            "call_id": call.object_id, "max_usd": round(most, 2)}
+    case.save(folder, run)
+    print(f"{name}: started on {args.gpu.upper()}, at most {args.max_hours:g} h and ${most:.2f}")
+    if args.detach:
+        print(f"collect it with: ssim fetch {name}")
+        return 0
+    return _collect(name, fields=True)
+
+
+def _fetch(args) -> int:
+    if args.now:
+        _download(args.name, RUNS / args.name, args.fields == "yes")
+        return 0
+    return _collect(args.name, args.fields == "yes")
+
+
+def _collect(name: str, fields: bool) -> int:
+    import modal
+
+    from ssim.cloud import case, spend
+
+    folder = RUNS / name
+    run = case.load(folder)
+    if run["status"] == "running":
+        call, waited, running = modal.FunctionCall.from_id(run["call_id"]), time.time(), False
+        while True:
+            try:
+                result = call.get(timeout=60)
+                break
+            except TimeoutError:
+                if time.time() - waited > 600:
+                    running = running or _has_started(name, run["started"])
+                    print(f"{name}: still running" if running else
+                          f"{name}: not started yet. Either Modal has no free GPU or the container fails to start; "
+                          "`modal app logs ssim` shows which, and `ssim stop` cancels it", flush=True)
+                    waited = time.time()
+            except KeyboardInterrupt:
+                print(f"\n{name} is still running on Modal. Collect it with: ssim fetch {name}")
+                return 130
+            except Exception as error:
+                if not _has_ended(call):
+                    raise ValueError(f"lost contact with Modal ({type(error).__name__}), and {name} may still be running. "
+                                     f"Collect it with: ssim fetch {name}") from error
+                # No timing came back, so charge the longest it can have taken.
+                started = datetime.fromisoformat(run["started"])
+                result = {"status": "failed", "wall_s": (datetime.now(timezone.utc) - started).total_seconds(),
+                          "cell_steps_per_s": None, "device": "", "tail": f"{type(error).__name__}: {error}"}
+                break
+        _finish(folder, run, result)
+    _download(name, folder, fields)
+    print(f"{name}: {run['status']}, {run['wall_s'] / 60:.1f} min on {run.get('device') or run['gpu']}, about ${run['cost_usd']:.2f}"
+          + (f", {run['cell_steps_per_s']:.3g} cell-steps/s" if run.get("cell_steps_per_s") else ""))
+    print(f"spent so far: ${spend.spent():.2f} of ${spend.CAP_USD:.0f}\nresults: {folder}")
+    if run["status"] == "stopped":
+        print(f"it ran out of time. Continue with: ssim run --modal --resume {name}")
+    return 0 if run["status"] == "done" else 1
+
+
+def _has_ended(call) -> bool:
+    try:
+        graph = call.get_call_graph()
+    except Exception:
+        return False
+    return bool(graph) and graph[0].status.name != "PENDING"
+
+
+def _has_started(name: str, launched: str) -> bool:
+    from ssim.cloud.app import volume
+    from ssim.cloud.remote import STARTED
+
+    try:
+        at = float(b"".join(volume.read_file(f"{name}/{STARTED}")))
+    except FileNotFoundError:
+        return False
+    # A resumed run still has the marker from last time.
+    return at >= datetime.fromisoformat(launched).timestamp() - 60
+
+
+def _finish(folder: Path, run: dict, result: dict) -> None:
+    from ssim.cloud import case, spend
+
+    gpu, seconds = run["gpu"].lower(), result["wall_s"]
+    run |= {"status": result["status"], "wall_s": round(run["wall_s"] + seconds, 1),
+            "cost_usd": round(run["cost_usd"] + spend.cost(gpu, seconds), 2),
+            "cell_steps_per_s": result.get("cell_steps_per_s"), "device": result.get("device")}
+    case.save(folder, run)
+    spend.record(run["name"], gpu, seconds, result["status"])
+    if result.get("tail"):
+        print(result["tail"])
+
+
+def _download(name: str, folder: Path, fields: bool) -> None:
+    import modal
+
+    from ssim.cloud.app import volume
+
+    try:
+        entries = list(volume.iterdir(f"/{name}/out", recursive=False))
+    except (FileNotFoundError, modal.exception.NotFoundError):
+        print(f"{name}: no results on Modal")
+        return
+    for entry in entries:
+        file = Path(entry.path).name
+        target = folder / "out" / file
+        if not entry.type.name == "FILE" or (not fields and file.startswith(FIELDS)):
+            continue
+        if target.exists() and target.stat().st_size == entry.size and target.suffix == ".bin":
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(target.name + ".part")
+        with open(part, "wb") as f:
+            for chunk in volume.read_file(entry.path):
+                f.write(chunk)
+        part.rename(target)
+
+
+def _stop(args) -> int:
+    import modal
+
+    from ssim.cloud import case
+
+    folder = RUNS / args.name
+    run = case.load(folder)
+    if run["status"] != "running":
+        raise ValueError(f"{args.name} isn't running")
+    modal.FunctionCall.from_id(run["call_id"]).cancel(terminate_containers=True)
+    seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
+    _finish(folder, run, {"status": "stopped", "wall_s": seconds})
+    print(f"{args.name}: stopped, about ${run['cost_usd']:.2f}")
+    return 0
+
+
+def _spend(args) -> int:
+    from ssim.cloud import spend
+
+    held = _open_runs()
+    print(f"spent about ${spend.spent():.2f} of ${spend.CAP_USD:.0f}")
+    for name, run in held:
+        print(f"running: {name} on {run['gpu']}, at most ${run['max_usd']:.2f} more")
+    return 0

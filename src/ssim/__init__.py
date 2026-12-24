@@ -1,5 +1,8 @@
 """3D bullet-in-can suppressor simulator."""
 
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 
-__version__ = version("ssim")
+try:
+    __version__ = version("ssim")
+except PackageNotFoundError:  # copied into a container without being installed
+    __version__ = "source"

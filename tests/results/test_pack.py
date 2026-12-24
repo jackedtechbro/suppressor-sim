@@ -1,0 +1,226 @@
+"""`ssim pack` on tiny made-up runs: a 10 mm deep can on a 40 mm barrel, with known pressures."""
+
+import argparse
+import base64
+import gzip
+import hashlib
+import io
+import json
+import struct
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+import trimesh
+
+from ssim.results import commands
+from ssim.results.flow import section
+from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
+from ssim.results.run import Run
+
+AMBIENT = 101325.0
+MUZZLE, FRONT = 0.012, 0.030
+CASE = "run.stop_time = 0.006\nfield.dt = 0.00025\n"
+LOADS = {"147": "147-xtp-ultimate-max", "124": "124-xtp-ultimate-max"}
+
+
+def tube(path: Path, r_in: float, r_out: float, z0: float, z1: float) -> None:
+    mesh = trimesh.creation.annulus(r_in, r_out, z1 - z0, sections=24)
+    mesh.apply_translation([0, 0, (z0 + z1) / 2])
+    path.write_bytes(mesh.export(file_type="stl"))
+
+
+def write_field(path: Path, t: float, base: float, front: float) -> None:
+    dx, n = 0.0015, 12
+    z0 = MUZZLE - 0.009
+    nz = round((front + 0.012 - z0) / dx)
+    x = (np.arange(n) - n / 2 + 0.5) * dx
+    values = np.zeros((4, nz, n, n))
+    values[2] = 400.0
+    values[3] = AMBIENT + 5e5 * np.exp(-t / 1e-3)
+    solid = np.hypot(x[:, None], x) > 0.006
+    values[:, :round((front - z0) / dx), solid] = np.nan
+    scale = np.maximum(np.nanmax(np.abs(values), axis=(1, 2, 3)), 1e-30) / 32767
+    code = np.where(np.isnan(values), -32768, np.round(values / scale[:, None, None, None])).astype("<i2")
+    path.write_bytes(struct.pack("<2d3i4f4f", t, base, n, n, nz, -n * dx / 2, -n * dx / 2, z0, dx, *scale) + code.tobytes())
+
+
+def write_slice(path: Path, t: float, base: float, front: float, hot: float) -> None:
+    n, dx = 16, 0.0015
+    values = np.ones((7, n, n), "<f4")
+    values[1], values[2] = AMBIENT, hot
+    path.write_bytes(struct.pack("<2d5i3d", t, base, 0, 0, n - 1, 0, n - 1, -n * dx / 2, front - n * dx / 2, dx) + values.tobytes())
+
+
+def make_run(path: Path, can: bool, peak: float, mode: str = "kit", load: str = "147", breech: float = 1e6, stop: float = 6e-3) -> Path:
+    for folder in ("geometry", "out"):
+        (path / folder).mkdir(parents=True)
+    front = FRONT if can else MUZZLE
+    geometry = {"muzzle_z_mm": MUZZLE * 1e3, "front_z_mm": front * 1e3, "barrel_length_mm": 406.4, "barrel_bore_mm": 9, "bore_mm": 10,
+                "barrel_od_mm": 12.7, "barrel_shoulder_z_mm": 0.8, "cartridge": {"id": "9mm-luger", "load": LOADS[load]},
+                "mount": {"barrel_thread": "1/2x28", "barrel_thread_length_mm": 11.2, "stack": []}}
+    (path / "geometry/geometry.json").write_text(json.dumps(geometry))
+    tube(path / "geometry/barrel.stl", 4.5, 6.35, -28, 12)
+    if can:
+        tube(path / "geometry/can.stl", 6, 9, 0, 30)
+    (path / "case.inputs").write_text(CASE)
+    start = 1e-3 if mode == "bullet" else 0.0
+    base = lambda t: MUZZLE + 300 * (t - start) if mode == "bullet" else 0.0  # noqa: E731
+    if mode == "bullet":
+        (path / "handoff").mkdir()
+        (path / "handoff/handoff.json").write_text(json.dumps({
+            "source": {"cartridge_id": "9mm-luger", "load_id": LOADS[load], "powder_id": "p"}, "bullet": {"mass_kg": int(load) * 6.479891e-5},
+            "handoff": {"x_base_m": -0.3, "v_m_per_s": 300}, "air": {"p_Pa": AMBIENT}}))
+    end = stop + start
+    t = np.linspace(0, end, 3001)
+    names = [*EXIT_PROBES, "lat300_muzzle", "breech"]
+    # A triangular blast 0.4 ms wide, highest 0.5 ms after the bullet leaves.
+    blast = AMBIENT + peak * np.clip(1 - np.abs(t - start - 0.5e-3) / 0.2e-3, 0, None)
+    columns = [t] + [c for n in names for c in ((np.full_like(t, AMBIENT + breech) if n == "breech" else blast), np.full_like(t, 300.0))]
+    header = "t_s," + ",".join(f"p_{n},T_{n}" for n in names)
+    np.savetxt(path / "out/probes.csv", np.column_stack(columns), delimiter=",", header=header, comments="", fmt="%.12g")
+    rows = "".join(f"{v:.9g},{base(v):.9g}\n" for v in t[::50])
+    (path / "out/diag.csv").write_text("t_s,bullet_base_m\n" + rows)
+    for i, v in enumerate(np.arange(0, end + 1e-9, 2.5e-4)):
+        write_field(path / f"out/field_{i:05d}.bin", v, base(v), front)
+        write_slice(path / f"out/slice_{i:05d}.bin", v, base(v), front, 900.0 if i == 0 else 600.0 - i)
+    (path / "out/log.txt").write_text("step 1\ndone: 1 steps, 1 s\n")
+    (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "status": "done"}))
+    return path
+
+
+@pytest.fixture(scope="module", params=["kit", "bullet"])
+def packed(request, tmp_path_factory):
+    root = tmp_path_factory.mktemp(request.param)
+    can = make_run(root / "my-can", True, 1e3, request.param, breech=1.2e6)
+    bare = make_run(root / "bare", False, 1e4, request.param)
+    data, manifest = pack(Run(can), Run(bare))
+    return data, manifest, zipfile.ZipFile(io.BytesIO(data)), request.param
+
+
+def unpacked(text: str, kind=np.int8) -> np.ndarray:
+    return np.frombuffer(gzip.decompress(base64.b64decode(text)), kind)
+
+
+def test_zip_layout_and_hashes(packed):
+    data, manifest, z, _ = packed
+    assert data[30:38] == b"mimetype" and data[38:56] == b"application/x-ssim"
+    names = z.namelist()
+    assert names[:2] == ["mimetype", "manifest.json"] and set(names[2:]) == set(manifest["files"])
+    assert z.getinfo("mimetype").compress_type == zipfile.ZIP_STORED
+    assert json.loads(z.read("manifest.json")) == manifest
+    for name, entry in manifest["files"].items():
+        body = z.read(name)
+        assert entry == {"size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+
+
+def test_manifest_passes_the_app_rules(packed):
+    _, m, _, mode = packed
+    assert m["format"] == "ssim/1" and m["sample_data"] is False and m["name"] == "my-can"
+    assert m["started"] == "2026-12-24T12:00:00.000Z"
+    s = m["setup"]
+    assert (s["cal"], s["load"], s["barrel"], s["thread"], s["threadLen"], s["gpu"]) == ("9mm", "147 gr subsonic", 16, "1/2x28", 11.2, "A100")
+    assert s["mount"]["kind"] == "direct_thread" and s["mount"]["registers_on"] == "shoulder" and s["mount"]["estimated"] == []
+    assert m["can"]["unit"] == "mm" and m["can"]["can_thread"] == m["can"]["read_thread"] == "1/2x28"
+    for sample in (m["results"]["can"], m["results"]["bare"]):
+        assert all(-1e4 <= sample[k] <= 1e4 for k in ("len", "muzzle", "front"))
+        assert all(isinstance(sample[k], str) and len(sample[k]) < 200 for k in ("push", "exit"))
+        assert len(sample["pins"]) < 10 and all(isinstance(p[2], str) and isinstance(p[3], str) for p in sample["pins"])
+    assert ("bullet" in m["solver"]) == (mode == "bullet")
+
+
+def test_flow_passes_the_app_rules(packed):
+    _, m, z, mode = packed
+    for run in ("can", "bare"):
+        flow = json.loads(z.read(m["results"]["flow"][run]))
+        v, s, paths = flow["vol"], flow["sec"], flow["paths"]
+        assert v["times"] == [0.5, 1, 1.5, 2, 3, 4, 5]
+        for text in v["u"]:
+            u = unpacked(text).reshape(3, v["nz"], v["n"], v["n"])
+            speed = (u[2][u[2] != -128] / 127) ** 2 * v["max"]
+            assert np.allclose(speed, 400, rtol=0.02)
+        p = unpacked(s["p"]).reshape(len(s["times"]), s["nx"], s["nz"])
+        assert s["times"][0] == 0 and s["times"][-1] == 3
+        middle = 2501 ** (p[0, s["nx"] // 2, 2] / 127) - 1
+        assert middle == pytest.approx(500 * (np.exp(-1) if mode == "bullet" else 1), rel=0.05)
+        rows = unpacked(paths["d"], "<i2").reshape(-1, 5)
+        assert len(rows) == sum(paths["n"]) > 0 and min(paths["n"]) >= 6
+        assert rows[:, 2].min() >= 0 and rows[:, 2].max() <= 30000
+        assert np.allclose(rows[:, 3] / 20, 400, atol=1)
+        assert len(flow["barrel"]) and ("can" in flow) == (run == "can")
+        assert bool(flow["loops"]["can"]) == (run == "can")
+
+
+def test_traces_and_figures(packed):
+    _, m, z, _ = packed
+    pressure = json.loads(z.read(m["results"]["pressure"]))
+    for run, peak in (("can", 1.0), ("bare", 10.0)):
+        for probe in ("front", "angle", "side"):
+            t = pressure[run][probe]
+            assert t["peak"] == pytest.approx(peak, rel=0.02) and len(t["kPa"]) == 420
+            at = 5 * ((int(np.argmax(t["kPa"])) + 0.5) / 420) ** 2
+            assert at == pytest.approx(0.5, abs=0.02) and max(t["kPa"]) == pytest.approx(t["peak"], rel=1e-3)
+    can, bare = m["results"]["can"], m["results"]["bare"]
+    assert can["front_dB"] == can["side_dB"] == "20.0 dB"
+    assert (can["push"], bare["push"]) == ("1.20×", "1.00×")
+    assert can["exit"] == bare["exit"] == "599 K"
+    assert "front_dB" not in bare and "peak" not in bare
+
+
+def test_bolt_impulse(tmp_path):
+    assert bolt_impulse(Run(make_run(tmp_path / "a", False, 1e3)), 5e-3) == pytest.approx(5000)
+
+
+def test_section_of_a_tube(tmp_path):
+    tube(tmp_path / "t.stl", 5, 8, 0, 20)
+    loops = section(np.asarray(trimesh.load(tmp_path / "t.stl").triangles))
+    assert len(loops) == 2
+    x, z = np.abs(np.array(loops[0]).reshape(-1, 2)).T
+    assert x.min() == pytest.approx(5, abs=0.1) and x.max() == pytest.approx(8, abs=0.1) and np.ptp(z) == pytest.approx(20)
+
+
+@pytest.fixture
+def pair(tmp_path):
+    return make_run(tmp_path / "can", True, 1e3), make_run(tmp_path / "bare", False, 1e4)
+
+
+def refuses(can, bare, text):
+    with pytest.raises(ValueError, match=text):
+        pack(Run(can), Run(bare))
+
+
+@pytest.mark.parametrize("log", ["step 1\n", "STOPPED EARLY at 0.001 s\ndone: 1 steps, 1 s\n"])
+def test_refuses_an_unfinished_run(pair, log):
+    (pair[1] / "out/log.txt").write_text(log)
+    refuses(*pair, "did not finish")
+
+
+def test_without_a_log_the_last_time_decides(pair):
+    (pair[0] / "out/log.txt").unlink()
+    Run(pair[0]).check_finished()
+    (pair[0] / "case.inputs").write_text("run.stop_time = 0.0075\n")
+    refuses(*pair, "did not finish")
+
+
+def test_refuses_mismatched_runs(pair, tmp_path):
+    refuses(pair[1], pair[0], "no geometry/can.stl")
+    refuses(pair[0], make_run(tmp_path / "bullet", False, 1e4, "bullet"), "kit run")
+    can = make_run(tmp_path / "can-124", True, 1e3, "bullet", load="124")
+    refuses(can, tmp_path / "bullet", "load id")
+    refuses(make_run(tmp_path / "short", True, 1e3, stop=3e-3), pair[1], "5 ms after the bullet")
+
+
+def test_works_without_run_json(pair):
+    (pair[0] / "run.json").unlink()
+    (pair[1] / "run.json").write_text("{}")
+    _, m = pack(Run(pair[0]), Run(pair[1]), "Mine")
+    assert m["name"] == "Mine" and m["setup"]["gpu"] == "H100" and any("GPU" in n for n in m["solver"]["notes"])
+
+
+def test_command(pair, tmp_path, capsys):
+    parser = argparse.ArgumentParser()
+    commands.register(parser.add_subparsers())
+    args = parser.parse_args(["pack", str(pair[0]), str(pair[1]), "-o", str(tmp_path / "x.ssim")])
+    assert args.run(args) == 0 and (tmp_path / "x.ssim").stat().st_size > 1000
+    assert "20.0 dB" in capsys.readouterr().out

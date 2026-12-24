@@ -1,0 +1,68 @@
+"""The Modal app: image, volume and the functions that run in it."""
+
+from pathlib import Path
+
+import modal
+
+from ssim.cloud import remote
+
+ROOT = Path(__file__).resolve().parents[3]
+APP_NAME = "ssim"
+
+GPUS = {"h100": "H100", "a100": "A100-80GB", "cpu": None}
+CPU_CORES = {"h100": 4, "a100": 4, "cpu": 8}
+MEMORY_GIB = 32
+# Leaves room under Modal's 24 h limit for the last checkpoint.
+MAX_HOURS = 23.5
+GRACE_S = 900
+
+SOURCES = "main Solver Geometry Output Checkpoint Solid Bullet Json"
+CUDA = "-DAMReX_GPU_BACKEND=CUDA '-DCMAKE_CUDA_ARCHITECTURES=80;90'"
+
+
+def _image() -> modal.Image:
+    solver = ROOT / "solver"
+    stubs = " ".join(f"solver/src/{s}.cpp" for s in SOURCES.split())
+    return (
+        modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")
+        .entrypoint([])
+        .apt_install("git", "g++", "make")
+        .pip_install("numpy", "cmake>=3.28,<4")
+        .workdir("/repo")
+        .add_local_file(solver / "CMakeLists.txt", "/repo/solver/CMakeLists.txt", copy=True)
+        # AMReX is the slow part, so it gets a layer that solver edits don't touch.
+        .run_commands(
+            f"mkdir -p solver/src && touch {stubs}",
+            f"cmake -S solver -B solver/build-cuda {CUDA} && cmake --build solver/build-cuda -j 16 --target amrex_3d",
+            "cmake -S solver -B solver/build-cpu && cmake --build solver/build-cpu -j 16 --target amrex_3d",
+        )
+        .add_local_dir(solver / "src", "/repo/solver/src", copy=True)
+        .run_commands("cmake --build solver/build-cuda -j 16", "cmake --build solver/build-cpu -j 16")
+        .add_local_dir(solver / "tests", "/repo/solver/tests", ignore=["**/__pycache__"])
+        .add_local_dir(solver / "tools", "/repo/solver/tools", ignore=["**/__pycache__"])
+        .add_local_python_source("ssim")
+    )
+
+
+app = modal.App(APP_NAME, image=_image() if modal.is_local() else None)
+volume = modal.Volume.from_name(remote.VOLUME_NAME, create_if_missing=True, version=2)
+_common = {"volumes": {str(remote.VOLUME): volume}, "memory": MEMORY_GIB * 1024, "scaledown_window": 2}
+
+
+@app.function(timeout=3600, **_common)
+def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict:
+    return remote.solve(run_id, gpu, wall_limit_s, extra)
+
+
+@app.function(timeout=3600, **_common)
+def solver_tests(names: list[str], gpu: bool, run_id: str) -> dict:
+    return remote.solver_tests(names, gpu, run_id)
+
+
+def launch(name: str, gpu: str, hours: float, *args) -> modal.FunctionCall:
+    """Deploy the current code and start one call that outlives this process."""
+    with modal.enable_output():
+        app.deploy()
+    function = modal.Function.from_name(APP_NAME, name).with_options(
+        gpu=GPUS[gpu], cpu=CPU_CORES[gpu], timeout=min(24 * 3600, int(hours * 3600) + GRACE_S))
+    return function.spawn(*args)
