@@ -1,5 +1,9 @@
 """The Modal app: image, volume and the functions that run in it."""
 
+import io
+import subprocess
+import tarfile
+import tempfile
 from pathlib import Path
 
 import modal
@@ -16,12 +20,32 @@ MEMORY_GIB = 32
 MAX_HOURS = 23.5
 GRACE_S = 900
 
+# Holds the temporary folder until the process ends.
+_keep: list[tempfile.TemporaryDirectory] = []
+
 SOURCES = "main Solver Geometry Output Checkpoint Solid Bullet Json"
 CUDA = "-DAMReX_GPU_BACKEND=CUDA '-DCMAKE_CUDA_ARCHITECTURES=80;90'"
 
 
+def solver_commit() -> str:
+    """The last commit that changed the solver."""
+    r = subprocess.run(["git", "log", "-1", "--format=%h", "HEAD", "--", "solver/src", "solver/CMakeLists.txt"],
+                       cwd=ROOT, capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+def _committed_solver() -> Path:
+    """A copy of the solver at HEAD, so a run never builds someone's half-finished edit."""
+    archive = subprocess.run(["git", "archive", "HEAD", "solver"], cwd=ROOT, capture_output=True, check=True).stdout
+    folder = tempfile.TemporaryDirectory(prefix="ssim-solver-")
+    _keep.append(folder)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(folder.name, filter="data")
+    return Path(folder.name) / "solver"
+
+
 def _image() -> modal.Image:
-    solver = ROOT / "solver"
+    solver = _committed_solver()
     stubs = " ".join(f"solver/src/{s}.cpp" for s in SOURCES.split())
     return (
         modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")

@@ -74,7 +74,7 @@ def _run(args) -> int:
             batch.put_directory(str(folder), f"/{name}")
     call = app.launch("solve", args.gpu, args.max_hours, name, gpu, args.max_hours * 3600, args.set if args.resume else [])
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
-            "call_id": call.object_id, "max_usd": round(most, 2)}
+            "call_id": call.object_id, "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
     case.save(folder, run)
     print(f"{name}: started on {args.gpu.upper()}, at most {args.max_hours:g} h and ${most:.2f}")
     if args.detach:
