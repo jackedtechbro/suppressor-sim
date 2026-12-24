@@ -16,7 +16,7 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
   endif()
   enable_language(CUDA)
   # AMReX runs one thread per GPU, so the two can't be combined.
-  set(AMReX_OMP OFF CACHE BOOL "" FORCE)
+  set(AMReX_OMP OFF)
 endif()
 
 set(AMReX_SPACEDIM 3)

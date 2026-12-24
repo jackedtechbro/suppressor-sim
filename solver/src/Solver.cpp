@@ -11,7 +11,7 @@
 
 using namespace amrex;
 
-namespace {
+namespace mixing {
 // Turbulent stress, heat, gas and k-epsilon transport through the face between il and ir.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVect const& il, IntVect const& ir,
@@ -39,6 +39,8 @@ void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVe
 }
 
 }
+
+using mixing::add_mixing;
 
 // A hand-off profile along the barrel, with the columns of one table.
 struct Profile {
@@ -174,6 +176,8 @@ Solver::Solver ()
         pp.query("prandtl", m_turb.prandtl);
         pp.query("schmidt", m_turb.schmidt);
         pp.query("sarkar", m_turb.sarkar);
+        pp.query("a1", m_turb.a1);
+        pp.query("hot", m_turb.hot);
         pp.query("k0", m_turb.k0);
         pp.query("nut0", m_turb.nut0);
         pp.query("intensity", m_turb.intensity);
@@ -297,7 +301,7 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
     L.V0.define(ba, dm, 1, 4);
     L.V1.define(ba, dm, 1, 4);
     L.N.define(ba, dm, 1, 2);
-    if (m_turb.on) { L.rate.define(ba, dm, 2, 0); L.rate.setVal(0); }
+    if (m_turb.on) { L.rate.define(ba, dm, 3, 0); L.rate.setVal(0); L.rate.setVal(1, 2, 1); }
     L.mask.define(ba, dm, 1, 4);
     L.nb.define(ba, dm, 1, 3);
     L.cut.define(ba, dm);
@@ -521,7 +525,9 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                 for (int d = 0; d < 3; ++d) { L.flux[d][mfi].setVal<RunOn::Host>(0.0); }
                 continue;
             }
-            qfab.resize(b2, NPRIM);
+            // The extra component is the total temperature.
+            const int nq = NPRIM + int(turb.on);
+            qfab.resize(b2, nq);
             Elixir qhold = qfab.elixir();
             sfab.resize(b1, 4 * NPRIM);
             Elixir shold = sfab.elixir();
@@ -538,12 +544,17 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
                 cons_to_prim(u, p, eos, rmin, pmin);
                 for (int m = 0; m < NPRIM; ++m) { q(i,j,k,m) = p[m]; }
+                if (nq > NPRIM) {
+                    const auto mix = eos.mix(p[QY]);
+                    q(i,j,k,NPRIM) = eos.temperature(p[QRHO], p[QP], p[QY])
+                        + 0.5 * (p[QU]*p[QU] + p[QV]*p[QV] + p[QW]*p[QW]) / (mix.cv + mix.R);
+                }
             });
             if (cut && m_bullet.active) {
                 // A cell the bullet has just uncovered has no history; it starts from the gas behind it.
                 ParallelFor(b2, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     if (v0(i,j,k) <= 0 && v1(i,j,k) > 0 && k > b2.smallEnd(2)) {
-                        for (int m = 0; m < NPRIM; ++m) { q(i,j,k,m) = q(i,j,k-1,m); }
+                        for (int m = 0; m < nq; ++m) { q(i,j,k,m) = q(i,j,k-1,m); }
                     }
                 });
             }
@@ -593,7 +604,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                     const IntVect iv(i, j, k);
                     for (int m = 0; m < 11; ++m) { t(iv,m) = 0; }
                     if (cut && v0(iv) <= 0 && v1(iv) <= 0) { return; }
-                    Real g[3][3];
+                    Real g[3][3], heat2 = 0;
                     for (int d = 0; d < 3; ++d) {
                         const IntVect o = IntVect::TheDimensionVector(d);
                         const bool lo = !cut || (v0(iv-o) > 0 && ap[d](iv) > 0), hi = !cut || (v0(iv+o) > 0 && ap[d](iv+o) > 0);
@@ -602,6 +613,8 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                             g[m][d] = f * ((hi ? q(iv+o,QU+m) : q(iv,QU+m)) - (lo ? q(iv-o,QU+m) : q(iv,QU+m)));
                             t(iv, 3 * m + d) = g[m][d];
                         }
+                        const Real dT = f * ((hi ? q(iv+o,NPRIM) : q(iv,NPRIM)) - (lo ? q(iv-o,NPRIM) : q(iv,NPRIM)));
+                        heat2 += dT * dT;
                     }
                     Real s2 = 0, w2 = 0;
                     for (int m = 0; m < 3; ++m) {
@@ -611,12 +624,14 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         }
                     }
                     const Real strain = std::sqrt(s2);
-                    t(iv,9) = turb.nut(q(iv,QK), q(iv,QEPS), strain);
+                    const Real ct = turb.heat(q(iv,QK), q(iv,QEPS), std::sqrt(heat2) / q(iv,NPRIM), eos.sound2(q(iv,QRHO), q(iv,QP), q(iv,QY)));
+                    t(iv,9) = turb.nut(q(iv,QK), q(iv,QEPS), strain, ct);
                     t(iv,10) = (eos.rho_e(q(iv,QRHO), q(iv,QP), q(iv,QY)) + q(iv,QP)) / q(iv,QRHO);
                     if (bx.contains(iv)) {
                         // Using the rotation rate keeps shock waves from producing turbulence.
                         rate(iv,0) = amrex::min(s2, strain * std::sqrt(w2));
                         rate(iv,1) = strain;
+                        rate(iv,2) = ct;
                     }
                 });
             }
@@ -806,7 +821,7 @@ void Solver::react (int lev, Real dt)
             for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
             cons_to_prim(u, q, eos, rmin, pmin);
             Real tk = q[QK], te = q[QEPS];
-            turb.react(tk, te, rate(i,j,k,0), rate(i,j,k,1), eos.sound2(q[QRHO], q[QP], q[QY]), dt);
+            turb.react(tk, te, rate(i,j,k,0), rate(i,j,k,1), rate(i,j,k,2), eos.sound2(q[QRHO], q[QP], q[QY]), dt);
             U(i,j,k,UK) = q[QRHO] * tk;
             U(i,j,k,UEPS) = q[QRHO] * te;
         });
@@ -921,7 +936,7 @@ Real Solver::compute_dt ()
                 cons_to_prim(u, q, eos, rmin, pmin);
                 const Real c = std::sqrt(eos.sound2(q[QRHO], q[QP], q[QY]));
                 Real s = (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2];
-                if (turb.on) { s += diff * turb.nut(q[QK], q[QEPS], rate(i,j,k,1)); }
+                if (turb.on) { s += diff * turb.nut(q[QK], q[QEPS], rate(i,j,k,1), rate(i,j,k,2)); }
                 return {s};
             });
         }

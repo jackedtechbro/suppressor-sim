@@ -10,6 +10,8 @@ struct Turb {
     // Ambient turbulence, then the intensity and length scale given to gas that starts or enters moving.
     amrex::Real k0 = 0.1, nut0 = 1e-5, intensity = 0.05, length = 6e-4;
     amrex::Real k_min = 1e-8, eps_min = 1e-8;
+    // Shear stress limit over k, and the strength of the hot-jet correction (0 turns it off).
+    amrex::Real a1 = 0.31, hot = 1;
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void seed (amrex::Real* q) const noexcept {
@@ -24,17 +26,26 @@ struct Turb {
             q[QEPS] = std::pow(c_mu, amrex::Real(0.75)) * k * std::sqrt(k) / length;
         }
     }
-    // Eddy viscosity over density; the second bound keeps the shear stress below 0.31 k in fast strain.
+    // Factor on c_mu where the total temperature changes quickly (Abdol-Hamid et al. 2004). grad is |grad Tt| / Tt.
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    amrex::Real nut (amrex::Real k, amrex::Real eps, amrex::Real strain) const noexcept {
-        const amrex::Real n = c_mu * k * k / amrex::max(eps, eps_min);
-        return strain * n > 0.31 * k ? 0.31 * k / strain : n;
+    amrex::Real heat (amrex::Real k, amrex::Real eps, amrex::Real grad, amrex::Real c2s) const noexcept {
+        if (hot <= 0) { return 1; }
+        const amrex::Real tg = grad * k * std::sqrt(k) / amrex::max(eps, eps_min);
+        const amrex::Real mt2 = 2 * k / c2s;
+        return amrex::min(1 + hot * tg * tg * tg / (0.041 + amrex::max(mt2 - amrex::Real(0.01), amrex::Real(0))), amrex::Real(5));
+    }
+    // Eddy viscosity over density; the second bound limits the shear stress in fast strain.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    amrex::Real nut (amrex::Real k, amrex::Real eps, amrex::Real strain, amrex::Real ct) const noexcept {
+        const amrex::Real n = ct * c_mu * k * k / amrex::max(eps, eps_min);
+        const amrex::Real top = a1 * std::sqrt(ct) * k;
+        return strain * n > top ? top / strain : n;
     }
     // Local change of k and eps over dt; gp is the squared rate that feeds production.
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    void react (amrex::Real& k, amrex::Real& eps, amrex::Real gp, amrex::Real strain,
+    void react (amrex::Real& k, amrex::Real& eps, amrex::Real gp, amrex::Real strain, amrex::Real ct,
                 amrex::Real c2s, amrex::Real dt) const noexcept {
-        const amrex::Real p = nut(k, eps, strain) * gp;
+        const amrex::Real p = nut(k, eps, strain, ct) * gp;
         const amrex::Real w = eps / amrex::max(k, k_min);
         const amrex::Real kn = (k + dt * p) / (1 + dt * w * (1 + sarkar * 2 * k / c2s));
         const amrex::Real en = (eps + dt * c1 * w * p) / (1 + dt * c2 * w);

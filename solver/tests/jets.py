@@ -33,12 +33,12 @@ CASES = {
 }
 
 
-def run(name, cells, extra):
+def run(name, cells, extra, tag=""):
     m, tr, pr, tend, _ = CASES[name]
     u = m * np.sqrt(G * R * tr * TA)
     top = {12: 2, 24: 3, 48: 4}[cells]
     dx = D / 3
-    out = ROOT / "solver/runs/jets" / f"{name}_{cells}"
+    out = ROOT / "solver/runs/jets" / f"{name}_{cells}{tag}"
     out.mkdir(parents=True, exist_ok=True)
     for f in out.glob("slice_*.bin"):
         f.unlink()
@@ -90,6 +90,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cells", type=int, default=12)
     ap.add_argument("--jobs", type=int, default=1, help="cases to run side by side")
+    ap.add_argument("--tag", default="", help="suffix for the output folders")
     ap.add_argument("--reuse", action="store_true")
     ap.add_argument("--set", action="append", default=[])
     ap.add_argument("cases", nargs="*")
@@ -97,9 +98,9 @@ def main():
     names = a.cases or list(CASES)
     if not a.reuse:
         with ThreadPoolExecutor(a.jobs) as pool:
-            list(pool.map(lambda n: run(n, a.cells, a.set), names))
+            list(pool.map(lambda n: run(n, a.cells, a.set, a.tag), names))
     for name in names:
-        out = ROOT / "solver/runs/jets" / f"{name}_{a.cells}"
+        out = ROOT / "solver/runs/jets" / f"{name}_{a.cells}{a.tag}"
         files = sorted(out.glob("slice_*.bin"))
         m, tr, pr, _, ref = CASES[name]
         uj = m * np.sqrt(G * R * tr * TA)
