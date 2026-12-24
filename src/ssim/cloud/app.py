@@ -1,6 +1,7 @@
 """The Modal app: image, volume and the functions that run in it."""
 
 import io
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -11,7 +12,8 @@ import modal
 from ssim.cloud import remote
 
 ROOT = Path(__file__).resolve().parents[3]
-APP_NAME = "ssim"
+# A resumed run sets this to the solver version it started with.
+SOLVER_REF = os.environ.get("SSIM_SOLVER_REF", "HEAD")
 
 GPUS = {"h100": "H100", "a100": "A100-80GB", "cpu": None}
 CPU_CORES = {"h100": 4, "a100": 4, "cpu": 8}
@@ -29,14 +31,14 @@ CUDA = "-DAMReX_GPU_BACKEND=CUDA '-DCMAKE_CUDA_ARCHITECTURES=80;90'"
 
 def solver_commit() -> str:
     """The last commit that changed the solver."""
-    r = subprocess.run(["git", "log", "-1", "--format=%h", "HEAD", "--", "solver/src", "solver/CMakeLists.txt"],
+    r = subprocess.run(["git", "log", "-1", "--format=%h", SOLVER_REF, "--", "solver/src", "solver/CMakeLists.txt"],
                        cwd=ROOT, capture_output=True, text=True, check=True)
     return r.stdout.strip()
 
 
 def _committed_solver() -> Path:
-    """A copy of the solver at HEAD, so a run never builds someone's half-finished edit."""
-    archive = subprocess.run(["git", "archive", "HEAD", "solver"], cwd=ROOT, capture_output=True, check=True).stdout
+    """A copy of the committed solver, so a run never builds someone's half-finished edit."""
+    archive = subprocess.run(["git", "archive", SOLVER_REF, "solver"], cwd=ROOT, capture_output=True, check=True).stdout
     folder = tempfile.TemporaryDirectory(prefix="ssim-solver-")
     _keep.append(folder)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -68,6 +70,8 @@ def _image() -> modal.Image:
     )
 
 
+# One app per solver version, so runs on different versions never swap code.
+APP_NAME = f"ssim-{solver_commit()}" if modal.is_local() else "ssim"
 app = modal.App(APP_NAME, image=_image() if modal.is_local() else None)
 volume = modal.Volume.from_name(remote.VOLUME_NAME, create_if_missing=True, version=2)
 _common = {"volumes": {str(remote.VOLUME): volume}, "memory": MEMORY_GIB * 1024, "scaledown_window": 2}

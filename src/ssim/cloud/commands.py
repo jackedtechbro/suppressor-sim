@@ -1,6 +1,8 @@
 """`ssim run`, `ssim fetch`, `ssim stop` and `ssim spend`"""
 
 import argparse
+import json
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -48,6 +50,10 @@ def _open_runs() -> list[tuple[str, dict]]:
 
 
 def _run(args) -> int:
+    if args.resume and (RUNS / args.resume / "run.json").exists():
+        # A checkpoint only fits the solver that wrote it. Set before the app module reads it.
+        started_with = json.loads((RUNS / args.resume / "run.json").read_text()).get("solver_commit")
+        os.environ.setdefault("SSIM_SOLVER_REF", started_with or "HEAD")
     from ssim.cloud import app, case, spend
 
     if bool(args.resume) == bool(args.case):
@@ -108,7 +114,7 @@ def _collect(name: str, fields: bool) -> int:
                     running = running or _has_started(name, run["started"])
                     print(f"{name}: still running" if running else
                           f"{name}: not started yet. Either Modal has no free GPU or the container fails to start; "
-                          "`modal app logs ssim` shows which, and `ssim stop` cancels it", flush=True)
+                          f"`modal app logs ssim-{run.get('solver_commit')}` shows which, and `ssim stop` cancels it", flush=True)
                     waited = time.time()
             except KeyboardInterrupt:
                 print(f"\n{name} is still running on Modal. Collect it with: ssim fetch {name}")
@@ -122,7 +128,11 @@ def _collect(name: str, fields: bool) -> int:
                 result = {"status": "failed", "wall_s": (datetime.now(timezone.utc) - started).total_seconds(),
                           "cell_steps_per_s": None, "device": "", "tail": f"{type(error).__name__}: {error}"}
                 break
-        _finish(folder, run, result)
+        now = case.load(folder)
+        if now["status"] == "running":
+            _finish(folder, run, result)
+        else:  # `ssim stop` has already closed it
+            run = now
     _download(name, folder, fields)
     print(f"{name}: {run['status']}, {run['wall_s'] / 60:.1f} min on {run.get('device') or run['gpu']}, about ${run['cost_usd']:.2f}"
           + (f", {run['cell_steps_per_s']:.3g} cell-steps/s" if run.get("cell_steps_per_s") else ""))

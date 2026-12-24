@@ -34,7 +34,7 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 
 ## How it works
 
-- The image holds the solver built twice, with CUDA for the A100 and H100 and for CPU. The first run after a change in `solver/` rebuilds it, which takes one to two minutes. It is always the committed solver: uncommitted edits are left out. `run.json` records the commit.
+- The image holds the solver built twice, with CUDA for the A100 and H100 and for CPU. The first run after a change in `solver/` rebuilds it, which takes one to two minutes. It is always the committed solver: uncommitted edits are left out. `run.json` records the commit, and a resumed run uses the same one.
 - Each run is a self-contained folder: `case.inputs`, `geometry/`, `handoff/`, `out/` and `run.json`. It is uploaded to the Modal Volume `ssim-runs`.
 - The solver writes to the container's disk. New results are copied to the volume every two minutes, and the solver writes a checkpoint every ten. If Modal takes the machine away, the run starts again from the last one.
 - Checkpoints stay on the volume. Everything else in `out/` is downloaded.
@@ -42,4 +42,4 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 
 ## If a run doesn't start
 
-`ssim fetch` says so after ten minutes. `modal app logs ssim` shows whether the container fails, and `ssim stop <name>` cancels it. Modal keeps retrying a container that fails to start, and bills for it.
+`ssim fetch` says so after ten minutes. `modal app logs ssim-<solver commit>` shows whether the container fails, and `ssim stop <name>` cancels it. Modal keeps retrying a container that fails to start, and bills for it.
