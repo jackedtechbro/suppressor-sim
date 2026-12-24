@@ -15,10 +15,11 @@ namespace mixing {
 // Turbulent stress, heat, gas and k-epsilon transport through the face between il and ir.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVect const& il, IntVect const& ir,
-                 int d, Real dx, Turb const& turb, Real* f) noexcept
+                 int d, Real dx, Real dt, Turb const& turb, Real* f) noexcept
 {
     const Real rl = q(il,QRHO), rr = q(ir,QRHO);
-    const Real mu = 0.5 * (t(il,9) + t(ir,9)) * 2 * rl * rr / (rl + rr);
+    // In one step the thinner cell can't pass on more than it holds, counting six faces, the Prandtl number and h/e.
+    const Real mu = amrex::min(0.5 * (t(il,9) + t(ir,9)) * 2 * rl * rr / (rl + rr), amrex::min(rl, rr) * dx * dx / (12 * dt));
     Real g[3][3];
     for (int m = 0; m < 3; ++m) {
         for (int e = 0; e < 3; ++e) { g[m][e] = 0.5 * (t(il,3*m+e) + t(ir,3*m+e)); }
@@ -202,10 +203,13 @@ Solver::Solver ()
         ParmParse pp("refine");
         std::vector<std::string> names;
         pp.queryarr("zones", names);
+        pp.query("drop_z", m_drop_z);
         for (auto const& n : names) {
             int level = 0;
             ParmParse("refine." + n).get("level", level);
-            m_zones.push_back({Shape::parse("refine." + n), level});
+            bool until_exit = false;
+            ParmParse("refine." + n).query("until_exit", until_exit);
+            m_zones.push_back({Shape::parse("refine." + n), level, until_exit});
         }
     }
     {
@@ -279,7 +283,9 @@ void Solver::ErrorEst (int lev, TagBoxArray& tags, Real, int)
 {
     auto const dx = geom[lev].CellSizeArray();
     auto const plo = geom[lev].ProbLoArray();
-    auto const zones = to_device(m_zones);
+    std::vector<Zone> kept;
+    for (auto const& z : m_zones) { if (!(m_dropped && z.until_exit)) { kept.push_back(z); } }
+    auto const zones = to_device(kept);
     auto const* zone = zones.data();
     const int nzone = int(zones.size());
     for (MFIter mfi(tags); mfi.isValid(); ++mfi) {
@@ -319,13 +325,10 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
     L.nb.setVal(0);
 }
 
-void Solver::init ()
+void Solver::build_geometry ()
 {
-    MakeNewGrids(0.0);
-    if (m_restart) { read_checkpoint(); }
     build_masks();
     for (int lev = 0; lev <= finest_level; ++lev) { build_static_geometry(lev); }
-    amrex::Print() << m_solid.check();
     if (m_bullet.active) {
         for (int lev = 0; lev <= finest_level; ++lev) { move_geometry(lev, m_time, m_time); }
         m_still = true;
@@ -336,6 +339,15 @@ void Solver::init ()
             build_neighborhoods(lev, mfi.index(), amrex::grow(mfi.validbox(), 4));
         }
     }
+}
+
+void Solver::init ()
+{
+    m_dropped = m_restart && checkpoint_dropped();
+    MakeNewGrids(0.0);
+    if (m_restart) { read_checkpoint(); }
+    build_geometry();
+    amrex::Print() << m_solid.check();
     if (!m_restart) { init_state(); }
     average_down();
     locate_probes();
@@ -364,6 +376,42 @@ void Solver::init ()
     if (m_has_handoff) {
         amrex::Print() << "hand-off gas mass " << m_handoff["handoff"]["gas_mass_kg"].num() << " kg\n";
     }
+}
+
+void Solver::drop_zones ()
+{
+    const double before = totals().mass;
+    std::vector<MultiFab> U(finest_level + 1), rate(finest_level + 1);
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        U[lev] = std::move(m_lev[lev].U);
+        rate[lev] = std::move(m_lev[lev].rate);
+    }
+    m_lev = std::vector<Level>(max_level + 1);
+    m_dropped = true;
+    MakeNewGrids(m_time);
+    m_lev[0].U.ParallelCopy(U[0], 0, 0, NCONS);
+    for (int lev = 1; lev <= finest_level; ++lev) {
+        // Clustering may refine a few cells that were coarse before; they start from their coarse cell.
+        auto& F = m_lev[lev].U;
+        MultiFab coarse(amrex::coarsen(F.boxArray(), refRatio(lev-1)), F.DistributionMap(), NCONS, 0);
+        coarse.ParallelCopy(m_lev[lev-1].U, 0, 0, NCONS);
+        for (MFIter mfi(F); mfi.isValid(); ++mfi) {
+            auto const& f = F[mfi].array();
+            auto const& c = coarse[mfi].const_array();
+            ParallelFor(mfi.validbox(), NCONS, [=] AMREX_GPU_DEVICE (int i, int j, int k, int m) {
+                f(i,j,k,m) = c(amrex::coarsen(IntVect(i, j, k), 2), m);
+            });
+        }
+        if (lev < int(U.size())) { F.ParallelCopy(U[lev], 0, 0, NCONS); }
+    }
+    for (int lev = 0; m_turb.on && lev <= finest_level && lev < int(rate.size()); ++lev) {
+        m_lev[lev].rate.ParallelCopy(rate[lev], 0, 0, 3);
+    }
+    build_geometry();
+    average_down();
+    locate_probes();
+    amrex::Print() << "bullet out at step " << m_step << ", t " << m_time * 1e3 << " ms: finest level is now " << finest_level
+                   << ", mass changed by " << totals().mass / before - 1 << "\n";
 }
 
 void Solver::init_state ()
@@ -658,7 +706,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
                         if (use_hll) { hll(lf ? l : r, rf ? r : l, d, f, eos); }
                         else { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
-                        if (turb.on && lf && rf) { add_mixing(q, t, il, iv, d, dx[d], turb, f); }
+                        if (turb.on && lf && rf) { add_mixing(q, t, il, iv, d, dx[d], dt, turb, f); }
                     }
                     for (int m = 0; m < NCONS; ++m) { F(i,j,k,m) = area * f[m]; }
                 });
@@ -969,12 +1017,17 @@ void Solver::run ()
         if (m_slice_dt > 0) { write_slice(); }
         field_due();
     }
-    long cells = 0;
-    for (int lev = 0; lev <= finest_level; ++lev) { cells += boxArray(lev).numPts(); }
+    auto count_cells = [&] {
+        long n = 0;
+        for (int lev = 0; lev <= finest_level; ++lev) { n += boxArray(lev).numPts(); }
+        return n;
+    };
+    long cells = count_cells();
+    double updates = 0;
     const double w0 = amrex::second();
     double next_chk = m_chk_wall;
-    const int first = m_step;
     while (m_time < m_stop * (1 - 1e-12) && m_step < m_max_step) {
+        if (!m_dropped && m_bullet.active && m_bullet.base(m_time) > m_drop_z) { drop_zones(); cells = count_cells(); }
         Real next = compute_dt();
         if (m_step < 10) { next *= 0.2; } else if (m_last_dt > 0) { next = std::min(next, 1.2 * m_last_dt); }
         const Real dt = std::min(next, m_stop - m_time);
@@ -982,6 +1035,7 @@ void Solver::run ()
         m_time += dt;
         m_last_dt = dt;
         ++m_step;
+        updates += double(cells);
         write_probes();
         const double wall = amrex::second() - w0;
         const bool done = m_time >= m_stop * (1 - 1e-12);
@@ -989,7 +1043,7 @@ void Solver::run ()
         if (m_step % m_diag_int == 0 || last) {
             write_diag(dt);
             amrex::Print() << "step " << m_step << " t " << m_time * 1e3 << " ms dt " << dt << " wall " << wall
-                           << " s, " << double(cells) * (m_step - first) / wall << " cell-steps/s, fixes " << m_fixes << std::endl;
+                           << " s, " << updates / wall << " cell-steps/s, fixes " << m_fixes << std::endl;
         }
         if (m_slice_dt > 0 && (m_time >= m_next_slice || done)) { write_slice(); m_next_slice += m_slice_dt; }
         field_due();

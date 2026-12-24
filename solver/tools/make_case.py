@@ -57,6 +57,8 @@ def main():
     ap.add_argument("--gap-cells", type=float, default=0, help="cells wanted between the bullet and each baffle bore")
     ap.add_argument("--turb", choices=("none", "ke"), default="ke")
     ap.add_argument("--jet-level", type=int, default=3)
+    ap.add_argument("--near-level", type=int, default=2, help="level within 170 mm of the exit")
+    ap.add_argument("--far-level", type=int, default=1, help="level out to the 300 mm probes")
     ap.add_argument("--path-level", type=int, default=0, help="level along the bullet's path past the exit")
     ap.add_argument("--path-length", type=float, default=0.15, help="m past the exit")
     ap.add_argument("--stop", type=float, default=7.5e-3)
@@ -90,11 +92,15 @@ def main():
 
     zones = {
         "far": ("box", [-0.34, -0.34, muzzle - 0.06, 0.34, 0.34, ref + 0.34], 1),
-        "near": ("sphere", [0, 0, exit_z, 0.17], 2),
+        "near": ("sphere", [0, 0, exit_z, 0.17], a.near_level),
         "jet": ("cyl", [0.04, exit_z - 0.005, exit_z + 0.12], a.jet_level),
         # Its edge falls inside the barrel wall, where nothing flows.
         "bore": ("cyl", [g["barrel_bore_mm"] / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
     }
+    if a.far_level > 1:
+        # Tighter than the box, and stretched back to the probe beside the muzzle.
+        zones["blast"] = ("sphere", [0, 0, exit_z, 0.32], a.far_level)
+        zones["side"] = ("cyl", [0.32, muzzle - 0.02, exit_z], a.far_level)
     if has_can:
         can_r, can_z = radii(a.geometry / "can.stl")
         zones["can"] = ("cyl", [max(can_r) + 0.001, rear, exit_z + 0.002], a.fine_level)
@@ -103,6 +109,7 @@ def main():
 
     if has_can and a.core_level:
         zones["core"] = ("cyl", [a.core_radius, muzzle - 0.002, exit_z + 0.002], a.core_level)
+    until_exit = []
     if has_can and a.gap_cells:
         bullet_r = BULLET_R
         if a.handoff:
@@ -111,6 +118,7 @@ def main():
             level = ceil(log2(base * a.gap_cells / (r - bullet_r)) - 1e-9)
             dx = base / 2 ** level
             zones[f"gap{i}"] = ("cyl", [r + 2 * dx, z0 - 4 * dx, z1 + 4 * dx, bullet_r - 3 * dx], level)
+            until_exit.append(f"gap{i}")
             print(f"gap at z = {z0 * 1e3:.1f} to {z1 * 1e3:.1f} mm: {(r - bullet_r) * 1e3:.2f} mm, {(r - bullet_r) / dx:.1f} cells")
     top = max(z[2] for z in zones.values())
 
@@ -140,6 +148,9 @@ def main():
     for name, (kind, v, level) in zones.items():
         p[f"refine.{name}.{kind}"] = v
         p[f"refine.{name}.level"] = level
+    if until_exit:
+        # Only the moving bullet needs these cells, and they make the time step several times smaller.
+        p |= {f"refine.{name}.until_exit": 1 for name in until_exit} | {"refine.drop_z": exit_z + 0.005}
     if a.field_dt > 0:
         r = zones["can"][1][0] if has_can else 0.025
         p |= {"field.box": [-r, -r, min(rear, muzzle - 0.02), r, r, exit_z + 0.03], "field.level": a.field_level,

@@ -28,7 +28,7 @@ void Solver::write_checkpoint ()
     m_diag_file.flush();
     {
         std::ofstream f(tmp + "/header");
-        f << std::setprecision(17) << "ssim-checkpoint-1 " << NCONS << ' ' << finest_level << ' ' << m_turb.on << '\n'
+        f << std::setprecision(17) << "ssim-checkpoint-2 " << m_dropped << ' ' << NCONS << ' ' << finest_level << ' ' << m_turb.on << '\n'
           << m_time << ' ' << m_step << ' ' << m_last_dt << ' ' << m_nslice << ' ' << m_nfield << ' '
           << m_next_slice << ' ' << m_next_field << ' ' << m_fixes << '\n'
           << fs::file_size(m_out + "/probes.csv") << ' ' << fs::file_size(m_out + "/diag.csv") << '\n';
@@ -47,6 +47,15 @@ void Solver::write_checkpoint ()
     fs::rename(tmp, dir);
 }
 
+bool Solver::checkpoint_dropped () const
+{
+    std::ifstream f(m_out + "/checkpoint/header");
+    std::string magic;
+    bool dropped = false;
+    f >> magic >> dropped;
+    return dropped;
+}
+
 void Solver::read_checkpoint ()
 {
     const std::string dir = m_out + "/checkpoint";
@@ -55,9 +64,9 @@ void Solver::read_checkpoint ()
     int ncons = 0, levels = 0;
     bool turb = false;
     long probe_size = 0, diag_size = 0;
-    f >> magic >> ncons >> levels >> turb >> m_time >> m_step >> m_last_dt >> m_nslice >> m_nfield
+    f >> magic >> m_dropped >> ncons >> levels >> turb >> m_time >> m_step >> m_last_dt >> m_nslice >> m_nfield
       >> m_next_slice >> m_next_field >> m_fixes >> probe_size >> diag_size;
-    if (!f || magic != "ssim-checkpoint-1") { amrex::Abort("restart: no usable checkpoint in " + dir); }
+    if (!f || magic != "ssim-checkpoint-2") { amrex::Abort("restart: no usable checkpoint in " + dir); }
     if (ncons != NCONS || levels != finest_level || turb != m_turb.on) { amrex::Abort("restart: the checkpoint is from a different setup"); }
     for (int lev = 0; lev <= finest_level; ++lev) {
         long boxes = 0, cells = 0;

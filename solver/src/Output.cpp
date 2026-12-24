@@ -62,6 +62,7 @@ double Solver::plane_flow () const
 void Solver::locate_probes ()
 {
     for (auto& p : m_probes) {
+        p.lev = -1;
         for (int lev = finest_level; lev >= 0 && p.lev < 0; --lev) {
             const IntVect iv = geom[lev].CellIndex(p.x.begin());
             auto const hits = boxArray(lev).intersections(Box(iv, iv));

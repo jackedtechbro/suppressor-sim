@@ -53,7 +53,7 @@ public:
     };
     struct Probe { std::string name; amrex::RealVect x; int lev = -1, box = -1; amrex::IntVect iv; };
     struct ProbeCell { amrex::Array4<amrex::Real const> U, V; amrex::IntVect iv; };
-    struct Zone { Shape shape; int level; };
+    struct Zone { Shape shape; int level; bool until_exit; };
     struct Region { Shape shape; amrex::Real p, rho, u, v, w0, w1, Y; };
 
     void ErrorEst (int lev, amrex::TagBoxArray& tags, amrex::Real time, int ngrow) override;
@@ -69,6 +69,10 @@ public:
     void sync_apertures ();
     amrex::Box tube_box (int lev, amrex::Real t0, amrex::Real t1) const;
 
+    void build_geometry ();
+    // Rebuilds the grids without the zones that are only needed while the bullet is in the can.
+    void drop_zones ();
+    bool checkpoint_dropped () const;
     void init_state ();
     void fill_ghosts (int lev, amrex::MultiFab& U);
     void apply_bc (amrex::MultiFab& mf, amrex::Geometry const& g) const;
@@ -121,6 +125,9 @@ public:
     // Wall seconds between checkpoints; run.restart continues from the one in run.out.
     amrex::Real m_chk_wall = 600;
     bool m_restart = false;
+    // The bullet base position that releases the until_exit zones.
+    amrex::Real m_drop_z = 1e30;
+    bool m_dropped = false;
     double m_next_slice = 0, m_next_field = 0;
     amrex::Real m_last_dt = 0;
     long m_fixes = 0;
