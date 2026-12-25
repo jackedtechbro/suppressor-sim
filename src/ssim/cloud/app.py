@@ -65,8 +65,11 @@ def _image() -> modal.Image:
         )
         .add_local_dir(solver / "src", "/repo/solver/src", copy=True)
         .run_commands("cmake --build solver/build-cuda -j 16", "cmake --build solver/build-cpu -j 16")
+        .pip_install("trimesh>=5.2.6,<6", "pyyaml>=6.0.5")
         .add_local_dir(solver / "tests", "/repo/solver/tests", ignore=["**/__pycache__"])
         .add_local_dir(solver / "tools", "/repo/solver/tools", ignore=["**/__pycache__"])
+        # Where ssim.geometry.library looks when the package sits in /root.
+        .add_local_dir(ROOT / "data/threads", "/data/threads")
         .add_local_python_source("ssim")
     )
 

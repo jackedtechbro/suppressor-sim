@@ -1,4 +1,4 @@
-"""The part that runs inside a Modal container. Needs only the standard library and numpy."""
+"""The part that runs inside a Modal container."""
 
 import contextlib
 import hashlib
@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path("/repo")
@@ -19,6 +20,10 @@ SCRATCH = Path("/tmp/work")
 SYNC_S = 120
 STARTED = "started"
 HASHES = "hashes.json"
+RESULT = "result.ssim"
+# One small file per run that isn't confirmed on the user's machine yet.
+PENDING = "_pending"
+AT = re.compile(r"^step \d+ t (\S+) ms")
 SPEED = re.compile(r"wall (\S+) s, (\S+) cell-steps/s")
 
 
@@ -71,6 +76,59 @@ def sync(out: Path, saved: Path) -> None:
     _commit()
 
 
+def note(info: dict, **changes) -> None:
+    """Update a run's pending record. Runs from before there were ids have none."""
+    if "run_id" not in info:
+        return
+    path = VOLUME / PENDING / f"{info['run_id']}.json"
+    path.parent.mkdir(exist_ok=True)
+    kept = json.loads(path.read_text()) if path.exists() else {k: info.get(k) for k in ("run_id", "name", "gpu", "started")}
+    path.write_text(json.dumps(kept | changes))
+    _commit()
+
+
+def reason(tail: str) -> str:
+    """Why the solver failed, in one line."""
+    lines = [line.strip() for line in tail.splitlines() if line.strip()]
+    told = [line for line in lines if re.search(r"abort|error|exception|killed", line, re.I)]
+    return (told or lines[-1:] or ["no message from the solver"])[0][:200]
+
+
+def pack(case: Path, info: dict) -> None:
+    """Write a finished can run's .ssim beside its results, or note why there isn't one."""
+    from ssim.cloud.pairing import matching_bare
+    from ssim.results.pack import write
+    from ssim.results.run import Run
+
+    # Noted before looking, so a bare run finishing right now finds this one waiting.
+    note(info, state="waiting", reason="no matching bare run yet")
+    _volume().reload()
+    try:
+        bare = matching_bare(Run(case), VOLUME)
+        if bare is None:
+            return
+        note(info, state="packing", reason=None)
+        _, manifest = write(case, bare.path, case / RESULT)
+        note(info, state="ready", content_sha256=manifest["content_sha256"], bytes=(case / RESULT).stat().st_size)
+    except Exception as error:
+        note(info, state="unpacked", reason=f"{type(error).__name__}: {error}"[:200])
+
+
+def after(case: Path, info: dict) -> None:
+    """Pack a can run that finished. A bare run stays cached and completes the can runs that waited for one."""
+    if (case / "geometry/can.stl").exists():
+        pack(case, info)
+        return
+    (VOLUME / PENDING / f"{info['run_id']}.json").unlink(missing_ok=True)
+    _commit()
+    _volume().reload()
+    for path in (VOLUME / PENDING).glob("*.json"):
+        record = json.loads(path.read_text())
+        waiting = VOLUME / record["name"]
+        if record["state"] == "waiting" and (waiting / "run.json").exists():
+            pack(waiting, json.loads((waiting / "run.json").read_text()))
+
+
 def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict:
     """Run one case from the volume, resuming from its checkpoint when it has one."""
     case, scratch = VOLUME / run_id, SCRATCH / run_id
@@ -79,6 +137,8 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     _volume().reload()
     (case / STARTED).write_text(str(time.time()))
     _commit()
+    info = json.loads((case / "run.json").read_text()) if (case / "run.json").exists() else {}
+    note(info, state="running", reason=None, call_id=_call_id())
     shutil.rmtree(scratch, ignore_errors=True)
     shutil.copytree(case, scratch)
     # A container that died mid-swap leaves only the new copy.
@@ -105,7 +165,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
 
         with contextlib.suppress(ValueError):  # not the main thread
             signal.signal(signal.SIGTERM, stop)
-        last, tail, speed = time.time(), [], None
+        last, tail, speed, at = time.time(), [], None, None
         try:
             for line in process.stdout:
                 log.write(line)
@@ -113,9 +173,12 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
                 tail = [*tail[-29:], line]
                 if m := SPEED.search(line):
                     speed = float(m[2])
+                if m := AT.search(line):
+                    at = float(m[1])
                 if time.time() - last > SYNC_S:
                     log.flush()
                     sync(out, saved)
+                    note(info, t_ms=at)
                     last = time.time()
             code = process.wait()
         finally:
@@ -132,7 +195,30 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     (case / HASHES).write_text(json.dumps({f.name: sha256(f) for f in sorted(out.iterdir()) if f.is_file()}))
     (case / "result.json").write_text(json.dumps(result, indent=2))
     _commit()
+    if "run_id" in info:
+        _close(case, info, result, text)
     return result
+
+
+def _close(case: Path, info: dict, result: dict, text: str) -> None:
+    from ssim.cloud.spend import cost
+
+    wall = info.get("wall_s", 0) + result["wall_s"]
+    info |= {"status": result["status"], "wall_s": round(wall, 1), "cost_usd": round(cost(info["gpu"].lower(), wall), 2),
+             "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    (case / "run.json").write_text(json.dumps(info, indent=2))
+    _commit()
+    if result["status"] == "done":
+        after(case, info)
+    else:
+        why = reason(text) if result["status"] == "failed" else "ran out of time; it can be resumed"
+        note(info, state=result["status"], reason=why)
+
+
+def _call_id() -> str | None:
+    import modal
+
+    return modal.current_function_call_id()
 
 
 def _header_complete(folder: Path) -> bool:

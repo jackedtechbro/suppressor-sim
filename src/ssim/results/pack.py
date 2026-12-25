@@ -167,6 +167,17 @@ def check_peaks(run: Run, notes: list[str]) -> None:
             notes.append(f"{run.path}: the bullet passes through {name}, so its peak can be the bullet's own pressure wave")
 
 
+def content_hash(manifest: dict) -> str:
+    """SHA-256 of the lines `run_id`, then `<sha256>  <path>` for each result file in path order."""
+    lines = [manifest["run_id"], *(f"{entry['sha256']}  {path}" for path, entry in sorted(manifest["files"].items()))]
+    return hashlib.sha256("".join(f"{line}\n" for line in lines).encode()).hexdigest()
+
+
+def run_id_of(run: Run) -> str:
+    """The run's id. Runs from before there were ids get one that stays the same each time."""
+    return run.info.get("run_id") or hashlib.sha256(f"{run.path.resolve().name} {run.started.isoformat()}".encode()).hexdigest()[:8]
+
+
 def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     """The file's bytes and its manifest."""
     check_pair(can, bare)
@@ -189,12 +200,12 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
               "mounts": [m["name"] for m in mount.get("stack", [])] if isinstance(mount, dict) else [],
-              **{k: {f: r.info[f] for f in ("name", "gpu", "started", "wall_s", "cost_usd") if f in r.info}
+              **{k: {"run_id": run_id_of(r), **{f: r.info[f] for f in ("name", "case", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit") if f in r.info}}
                  for k, r in (("can", can), ("bare", bare))}}
     if can.mode == "bullet":
         solver["bullet"] = {"can": bullet_motion(can), "bare": bullet_motion(bare)}
     manifest = {
-        "format": FORMAT, "run_id": can.info.get("run_id"), "name": name, "started": can.started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "sample_data": False,
+        "format": FORMAT, "run_id": run_id_of(can), "name": name, "started": can.started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "sample_data": False,
         "can": {"file": can_file, "name": source[:199], "unit": "mm", "flip": False, "can_thread": setup["thread"],
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,
@@ -203,6 +214,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
         "solver": solver,
         "files": {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()},
     }
+    manifest["content_sha256"] = content_hash(manifest)
     return zipped(manifest, files), manifest
 
 

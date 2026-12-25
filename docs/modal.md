@@ -27,9 +27,11 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim fetch <name>` | Waits for a run and downloads its results; `--now` takes what there is, `--fields no` skips the 3D output |
 | `ssim run --modal --resume <name>` | Continues a stopped run from its checkpoint, on either GPU |
 | `ssim stop <name>` | Cancels a run. It can be resumed from its last checkpoint until `ssim runs` has listed it |
-| `ssim runs` | Runs in progress (simulated time, elapsed, cost so far) and past runs. `--all` lists every one, `--json` is for other programs |
-| `ssim runs pull <id>` | Collects a finished run, or retries a failed download, and writes its `.ssim` |
+| `ssim runs` | Pending runs on Modal and the finished runs in the local folder. `--json` is for other programs |
+| `ssim runs pull <id>` | Downloads a finished run's `.ssim` into the folder, checks it, then deletes the run from Modal |
 | `ssim runs cancel <id>` | Same as `ssim stop`, by run id or name |
+| `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
+| `ssim runs confirm <id> <sha256>` | Says the `.ssim` is on this machine, so Modal can delete the run. For files downloaded another way |
 | `ssim spend` | Estimated spend, and what is still running |
 | `ssim pack <can run> <bare run>` | Writes a `.ssim` file for SilentLab. Both runs must reach 5 ms after the bullet leaves the barrel |
 
@@ -37,13 +39,23 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 
 ## Run history
 
-Every run gets an id. When a can run finishes, `ssim run` packs it with a bare run and saves the `.ssim` in `~/SilentLab/runs`. Set `SILENTLAB_RUNS` to use another folder. The history stays on this machine.
+The history is a folder of `.ssim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
 
-- **Bare run:** the newest finished one with the same load, barrel, bullet or no bullet, and grid outside the can is reused. If there is none, the can run is listed with "no matching bare run yet" and is packed when one finishes. A bare run is never started for you.
-- **`runs.json`:** `{"version": 1, "runs": [...]}`, newest first. Each run has `id`, `name`, `can` (null for a bare run), `setup` (`cal`, `load`, `barrel` in inches, `thread`), `mode` (`bullet`, or `kit` without one), `status` (`running`, `done`, `failed`, `cancelled`, or `stopped` when it hit `--max-hours`), `gpu`, `started`, `finished`, `wall_s`, `cost_usd`, `solver_commit`, `bare` (the bare run's id), `file` (the `.ssim`), `sha256` (of that file), `reason` (why it ended early) and `note`. The `.ssim` manifest has the same id as `run_id`.
-- **On Modal:** once a can run's results have been downloaded, checked against the solver's own hashes and saved as a `.ssim`, everything for that run is deleted from the volume. Until then it stays, so a failed download can be retried with `ssim runs pull <id>`. A failed or cancelled run stays until `ssim runs` has listed it with the reason. A run that hit `--max-hours` stays, so it can be resumed.
-- **Bare runs stay cached** on Modal and on this machine, because later can runs are paired with them. They are shared inputs, not results.
-- Runs started before this rule have no `clear_modal` in `run.json` and are never deleted automatically.
+1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. If there is none, the run waits and is packed when one finishes. A bare run is never started for you.
+2. `ssim run` or `ssim runs pull` downloads the file into the folder.
+3. Once a file with the same `run_id` and `content_sha256` is in the folder, everything Modal holds for that run is deleted: the `.ssim`, 3D output, probes and checkpoint. `ssim runs` also does this for a file that got there another way.
+
+Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull` brings only the `.ssim`. Use `ssim fetch` first if you want the raw output too.
+
+- **States:** `queued`, `running`, `packing`, `ready`, `waiting` (needs a bare run), `unpacked` (couldn't be packed, with the reason), `stopped` (hit `--max-hours`, can be resumed), `failed`, `cancelled`. Each unconfirmed run is one small file in `_pending/` on the volume.
+- **Failed and cancelled runs** are deleted once `ssim runs` has listed them with the reason. `waiting`, `unpacked` and `stopped` runs stay until you discard them.
+- **Bare runs stay cached on Modal**, because later can runs are paired with them. They are shared inputs, not results.
+- **Runs without a `run_id`** in `run.json`, from before this, are never deleted automatically.
+
+### For the web app
+
+- Every `.ssim` manifest has `run_id` and `content_sha256`. The hash is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline.
+- After a browser download, call `confirm(run_id, content_sha256)` in `ssim.cloud.history`, or `ssim runs confirm`. A wrong hash is refused and nothing is deleted. Only call it once the file has been read back and its parts match the manifest.
 
 ## How it works
 
