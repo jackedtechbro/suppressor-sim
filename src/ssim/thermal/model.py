@@ -32,6 +32,7 @@ class Material:
     limit_reason: str
     sources: list
     estimated: list = field(default_factory=list)
+    strength: dict | None = None
 
     def k(self, T):
         return np.interp(T, *np.array(self.conductivity, dtype=float).T)

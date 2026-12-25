@@ -96,5 +96,5 @@ def test_every_material_is_complete():
     needed = {"ti64", "ti64_lpbf", "ss174", "ss316", "ss316l_lpbf", "in718", "in718_lpbf", "al7075", "pa6cf"}
     assert needed <= set(materials())
     for m in materials().values():
-        assert m.limit_K > 350 and 0 < m.emissivity < 1 and m.sources and m.limit_reason
+        assert m.limit_K > 320 and 0 < m.emissivity < 1 and m.sources and m.limit_reason
         assert (np.diff(np.array(m.conductivity)[:, 0]) > 0).all()

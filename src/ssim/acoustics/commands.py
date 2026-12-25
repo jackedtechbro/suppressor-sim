@@ -33,4 +33,6 @@ def _post(args) -> int:
             s = warm["string"]
             reached = f"limit at round {s['limit_round']}" if s["limit_round"] else f"limit not reached in {s['limit_searched']} rounds"
             print(f"{write_post(folder, 'heat', warm)}: {warm['total_J']:.0f} J a shot, {s['material']} {s['peak_K'] - 273.15:.0f} C after {s['rounds']} rounds, {reached}")
+            for m in ((warm["strength"] or {}).get("materials") or {}).values():
+                print(f"  strength, {m['material']}: {m['verdict']}, holds {m['worst_margin']:.1f} times the worst-case load, weakest at {m['weakest']}")
     return 0

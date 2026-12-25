@@ -4,9 +4,12 @@ import json
 
 import numpy as np
 
+from ssim.geometry.library import load_mount, load_threads, read_entries
+from ssim.geometry.prep import CARTRIDGE_CLASS
 from ssim.results.flow import triangles
-from ssim.results.run import Run
+from ssim.results.run import Run, read_csv
 from ssim.thermal.model import Rings, ShotHeat, materials, on_rings, rings, string
+from ssim.thermal.strength import Loads, strength
 
 RIFLE = ("223-rem", "300-blk")
 PISTOL_ROUNDS, RIFLE_ROUNDS, SECONDS_PER_SHOT = 15, 30, 2.0
@@ -66,6 +69,41 @@ def shot_heat(run: Run) -> tuple[Rings, ShotHeat, dict] | None:
     return body, on_rings(body, rows["z_m"], rows["r_m"], rows["energy_J"], rows["h_J_per_K"], wall), rows
 
 
+def read_loads(run: Run) -> Loads | None:
+    """None when the run has no chamber pressures, or its geometry file names no chambers."""
+    path, geometry = run.path / "out/chambers.csv", json.loads((run.path / "geometry/geometry.json").read_text())
+    chambers = geometry.get("chambers")
+    if not chambers or not path.exists():
+        return None
+    table = read_csv(path)
+    if any(f"p_{c['id']}" not in table for c in chambers):
+        return None
+    air = json.loads((run.path / "handoff/handoff.json").read_text())["air"]["p_Pa"] if (run.path / "handoff/handoff.json").exists() else 101325.0
+    live = run.path / "out/live.csv"
+    force = read_csv(live).get("can_force_N") if live.exists() else None
+    return Loads(can_triangles(run), chambers, table["t_s"], np.array([table[f"p_{c['id']}"] for c in chambers]) - air,
+                 None if force is None else float(np.nanmax(np.abs(force))), can_thread(run, geometry))
+
+
+def can_thread(run: Run, geometry: dict) -> tuple[float, float, float] | None:
+    """Major diameter and both ends in m of the thread that holds the can, if they are known."""
+    mount = geometry.get("mount") or {}
+    if mount.get("stack"):
+        last = mount["stack"][-1]
+        thread, start = load_threads().get(last["can_thread"]), last["can_seat_z_mm"]
+        # Only the library knows the thread's length, so a mount of the user's own has none.
+        if thread is None or last["id"] not in read_entries():
+            return None
+        length = load_mount(last["id"], last["barrel_thread"]).can_thread_length_mm
+    elif mount.get("barrel_thread") in load_threads():
+        thread = load_threads()[mount["barrel_thread"]]
+        length = mount.get("barrel_thread_length_mm") or thread.length_for(CARTRIDGE_CLASS.get(run.cartridge[0], "pistol"))[0]
+        start = geometry["muzzle_z_mm"] - length
+    else:
+        return None
+    return thread.major_mm / 1e3, start / 1e3, (start + length) / 1e3
+
+
 def heat(run: Run, chosen: list[str] | None = None, rounds: int | None = None, rounds_per_min: float | None = None, ambient: float = 293.15) -> dict | None:
     """`chosen` materials, the first of them as `string` and all of them in `strings`. None when the run has no heat record."""
     found = shot_heat(run)
@@ -75,5 +113,10 @@ def heat(run: Run, chosen: list[str] | None = None, rounds: int | None = None, r
     chosen = chosen or [DEFAULT_MATERIAL, *(m for m in materials() if m != DEFAULT_MATERIAL)]
     if unknown := [m for m in chosen if m not in materials()]:
         raise ValueError(f"unknown material {unknown[0]!r}; pick from {', '.join(materials())}")
-    each = {m: string_of(string(body, one, materials()[m], rounds_per_min or 60 / SECONDS_PER_SHOT, rounds or usual_rounds(run), ambient)) for m in chosen}
-    return {"total_J": round(float(one.energy.sum()), 2), "parts": parts(run, rows["z_m"], rows["energy_J"]), "string": each[chosen[0]], "strings": each}
+    rate, count = rounds_per_min or 60 / SECONDS_PER_SHOT, rounds or usual_rounds(run)
+    each = {m: string_of(string(body, one, materials()[m], rate, count, ambient)) for m in chosen}
+    loads = read_loads(run)
+    return {
+        "total_J": round(float(one.energy.sum()), 2), "parts": parts(run, rows["z_m"], rows["energy_J"]), "string": each[chosen[0]], "strings": each,
+        "strength": strength(loads, body, one, [materials()[m] for m in chosen], rate, count, ambient) if loads else None,
+    }

@@ -29,6 +29,7 @@ By default it works through every material with 15 rounds for pistol cartridges 
 | `total_J`, `parts` | Heat into the can from one shot, and the share of each chamber. `Rear` and `Front` are the metal behind and ahead of the chambers |
 | `string` | The first material |
 | `strings` | Every material, by its ID |
+| `strength` | Would a printed plastic can hold, [below](#can-strength). `null` when the run has no chamber pressures or no plastic was chosen |
 
 Each string:
 
@@ -54,6 +55,8 @@ Each string:
 | Inconel 718, wrought and printed | 594 °C | C.A.T.'s service limit |
 | Aluminium 7075-T6 | 149 °C | 46 to 64% of its yield strength is left after 100 h (NACA TM 1419) |
 | PA6-CF plastic | 173 °C | Heat deflection temperature at 1.8 MPa |
+| PLA, PETG, ABS | 58, 68, 98 °C | Heat deflection temperature at 1.8 MPa |
+| ASA, PC | 98, 111 °C | Glass transition temperature |
 
 These are temperatures to stop at, not proof of strength. Emissivity is measured for oxidised Inconel only (0.65, Brookhaven), and estimated for the rest.
 
@@ -65,3 +68,44 @@ These are temperatures to stop at, not proof of strength. Emissivity is measured
 | 30 shots with cooling between, against the exact geometric series | Within 1%, and the same limit round |
 | Heat spreading along a bar, against the exact cosine decay | Within 1% |
 | Metal volume from the STL | Within 1% on tubes and baffles, 0.4% on `traditional`, 0.1% on `advanced-v1` |
+
+## Can strength
+
+**A screening estimate, not a safety rating.** "Pass" means nothing in this short list looks overloaded. It doesn't mean the can is safe to fire. The code is `src/ssim/thermal/strength.py`, and it covers printed plastics only for now.
+
+1. **Pressure** is each chamber's, from `out/chambers.csv`. It is one spot per chamber, so a blast focused on a small area can be higher. A load that arrives faster than the part can flex counts for up to twice as much.
+2. **Thickness** is measured from the STL in 24 cuts through the bore, and the thin end of the range is used.
+3. **Stress:** the tube is a thick-walled cylinder (Lamé). Baffles and caps are flat rings clamped at the outer edge, or cones when that gives less. The thread shears along its full length under the highest force on the can.
+4. **Strength** is the pull across the layers at 23 °C, whichever way the part was printed, lowered for the wall temperature after each round of the string.
+5. **Worst case:** powder +4%, gas +8% (pressure up 12% together), heat +25% and strength −10%.
+6. **Verdict** from the worst case: below 1 fails, 1 to 2 is tight, 2 or more passes.
+
+It leaves out: bullet strikes, a blocked bore, poor printing, notches and port edges, creep, chemical attack, buckling, the walls of inner channels, and how a metal mount grips the plastic. A mount that isn't in the library has no known thread length, so `Thread` is missing from the list.
+
+| `strength` field | What it is |
+|---|---|
+| `label` | Show it wherever the result is shown |
+| `rounds`, `rounds_per_min`, `ambient_K`, `worst_case`, `pass_from`, `fail_below` | What was assumed |
+| `materials` | By material ID, printed plastics only |
+
+Each material: `material`, `verdict` (`pass`, `tight`, `fail`), `margin` (strength over stress), `worst_margin`, `weakest` (a part's name), `fails_at_round` (worst case, or `null`), `rounds_to_crack` (rough, at most `rounds_to_crack_most`), `estimated` and `parts`.
+
+Each part: `name`, `kind` (`tube`, `baffle`, `cap`, `thread`), `verdict`, `margin`, `worst_margin`, `fails_at_round`, `stress_MPa`, `strength_MPa`, `wall_K`, `pressure_MPa`, `thickness_mm` (`null` for the thread). Stress, strength and wall temperature are the normal case at its lowest margin.
+
+| Material | Across the layers | Strength against temperature |
+|---|---|---|
+| PLA | 40.5 MPa | Estimated: a straight line to nothing at 61 °C |
+| PETG | 18 MPa, Prusament's layer adhesion; other brands publish 35 to 43 | Estimated: to nothing at 68 °C |
+| ABS | 29.7 MPa | Estimated: to nothing at 101 °C |
+| ASA | 32 MPa | Estimated: to nothing at 98 °C |
+| PC | 34.5 MPa | Estimated: to nothing at 111 °C |
+| PA6-CF | 25.5 MPa moist, as after weeks in room air; 54 dry | Measured on printed PA12-CF15 up to 120 °C, then estimated to nothing at 219 °C |
+
+**Rounds to crack** is rough. It uses upright printed bars of ULTEM 9085 for the plain plastics and Nylon 12CF for PA6-CF (Stratasys), as a share of strength. No such data was found for these plastics themselves, and heat speeds cracking up.
+
+| Check | Result |
+|---|---|
+| Tube against the thin-wall formula, plate against the textbook clamped disc | Within 1% |
+| Sudden load counts twice, slow load once | Within 1% and 3% |
+| Thickness measured from meshes of known size | Within 1%, 2% for a cone |
+| Any can that was fired or burst | **None** |

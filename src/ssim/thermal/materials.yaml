@@ -1,5 +1,7 @@
 # Conductivity and specific heat are [temperature in K, value] pairs; between them is a straight line, beyond them the last value.
 # limit_K is where to stop shooting. `estimated` lists the fields without a published source.
+# strength is for printed plastics: pull across the layers in MPa, stiffness in MPa, and the share of that strength left at each
+# temperature in K. rounds_curve picks the measured fatigue curve in strength.py.
 ti64:
   name: Titanium Ti-6Al-4V
   density: 4420
@@ -88,8 +90,65 @@ pa6cf:
   emissivity: 0.9
   limit_K: 446
   limit_reason: Its heat deflection temperature under load, 173 °C
-  estimated: [conductivity, specific_heat, emissivity]
-  sources: [tinmorry, polymaker]
+  # Moist, as it is after weeks in room air. Dry it pulls 54 MPa. The shares are PA12-CF15's up to 393 K, then a line to melting.
+  strength: { MPa: 25.5, stiffness_MPa: 1056, left: [[296, 1.0], [313, 0.82], [333, 0.67], [353, 0.54], [373, 0.46], [393, 0.38], [492, 0.0]], rounds_curve: carbon }
+  estimated: [conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [tinmorry, polymaker, pa12cf_heat, stratasys_fatigue]
+pla:
+  name: PLA plastic, printed
+  density: 1170
+  conductivity: [[293, 0.2]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 331
+  limit_reason: Its heat deflection temperature under load, 58 °C
+  strength: { MPa: 40.5, stiffness_MPa: 3065, left: [[296, 1.0], [334, 0.0]], rounds_curve: plain }
+  estimated: [conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [polymaker_pla, stratasys_fatigue]
+petg:
+  name: PETG plastic, printed
+  density: 1270
+  conductivity: [[293, 0.2]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 341
+  limit_reason: Its heat deflection temperature under load, 68 °C
+  strength: { MPa: 18, stiffness_MPa: 1600, left: [[296, 1.0], [341, 0.0]], rounds_curve: plain }
+  estimated: [conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [prusament_petg, stratasys_fatigue]
+abs:
+  name: ABS plastic, printed
+  density: 1040
+  conductivity: [[293, 0.2]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 371
+  limit_reason: Its heat deflection temperature under load, 98 °C
+  strength: { MPa: 29.7, stiffness_MPa: 2081, left: [[296, 1.0], [374, 0.0]], rounds_curve: plain }
+  estimated: [conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [polymaker_abs, stratasys_fatigue]
+asa:
+  name: ASA plastic, printed
+  density: 1130
+  conductivity: [[293, 0.2]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 371
+  limit_reason: Its glass transition temperature, 98 °C
+  strength: { MPa: 32, stiffness_MPa: 1965, left: [[296, 1.0], [371, 0.0]], rounds_curve: plain }
+  estimated: [conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [polymaker_asa, stratasys_fatigue]
+pc:
+  name: PC plastic, printed
+  density: 1200
+  conductivity: [[293, 0.2]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 384
+  limit_reason: Its glass transition temperature, 111 °C
+  strength: { MPa: 34.5, stiffness_MPa: 2464, left: [[296, 1.0], [384, 0.0]], rounds_curve: plain }
+  estimated: [density, conductivity, specific_heat, emissivity, strength.left, strength.rounds_curve]
+  sources: [ultimaker_pc, stratasys_fatigue]
 
 sources:
   timet: { title: TIMETAL 6-4 datasheet TMC-0150, table 2, url: "https://www.timet.com/documents/datasheets/alpha-and-beta-alloys/timetal-6-4.pdf" }
@@ -107,3 +166,10 @@ sources:
   naca_1419: { title: "NACA TM 1419: 46 to 64 % of the original yield strength after 100 h at 300 °F", url: "https://ntrs.nasa.gov/api/citations/20040035594/downloads/20040035594.pdf" }
   tinmorry: { title: TINMORRY PA6-CF datasheet, density, url: "https://github.com/TINMORRY/TDS" }
   polymaker: { title: Polymaker FIBERON PA6-CF20 datasheet V1.1, heat deflection temperature, url: "https://fiberon.polymaker.com/wp-content/uploads/TDS_FIBERON-PA6-CF20_V1.1_EN.pdf" }
+  polymaker_pla: { title: "Polymaker PolyLite PLA datasheet V5.4, Z direction", url: "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf" }
+  prusament_petg: { title: "Prusament PETG datasheet, interlayer adhesion and heat deflection", url: "https://www.prusa3d.com/file/3464616/prusament-petg-technical-data-sheet.pdf" }
+  polymaker_abs: { title: "Polymaker PolyLite ABS datasheet V5.6, Z direction", url: "https://polymaker.com/wp-content/uploads/lana-downloads/TDS_Polymaker_PolyLite-ABS_V5.6_2025-12-30_EN.pdf" }
+  polymaker_asa: { title: "Polymaker ASA datasheet V6.0, Z direction", url: "https://polymaker.com/wp-content/uploads/lana-downloads/TDS_Polymaker_ASA-V6.0_2025-12-02_EN.pdf" }
+  ultimaker_pc: { title: "UltiMaker PC datasheet v5.00, printed upright", url: "https://um-support-files.ultimaker.com/materials/2.85mm/tds/PC/Ultimaker-PC-TRS-TDS-v5.00.pdf" }
+  pa12cf_heat: { title: "Polymers 18(5) 563, table 3: printed PA12-CF15 from 23 to 120 °C", url: "https://www.mdpi.com/2073-4360/18/5/563" }
+  stratasys_fatigue: { title: "Stratasys, fatigue behavior of select FDM materials, upright (ZX) bars", url: "https://app-goeng-medialibrary-prod.azurewebsites.net/fatigue-behavior-select-stratasys-fdm-materials-whitepaper.pdf" }
