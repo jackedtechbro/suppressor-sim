@@ -1,18 +1,17 @@
 """`ssim run`, `ssim runs`, `ssim fetch`, `ssim stop` and `ssim spend`"""
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "runs"
 FIELDS = "field_"
-# How long Modal keeps a finished run, so `ssim runs pull` can fetch it again.
-KEEP_DAYS = 7
 
 
 def register(subparsers) -> None:
@@ -36,7 +35,7 @@ def register(subparsers) -> None:
     p.add_argument("--now", action="store_true", help="download what there is so far, without waiting")
     p.set_defaults(run=_fetch)
 
-    p = subparsers.add_parser("stop", help="cancel a Modal run; it can be resumed from its last checkpoint")
+    p = subparsers.add_parser("stop", help="cancel a Modal run; it can be resumed until `ssim runs` has listed it")
     p.add_argument("name")
     p.set_defaults(run=_stop)
 
@@ -47,7 +46,7 @@ def register(subparsers) -> None:
     p.add_argument("--json", action="store_true", help="print the list as JSON")
     p.set_defaults(run=_runs)
     actions = p.add_subparsers(dest="action")
-    a = actions.add_parser("pull", help="download a finished run again and write its .ssim")
+    a = actions.add_parser("pull", help="collect a finished run, or retry a download that failed")
     a.add_argument("id", help="run id or name")
     a.set_defaults(run=_pull)
     a = actions.add_parser("cancel", help="stop a run in progress")
@@ -85,6 +84,8 @@ def _run(args) -> int:
             raise ValueError(f"{name} is still running")
         if run["status"] == "done":
             raise ValueError(f"{name} has already finished")
+        if run.get("off_modal"):
+            raise ValueError(f"{name} can't be resumed: its data is no longer on Modal")
     else:
         name = args.name or f"{args.case.resolve().stem}-{datetime.now():%m%d-%H%M%S}"
         if not re.fullmatch(r"[\w.-]+", name):
@@ -92,7 +93,7 @@ def _run(args) -> int:
         folder = RUNS / name
         inputs = case.prepare(args.case, folder, args.options, args.set, gpu)
         run = {"name": name, "mode": "bullet" if "bullet.handoff" in inputs else "kit", "wall_s": 0, "cost_usd": 0,
-               "run_id": history.new_id(), "case": args.case.resolve().stem}
+               "run_id": history.new_id(), "case": args.case.resolve().stem, "clear_modal": True}
         with app.volume.batch_upload() as batch:
             batch.put_directory(str(folder), f"/{name}")
     call = app.launch("solve", args.gpu, args.max_hours, name, gpu, args.max_hours * 3600, args.set if args.resume else [])
@@ -151,18 +152,30 @@ def _collect(name: str, fields: bool) -> int:
             _finish(folder, run, result)
         else:  # `ssim stop` has already closed it
             run = now
-    _download(name, folder, fields)
+    try:
+        _download(name, folder, fields)
+    except Exception as error:
+        raise ValueError(f"the download of {name} was cut off ({type(error).__name__}). Modal still has it: ssim runs pull {name}") from error
     print(f"{name}: {run['status']}, {run['wall_s'] / 60:.1f} min on {run.get('device') or run['gpu']}, about ${run['cost_usd']:.2f}"
           + (f", {run['cell_steps_per_s']:.3g} cell-steps/s" if run.get("cell_steps_per_s") else ""))
     print(f"spent so far: ${spend.spent():.2f} of ${spend.CAP_USD:.0f}\nresults: {folder}")
     if run["status"] == "stopped":
         print(f"it ran out of time. Continue with: ssim run --modal --resume {name}")
+    if fields:
+        _check(name, folder)
     _keep(name)
     return 0 if run["status"] == "done" else 1
 
 
+def _check(name: str, folder: Path) -> None:
+    if bad := _bad_files(folder):
+        for f in bad:
+            (folder / "out" / f).unlink(missing_ok=True)
+        raise ValueError(f"{len(bad)} files of {name} didn't download correctly. Modal still has them: ssim runs pull {name}")
+
+
 def _keep(name: str) -> None:
-    """Update the local history and pack what can be packed."""
+    """Update the local history, pack what can be packed, and clear what is safely here off Modal."""
     from ssim.cloud import history
 
     for entry in history.finish(RUNS / name, RUNS):
@@ -170,28 +183,47 @@ def _keep(name: str) -> None:
             print(f"{entry['name']}: saved {entry['file']}")
         if entry["note"]:
             print(f"{entry['name']}: {entry['note']}")
-    _expire()
+        # Bare runs have no .ssim, so they stay cached on Modal for pairing.
+        if entry["file"] and _intact(RUNS / entry["name"], entry):
+            _clear(entry["name"])
 
 
-def _expire() -> None:
-    """Remove finished runs from Modal once they are saved here and KEEP_DAYS old."""
+def _bad_files(folder: Path) -> list[str] | None:
+    """Downloaded files that differ from what the solver wrote; None when Modal gave no hashes."""
+    from ssim.cloud.remote import HASHES, sha256
+
+    path = folder / HASHES
+    if not path.exists():
+        return None
+    return [f for f, h in json.loads(path.read_text()).items() if not (folder / "out" / f).exists() or sha256(folder / "out" / f) != h]
+
+
+def _intact(folder: Path, entry: dict) -> bool:
+    from ssim.cloud.remote import sha256
+
+    file = Path(entry["file"])
+    return file.exists() and sha256(file) == entry["sha256"] and _bad_files(folder) == []
+
+
+def _clear(name: str) -> None:
+    """Delete a run from Modal. Runs from before this rule have no `clear_modal` and are left alone."""
+    import modal
+
     from ssim.cloud import case
     from ssim.cloud.app import volume
 
-    for path in RUNS.glob("*/run.json"):
-        run, folder = case.load(path.parent), path.parent
-        if run["status"] != "done" or run.get("off_modal") or not (folder / "out/probes.csv").exists():
-            continue
-        if datetime.now(timezone.utc) - datetime.fromisoformat(run.get("finished") or run["started"]) < timedelta(days=KEEP_DAYS):
-            continue
-        try:
-            volume.remove_file(folder.name, recursive=True)
-        except FileNotFoundError:
-            pass
-        except Exception as error:
-            print(f"{folder.name}: couldn't remove it from Modal ({type(error).__name__}); trying again next time")
-            continue
-        case.save(folder, run | {"off_modal": True})
+    folder = RUNS / name
+    run = case.load(folder)
+    if not run.get("clear_modal") or run.get("off_modal"):
+        return
+    try:
+        volume.remove_file(name, recursive=True)
+    except (FileNotFoundError, modal.exception.NotFoundError):
+        pass
+    except Exception as error:
+        print(f"{name}: couldn't delete it from Modal ({type(error).__name__}). `ssim runs pull {name}` tries again")
+        return
+    case.save(folder, run | {"off_modal": True})
 
 
 def _has_ended(call) -> bool:
@@ -214,6 +246,17 @@ def _has_started(name: str, launched: str) -> bool:
     return at >= datetime.fromisoformat(launched).timestamp() - 60
 
 
+def _reason(result: dict) -> str | None:
+    """Why a run ended early, in one line."""
+    if result["status"] == "done":
+        return None
+    if result["status"] != "failed":
+        return "cancelled" if result["status"] == "cancelled" else "ran out of time; it can be resumed"
+    lines = [line.strip() for line in (result.get("tail") or "").splitlines() if line.strip()]
+    told = [line for line in lines if re.search(r"abort|error|exception|killed", line, re.I)]
+    return (told or lines or ["no message from the solver"])[0 if told else -1][:200]
+
+
 def _finish(folder: Path, run: dict, result: dict) -> None:
     from ssim.cloud import case, spend
 
@@ -221,7 +264,7 @@ def _finish(folder: Path, run: dict, result: dict) -> None:
     run |= {"status": result["status"], "wall_s": round(run["wall_s"] + seconds, 1),
             "cost_usd": round(run["cost_usd"] + spend.cost(gpu, seconds), 2),
             "cell_steps_per_s": result.get("cell_steps_per_s"), "device": result.get("device"),
-            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            "reason": _reason(result), "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     case.save(folder, run)
     spend.record(run["name"], gpu, seconds, result["status"])
     if result.get("tail"):
@@ -232,12 +275,15 @@ def _download(name: str, folder: Path, fields: bool) -> None:
     import modal
 
     from ssim.cloud.app import volume
+    from ssim.cloud.remote import HASHES
 
     try:
         entries = list(volume.iterdir(f"/{name}/out", recursive=False))
     except (FileNotFoundError, modal.exception.NotFoundError):
         print(f"{name}: no results on Modal")
         return
+    with contextlib.suppress(FileNotFoundError, modal.exception.NotFoundError):
+        (folder / HASHES).write_bytes(b"".join(volume.read_file(f"{name}/{HASHES}")))
     for entry in entries:
         file = Path(entry.path).name
         target = folder / "out" / file
@@ -279,7 +325,11 @@ def _runs(args) -> int:
     print(f"Past runs, {len(shown)} of {len(past)}, in {history.folder()}")
     for e in shown:
         print(f"  {e['id']}  {e['name']:32} {e['status']:9} {(e['gpu'] or ''):5} {(e['wall_s'] or 0) / 60:4.0f} min  "
-              f"${e['cost_usd'] or 0:5.2f}  {Path(e['file']).name if e['file'] else e['note'] or ''}")
+              f"${e['cost_usd'] or 0:5.2f}  {Path(e['file']).name if e['file'] else e.get('reason') or e['note'] or ''}")
+    for e in shown:
+        # A failed or cancelled run stays on Modal only until its reason has been seen.
+        if e["status"] in ("failed", "cancelled") and (RUNS / e["name"] / "run.json").exists():
+            _clear(e["name"])
     return 0
 
 
@@ -324,6 +374,7 @@ def _pull(args) -> int:
     _download_all(name, folder)
     if not (folder / "run.json").exists():
         case.save(folder, {"run_id": entry["id"], "case": entry["can"], **{k: entry[k] for k in history.KEPT}})
+    _check(name, folder)
     _keep(name)
     return 0
 
@@ -360,9 +411,9 @@ def _stop(args) -> int:
         raise ValueError(f"{args.name} isn't running")
     modal.FunctionCall.from_id(run["call_id"]).cancel(terminate_containers=True)
     seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
-    _finish(folder, run, {"status": "stopped", "wall_s": seconds})
+    _finish(folder, run, {"status": "cancelled", "wall_s": seconds})
     history.save(folder)
-    print(f"{args.name}: stopped, about ${run['cost_usd']:.2f}")
+    print(f"{args.name}: cancelled, about ${run['cost_usd']:.2f}")
     return 0
 
 

@@ -1,6 +1,7 @@
 """The part that runs inside a Modal container. Needs only the standard library and numpy."""
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -17,11 +18,17 @@ VOLUME = Path("/runs")
 SCRATCH = Path("/tmp/work")
 SYNC_S = 120
 STARTED = "started"
+HASHES = "hashes.json"
 SPEED = re.compile(r"wall (\S+) s, (\S+) cell-steps/s")
 
 
 def binary(gpu: bool) -> Path:
     return REPO / "solver" / ("build-cuda" if gpu else "build-cpu") / "ssim_solver"
+
+
+def sha256(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _volume():
@@ -121,6 +128,8 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
         shutil.rmtree(saved / "checkpoint", ignore_errors=True)
     result = {"status": status, "exit_code": code, "resumed": resume, "wall_s": round(time.time() - started, 1),
               "cell_steps_per_s": speed, "device": device() if gpu else "cpu", "tail": text[-3000:] if code else ""}
+    # Lets the download be checked before the run is deleted from the volume.
+    (case / HASHES).write_text(json.dumps({f.name: sha256(f) for f in sorted(out.iterdir()) if f.is_file()}))
     (case / "result.json").write_text(json.dumps(result, indent=2))
     _commit()
     return result

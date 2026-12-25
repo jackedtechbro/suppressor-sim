@@ -8,11 +8,12 @@ import secrets
 from contextlib import contextmanager
 from pathlib import Path
 
+from ssim.cloud.remote import sha256
 from ssim.results.pack import TRACE_END_MS, setup_of, write
 from ssim.results.run import Run, check_pair
 
 FOLDER_ENV = "SILENTLAB_RUNS"
-KEPT = ("name", "mode", "status", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit")
+KEPT = ("name", "mode", "status", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit", "reason")
 NO_BARE = "no matching bare run yet"
 
 
@@ -80,7 +81,7 @@ def save(run_dir: Path) -> dict:
     info = _info(run_dir)
     fresh = _describe(run_dir, info)
     with _editing() as entries:
-        kept = {"bare": None, "file": None, "note": None} | entries.get(info["run_id"], {})
+        kept = {"bare": None, "file": None, "sha256": None, "note": None} | entries.get(info["run_id"], {})
         entries[info["run_id"]] = entry = kept | fresh
     return entry
 
@@ -137,7 +138,7 @@ def pack_run(run_dir: Path, runs: Path) -> dict:
         else:
             out = folder() / f"{entry['name']}-{entry['id']}.ssim"
             write(run_dir, bare.path, out)
-            change |= {"file": str(out), "bare": _info(bare.path)["run_id"]}
+            change |= {"file": str(out), "sha256": sha256(out), "bare": _info(bare.path)["run_id"]}
             if bare.info.get("solver_commit") != can.info.get("solver_commit"):
                 change["note"] = "the bare run used another solver version"
     except (ValueError, KeyError, FileNotFoundError) as error:
