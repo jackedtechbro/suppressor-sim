@@ -8,6 +8,7 @@ from ssim.ballistics import commands as ballistics
 from ssim.cloud import commands as cloud
 from ssim.geometry import commands as geometry
 from ssim.results import commands as results
+from ssim.rom import commands as rom
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,6 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
     geometry.register(subparsers)
     cloud.register(subparsers)
     results.register(subparsers)
+    rom.register(subparsers)
     acoustics.register(subparsers)
     return parser
 
