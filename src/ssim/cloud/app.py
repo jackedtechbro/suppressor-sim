@@ -21,7 +21,7 @@ CPU_CORES = {"h100": 4, "a100": 4, "cpu": 8}
 MEMORY_GIB = 32
 # Leaves room under Modal's 24 h limit for the last checkpoint.
 MAX_HOURS = 23.5
-GRACE_S = 900
+GRACE_S = remote.GRACE_S
 
 # Holds the temporary folder until the process ends.
 _keep: list[tempfile.TemporaryDirectory] = []

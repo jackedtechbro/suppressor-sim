@@ -1,18 +1,21 @@
 """What runs cost, and the ledger that keeps the total under the approved cap."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ssim.cloud.app import CPU_CORES, MEMORY_GIB, ROOT
 
 LEDGER = ROOT / "docs/modal-spend.md"
+# Never to be passed. The margin covers billing that runs ahead of the estimates.
 CAP_USD = 100.0
+START_LIMIT_USD = 90.0
+BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
 # Dollars per hour, modal.com/pricing, 2026-12-24.
 GPU_RATE = {"h100": 4.291, "a100": 2.689, "cpu": 0.0}
 CORE_RATE, GIB_RATE = 0.0472, 0.00799
 HEADER = """# Modal spend
 
-Approved: $100 in total. Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. The Modal dashboard has the billed amount.
+Hard cap: $100 in total, never to be passed. Nothing starts if its worst case could take the total past $90. Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
 
 | Date | Case | GPU | Wall time | Est. cost | Result |
 |---|---|---|---|---|---|
@@ -27,11 +30,11 @@ def cost(gpu: str, seconds: float) -> float:
     return rate(gpu) * seconds / 3600
 
 
-def spent(ledger: Path = LEDGER) -> float:
+def spent(ledger: Path = LEDGER, since: datetime | None = None) -> float:
     if not ledger.exists():
         return 0.0
     rows = [line.split("|") for line in ledger.read_text().splitlines() if line.startswith("| 2")]
-    return sum(float(r[5].strip().lstrip("$")) for r in rows)
+    return sum(float(r[5].strip().lstrip("$")) for r in rows if since is None or datetime.fromisoformat(r[1].strip()) >= since)
 
 
 def record(case: str, gpu: str, seconds: float, result: str, ledger: Path = LEDGER) -> None:
@@ -41,11 +44,30 @@ def record(case: str, gpu: str, seconds: float, result: str, ledger: Path = LEDG
     ledger.write_text(text + row)
 
 
-def check(gpu: str, hours: float, open_usd: float, ledger: Path = LEDGER) -> float:
-    """The most this run can cost. Refuses one that could take the total past the cap."""
+def metered() -> float:
+    """What Modal has metered since the project began, before credits, up to the last full hour."""
+    import modal
+
+    items = modal.Workspace.from_context().billing.report(start=BEGAN, resolution="h")
+    return sum(float(item["cost"] if isinstance(item, dict) else item.cost) for item in items)
+
+
+def total(ledger: Path = LEDGER) -> float:
+    """Spend so far: the ledger or Modal's own figure, whichever is higher."""
+    hour = datetime.now().replace(minute=0, second=0, microsecond=0)
+    try:
+        # Runs that ended within this hour aren't in Modal's figure yet.
+        return max(spent(ledger), metered() + spent(ledger, since=hour))
+    except Exception as error:
+        print(f"couldn't read Modal's billing ({type(error).__name__}), so this goes by the ledger alone")
+        return spent(ledger)
+
+
+def check(gpu: str, hours: float, open_usd: float, so_far: float) -> float:
+    """The most this run can cost. Refuses one that could take the total past the starting limit."""
     most = rate(gpu) * hours
-    total = spent(ledger) + open_usd + most
-    if total > CAP_USD:
-        raise ValueError(f"this run could take the total to ${total:.2f}, past the ${CAP_USD:.0f} cap. "
-                         f"Lower --max-hours, or raise the cap in {Path(__file__).name} once it's approved")
+    worst = so_far + open_usd + most
+    if worst > START_LIMIT_USD:
+        raise ValueError(f"not started: the total could reach ${worst:.2f}. Nothing starts past ${START_LIMIT_USD:.0f}, "
+                         f"so that ${CAP_USD:.0f} is never passed. A lower --max-hours may fit")
     return most

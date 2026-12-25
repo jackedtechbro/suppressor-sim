@@ -18,6 +18,8 @@ VOLUME_NAME = "ssim-runs"
 VOLUME = Path("/runs")
 SCRATCH = Path("/tmp/work")
 SYNC_S = 120
+# How far past its time limit a run may go, counted from its launch.
+GRACE_S = 900
 STARTED = "started"
 HASHES = "hashes.json"
 RESULT = "result.ssim"
@@ -139,6 +141,13 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     (case / STARTED).write_text(str(time.time()))
     _commit()
     info = json.loads((case / "run.json").read_text()) if (case / "run.json").exists() else {}
+    if "run_id" in info:
+        # A run that Modal had to start again gets the time that is left, not all of it.
+        since = time.time() - datetime.fromisoformat(info["started"]).timestamp()
+        wall_limit_s = min(wall_limit_s, wall_limit_s + GRACE_S - since)
+        if wall_limit_s < 60:
+            note(info, state="stopped", reason="no time left; it can be resumed")
+            return {"status": "stopped", "wall_s": 0, "cell_steps_per_s": None, "device": "", "tail": ""}
     note(info, state="running", reason=None, call_id=_call_id())
     shutil.rmtree(scratch, ignore_errors=True)
     shutil.copytree(case, scratch)

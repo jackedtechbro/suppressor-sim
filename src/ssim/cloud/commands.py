@@ -103,7 +103,7 @@ def _run(args) -> int:
     if not 0 < args.max_hours <= app.MAX_HOURS:
         raise ValueError(f"--max-hours must be between 0 and {app.MAX_HOURS}")
     gpu = args.gpu != "cpu"
-    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()))
+    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()), spend.total())
     if args.resume:
         name, folder = args.resume, RUNS / args.resume
         run = case.load(folder)
@@ -168,6 +168,11 @@ def _collect(name: str, fields: bool) -> int:
                 result = call.get(timeout=60)
                 break
             except TimeoutError:
+                if _overdue(run):
+                    print(f"{name}: past its time limit, so it is being stopped")
+                    call.cancel(terminate_containers=True)
+                    result = {"status": "stopped", "wall_s": _elapsed(run)}
+                    break
                 if time.time() - waited > 600:
                     running = running or _has_started(name, run["started"])
                     print(f"{name}: still running" if running else
@@ -205,6 +210,17 @@ def _collect(name: str, fields: bool) -> int:
     if "run_id" in run and fields:
         _keep(run["run_id"], can=(folder / "geometry/can.stl").exists())
     return 0 if run["status"] == "done" else 1
+
+
+def _elapsed(run: dict) -> float:
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
+
+
+def _overdue(run: dict) -> bool:
+    """Whether a run has gone on for longer than the cost it was approved for."""
+    from ssim.cloud import spend
+
+    return _elapsed(run) > run["max_usd"] / spend.rate(run["gpu"].lower()) * 3600 + 120
 
 
 def _check(name: str, folder: Path) -> None:
@@ -451,7 +467,7 @@ def _spend(args) -> int:
     from ssim.cloud import spend
 
     held = _open_runs()
-    print(f"spent about ${spend.spent():.2f} of ${spend.CAP_USD:.0f}")
+    print(f"spent about ${spend.total():.2f} of ${spend.CAP_USD:.0f} (ledger ${spend.spent():.2f}); nothing starts past ${spend.START_LIMIT_USD:.0f}")
     for name, run in held:
         print(f"running: {name} on {run['gpu']}, at most ${run['max_usd']:.2f} more")
     return 0

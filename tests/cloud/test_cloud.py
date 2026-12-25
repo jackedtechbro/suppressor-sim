@@ -1,3 +1,6 @@
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from ssim.cloud import case, remote, spend
@@ -32,9 +35,9 @@ def test_ledger_and_cap(tmp_path):
     spend.record("a", "h100", 3600, "done", ledger)
     spend.record("b", "a100", 1800, "stopped", ledger)
     assert spend.spent(ledger) == pytest.approx(spend.rate("h100") + spend.rate("a100") / 2, abs=0.01)
-    assert spend.check("h100", 10, 0, ledger) == pytest.approx(10 * spend.rate("h100"))
-    with pytest.raises(ValueError, match="cap"):
-        spend.check("h100", 10, 50, ledger)
+    assert spend.check("h100", 10, 0, 40) == pytest.approx(10 * spend.rate("h100"))
+    with pytest.raises(ValueError, match="not started"):
+        spend.check("h100", 10, 5, 40)
 
 
 def test_sync_replaces_the_checkpoint_whole(tmp_path, monkeypatch):
@@ -47,3 +50,22 @@ def test_sync_replaces_the_checkpoint_whole(tmp_path, monkeypatch):
         remote.sync(out, saved)
         assert (saved / "checkpoint/header").read_text() == (saved / "probes.csv").read_text() == text
     assert not (saved / "checkpoint.new").exists()
+
+
+def test_total_takes_the_higher_figure(tmp_path, monkeypatch):
+    ledger = tmp_path / "spend.md"
+    spend.record("a", "h100", 3600, "done", ledger)
+    here = spend.spent(ledger)
+    monkeypatch.setattr(spend, "metered", lambda: 50.0)
+    assert spend.total(ledger) == pytest.approx(50 + here)
+    monkeypatch.setattr(spend, "metered", lambda: 1 / 0)
+    assert spend.total(ledger) == here
+
+
+def test_restarted_run_gets_only_the_time_left(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote, "VOLUME", tmp_path)
+    monkeypatch.setattr(remote, "_volume", lambda: SimpleNamespace(reload=lambda: None, commit=lambda: None))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a/run.json").write_text(json.dumps({"run_id": "x", "name": "a", "gpu": "H100", "started": "2026-12-24T12:00:00+00:00"}))
+    assert remote.solve("a", False, 3600, [])["status"] == "stopped"
+    assert json.loads((tmp_path / remote.PENDING / "x.json").read_text())["state"] == "stopped"

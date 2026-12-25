@@ -36,7 +36,9 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim spend` | Estimated spend, and what is still running |
 | `ssim pack <can run> <bare run>` | Writes a `.ssim` file for SilentLab. Both runs must reach 5 ms after the bullet leaves the barrel |
 
-`--max-hours` (default 6, at most 23.5) stops the run with a checkpoint. A run that could take the total past the cap in `src/ssim/cloud/spend.py` is refused.
+`--max-hours` (default 6, at most 23.5) stops the run with a checkpoint. 
+
+**Spending limit:** $100 in total is never to be passed. A run is refused when its worst case could take the total past $90 (`START_LIMIT_USD` in `src/ssim/cloud/spend.py`). The total is the ledger or Modal's metered cost before credits, whichever is higher. A run's worst case is `--max-hours` plus 15 minutes. If Modal has to start a run again, it only gets the time that is left, and `ssim run` or `ssim fetch` stops a run that goes past its limit. A container that fails before our code starts is only stopped by one of those two commands, so don't leave a detached run unwatched.
 
 ## Run history
 

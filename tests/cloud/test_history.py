@@ -4,6 +4,7 @@ import importlib.util
 import json
 import shutil
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -71,7 +72,7 @@ def solve(volume, name, can, far=3, broken=False, **options):
     shutil.copytree(made, volume.root / name, ignore=shutil.ignore_patterns("out"))
     if broken:
         (volume.root / name / "broken").touch()
-    info = {"run_id": f"id-{name}", "name": name, "mode": "kit", "gpu": "H100", "started": "2026-12-24T12:00:00+00:00", "status": "running", "wall_s": 0}
+    info = {"run_id": f"id-{name}", "name": name, "mode": "kit", "gpu": "H100", "started": datetime.now(timezone.utc).isoformat(), "status": "running", "wall_s": 0}
     (volume.root / name / "run.json").write_text(json.dumps(info))
     remote.solve(name, False, 60, [])
 
