@@ -16,6 +16,8 @@ from ssim.results.run import Run, check_pair, read_slice
 MIME, FORMAT = "application/x-ssim", "ssim/1"
 UI_PROBES = {"front": "r150_a0", "angle": "r150_a45", "side": "lat300_muzzle"}
 EXIT_PROBES = [f"r{r}_a{a}" for r in (150, 300) for a in (0, 45, 90)]
+# The bullet flies through these, so their peaks are its own pressure wave.
+ON_AXIS = ("r150_a0", "r300_a0")
 TRACE_END_MS, TRACE_SAMPLES = 5.0, 420
 GRAIN_KG = 6.479891e-5
 SPEED_OF_SOUND = 343
@@ -48,6 +50,10 @@ def trace(run: Run, probe: str) -> dict:
     np.maximum.at(highest, bins, dp[shown])
     kpa = np.where(np.isfinite(highest), highest, kpa)
     return {"peak": float(f"{dp.max():.6g}"), "kPa": np.round(kpa, 4).tolist()}
+
+
+def exit_probes(run: Run) -> list[str]:
+    return [p for p in EXIT_PROBES if run.mode == "kit" or p not in ON_AXIS]
 
 
 def quieter_dB(can: Run, bare: Run, probes: list[str]) -> float:
@@ -140,7 +146,7 @@ def samples(can: Run, bare: Run, peak: dict | None, tris: int, notes: list[str])
     hot = [exit_temperature(r) for r in (can, bare)]
     place = lambda r: {"muzzle": round((r.muzzle + r.shift) * 1e3, 3), "front": round((r.exit_z + r.shift) * 1e3, 3)}  # noqa: E731
     a = {"key": "can", "tris": tris, **place(can), "pins": [], "push": f"{push[0] / push[1]:.2f}×",
-         "front_dB": f"{quieter_dB(can, bare, EXIT_PROBES):.1f} dB", "side_dB": f"{quieter_dB(can, bare, [UI_PROBES['side']]):.1f} dB"}
+         "front_dB": f"{quieter_dB(can, bare, exit_probes(can)):.1f} dB", "side_dB": f"{quieter_dB(can, bare, [UI_PROBES['side']]):.1f} dB"}
     a["len"] = a["front"]
     b = {"key": "bare", "len": 0, **place(bare), "pins": [], "push": "1.00×"}
     for sample, value, run in ((a, hot[0], can), (b, hot[1], bare)):
@@ -186,6 +192,8 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     pressure = {k: {ui: trace(run, probe) for ui, probe in UI_PROBES.items()} for k, run in (("can", can), ("bare", bare))}
     for run in (can, bare):
         check_peaks(run, notes)
+    if can.mode == "bullet":
+        notes.append("the exit figure leaves out the two probes on the bullet's path; the front trace is on it and shows the bullet's own wave")
     (can_flow, peak), (bare_flow, _) = flow_data(can), flow_data(bare)
     stl = can.can_stl.read_bytes()
     a, b = samples(can, bare, peak, len(triangles(can.can_stl)), notes)

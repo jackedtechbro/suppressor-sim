@@ -224,3 +224,18 @@ def test_command(pair, tmp_path, capsys):
     args = parser.parse_args(["pack", str(pair[0]), str(pair[1]), "-o", str(tmp_path / "x.ssim")])
     assert args.run(args) == 0 and (tmp_path / "x.ssim").stat().st_size > 1000
     assert "20.0 dB" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode, quieter", [("kit", "10.0 dB"), ("bullet", "20.0 dB")])
+def test_exit_figure_leaves_out_the_bullets_path(tmp_path, mode, quieter):
+    can = make_run(tmp_path / "can", True, 1e3, mode)
+    bare = make_run(tmp_path / "bare", False, 1e4, mode)
+    path = can / "out/probes.csv"
+    lines = path.read_text().splitlines()
+    names, rows = lines[0].split(","), np.array([[float(v) for v in line.split(",")] for line in lines[1:]])
+    for probe, factor in (("r150_a0", 10**1.5), ("r300_a0", 10**1.5)):
+        i = names.index(f"p_{probe}")
+        rows[:, i] = AMBIENT + (rows[:, i] - AMBIENT) * factor
+    np.savetxt(path, rows, delimiter=",", header=lines[0], comments="", fmt="%.12g")
+    _, manifest = pack(Run(can), Run(bare))
+    assert manifest["results"]["can"]["front_dB"] == quieter
