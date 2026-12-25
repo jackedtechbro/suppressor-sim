@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="100%" height="100%" fill="#fff"/>
+  <g font-size="15" font-weight="600" fill="#1d2730">
+    <text x="20" y="92">Stair-step</text>
+    <text x="20" y="242">Cut cell</text>
+  </g>
+  <g font-size="13" fill="#5b6b7a">
+    <text x="150" y="40">Bullet base at the cell's edge</text>
+    <text x="412" y="40">35% across</text>
+    <text x="674" y="40">70% across</text>
+    <text x="936" y="40">Fully past</text>
+  </g>
+
+  <!-- one frame = 5 cells of 46 px; cell 3 (x0+92..x0+138) is the one being uncovered; gas left of the base, bullet right -->
+  <!-- row 1: stair-step. The marked cell stays solid until the base passes its centre, then flips to gas in one step -->
+  <g transform="translate(150,60)">
+    <rect x="0" width="92" height="46" fill="#f0a24a"/><rect x="92" width="138" height="46" fill="#3d4a57"/>
+    <line x1="92" y1="-6" x2="92" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(412,60)">
+    <rect x="0" width="92" height="46" fill="#f0a24a"/><rect x="92" width="138" height="46" fill="#3d4a57"/>
+    <line x1="108" y1="-6" x2="108" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(674,60)">
+    <rect x="0" width="138" height="46" fill="#f0a24a"/><rect x="138" width="92" height="46" fill="#3d4a57"/>
+    <line x1="124" y1="-6" x2="124" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(936,60)">
+    <rect x="0" width="138" height="46" fill="#f0a24a"/><rect x="138" width="92" height="46" fill="#3d4a57"/>
+    <line x1="138" y1="-6" x2="138" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+
+  <!-- row 2: cut cell. The marked cell's open part grows with the base -->
+  <g transform="translate(150,210)">
+    <rect x="0" width="92" height="46" fill="#f0a24a"/><rect x="92" width="138" height="46" fill="#3d4a57"/>
+    <line x1="92" y1="-6" x2="92" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(412,210)">
+    <rect x="0" width="108" height="46" fill="#f0a24a"/><rect x="108" width="122" height="46" fill="#3d4a57"/>
+    <line x1="108" y1="-6" x2="108" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(674,210)">
+    <rect x="0" width="124" height="46" fill="#f0a24a"/><rect x="124" width="106" height="46" fill="#3d4a57"/>
+    <line x1="124" y1="-6" x2="124" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(936,210)">
+    <rect x="0" width="138" height="46" fill="#f0a24a"/><rect x="138" width="92" height="46" fill="#3d4a57"/>
+    <line x1="138" y1="-6" x2="138" y2="52" stroke="#1d2730" stroke-width="2.5"/>
+  </g>
+
+  <!-- grid lines and the marked cell, drawn over every frame -->
+  <g fill="none" stroke="#fff" stroke-opacity=".7">
+    <path d="M196,60v46M242,60v46M288,60v46M334,60v46 M458,60v46M504,60v46M550,60v46M596,60v46 M720,60v46M766,60v46M812,60v46M858,60v46 M982,60v46M1028,60v46M1074,60v46M1120,60v46"/>
+    <path d="M196,210v46M242,210v46M288,210v46M334,210v46 M458,210v46M504,210v46M550,210v46M596,210v46 M720,210v46M766,210v46M812,210v46M858,210v46 M982,210v46M1028,210v46M1074,210v46M1120,210v46"/>
+  </g>
+  <g fill="none" stroke="#1d2730" stroke-width="2.5">
+    <rect x="242" y="60" width="46" height="46"/><rect x="504" y="60" width="46" height="46"/><rect x="766" y="60" width="46" height="46"/><rect x="1028" y="60" width="46" height="46"/>
+    <rect x="242" y="210" width="46" height="46"/><rect x="504" y="210" width="46" height="46"/><rect x="766" y="210" width="46" height="46"/><rect x="1028" y="210" width="46" height="46"/>
+  </g>
+
+  <g font-size="13" fill="#1d2730" text-anchor="middle">
+    <text x="265" y="128">open 0%</text><text x="527" y="128">open 0%</text><text x="789" y="128" font-weight="700" fill="#b4541a">open 100%</text><text x="1051" y="128">open 100%</text>
+    <text x="265" y="278">open 0%</text><text x="527" y="278">open 35%</text><text x="789" y="278">open 70%</text><text x="1051" y="278">open 100%</text>
+  </g>
+  <g font-size="14" fill="#1d2730">
+    <text x="150" y="160">The cell flips from solid to full of gas in one step. Gas appears from nothing and shows up as a false pressure spike.</text>
+    <text x="150" y="310">The open fraction grows with the bullet's travel, so mass and energy balance exactly.</text>
+  </g>
+  <g font-size="13" fill="#5b6b7a">
+    <rect x="150" y="318" width="14" height="14" fill="#f0a24a"/><text x="170" y="330">Gas</text>
+    <rect x="220" y="318" width="14" height="14" fill="#3d4a57"/><text x="240" y="330">Bullet (moving right)</text>
+  </g>
+</svg>

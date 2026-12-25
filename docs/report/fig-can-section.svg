@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 480" width="1220" height="480" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b4541a"/>
+    </marker>
+    <marker id="ak" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1d2730"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#fff"/>
+
+  <!-- gas inside the can: hotter and denser in the blast chamber -->
+  <rect x="182" y="85" width="966" height="300" fill="#fdebd6"/>
+  <rect x="182" y="85" width="248" height="300" fill="#f7c996"/>
+  <rect x="430" y="85" width="170" height="300" fill="#fad9b5"/>
+
+  <!-- barrel -->
+  <rect x="20" y="189" width="180" height="26" fill="#a7afb6"/>
+  <rect x="20" y="255" width="180" height="26" fill="#a7afb6"/>
+  <rect x="20" y="215" width="180" height="40" fill="#f7c996"/>
+
+  <!-- can tube and end caps -->
+  <rect x="170" y="73" width="990" height="12" fill="#7d8790"/>
+  <rect x="170" y="385" width="990" height="12" fill="#7d8790"/>
+  <rect x="170" y="73" width="12" height="116" fill="#7d8790"/>
+  <rect x="170" y="281" width="12" height="116" fill="#7d8790"/>
+  <rect x="1148" y="73" width="12" height="136" fill="#7d8790"/>
+  <rect x="1148" y="261" width="12" height="136" fill="#7d8790"/>
+
+  <!-- baffles (cones), bore radius drawn 26 px vs bullet 20 px: gap exaggerated -->
+  <g fill="#7d8790">
+    <polygon points="430,209 500,85 512,85 442,209"/><polygon points="430,261 500,385 512,385 442,261"/>
+    <polygon points="600,209 670,85 682,85 612,209"/><polygon points="600,261 670,385 682,385 612,261"/>
+    <polygon points="770,209 840,85 852,85 782,209"/><polygon points="770,261 840,385 852,385 782,261"/>
+    <polygon points="940,209 1010,85 1022,85 952,209"/><polygon points="940,261 1010,385 1022,385 952,261"/>
+  </g>
+
+  <!-- bullet sitting in the second baffle bore -->
+  <path d="M556,215 L640,215 Q670,219 680,235 Q670,251 640,255 L556,255 Z" fill="#3d4a57"/>
+  <line x1="680" y1="235" x2="735" y2="235" stroke="#1d2730" stroke-width="2" marker-end="url(#ak)"/>
+  <text x="742" y="240" font-size="13" fill="#1d2730">320 m/s</text>
+
+  <!-- gas expanding out of the muzzle and overtaking the bullet -->
+  <g stroke="#b4541a" stroke-width="2.2" fill="none" marker-end="url(#ah)">
+    <path d="M204,226 C250,190 290,150 350,128"/>
+    <path d="M204,244 C250,280 290,320 350,342"/>
+    <path d="M360,170 C420,175 470,190 520,206"/>
+    <path d="M360,300 C420,295 470,280 520,264"/>
+    <path d="M548,212 L700,212"/>
+    <path d="M548,258 L700,258"/>
+  </g>
+
+  <!-- precursor ahead of the can -->
+  <g stroke="#1d2730" stroke-width="1.6" fill="none" stroke-dasharray="5 4">
+    <path d="M1172,190 A52,52 0 0 1 1172,280"/>
+    <path d="M1186,170 A72,72 0 0 1 1186,300"/>
+  </g>
+
+  <!-- gap callout -->
+  <circle cx="606" cy="212" r="16" fill="none" stroke="#1d2730" stroke-width="1.5"/>
+  <line x1="618" y1="200" x2="700" y2="150" stroke="#1d2730" stroke-width="1"/>
+
+  <g font-size="14" fill="#1d2730">
+    <text x="22" y="176">Barrel</text>
+    <text x="232" y="60">Blast chamber</text>
+    <text x="640" y="60">Baffle stack</text>
+    <text x="1080" y="60">Exit</text>
+    <text x="706" y="140">0.5 mm gap round the bullet: gas leaks past it</text>
+    <text x="706" y="158" font-size="12" fill="#5b6b7a">(drawn about 6 times too wide)</text>
+    <text x="236" y="420">Propellant gas (sound speed 650–900 m/s) overtakes the 320 m/s bullet early</text>
+    <text x="560" y="446">Each baffle bore is partly plugged for a few tens of µs while the bullet passes</text>
+    <text x="868" y="470">Air pushed out ahead leaves first (precursor)</text>
+  </g>
+  <line x1="598" y1="256" x2="598" y2="432" stroke="#1d2730" stroke-width="1"/>
+  <line x1="1180" y1="300" x2="1180" y2="456" stroke="#1d2730" stroke-width="1"/>
+  <line x1="300" y1="345" x2="300" y2="406" stroke="#1d2730" stroke-width="1"/>
+  <text x="1046" y="30" font-size="12" fill="#5b6b7a">Schematic, not to scale</text>
+</svg>
