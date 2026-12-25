@@ -5,16 +5,18 @@ import numpy as np
 from ssim.results.flow import VOLUME_END_MS, packed
 from ssim.results.run import Run, read_field, read_slice
 
-# Name: unit, scale, and the range the scale covers. None takes the largest value in the run.
+# Name: scale and top. None takes the largest value in the run.
 FIELDS = {
-    "p": ("kPa", "log", 20, None),
-    "T": ("K", "linear", 0, None),
-    "rho": ("kg/m3", "log", 0.02, None),
-    "mach": ("", "linear", 0, None),
-    "u": ("m/s", "linear", None, None),
-    "w": ("m/s", "linear", None, None),
-    "Y": ("", "linear", 0, 1),
+    "pressure": ("log", None),
+    "temperature": ("linear", None),
+    "density": ("log", None),
+    "mach": ("linear", None),
+    "speed": ("linear", None),
+    "gas": ("linear", 1),
+    "schlieren": ("linear", 1),
 }
+# Relative density change per mm that draws at 63% of full strength.
+SCHLIEREN_PER_MM = 0.15
 
 
 def mach(run: Run, box: dict) -> np.ndarray:
@@ -32,15 +34,21 @@ def mach(run: Run, box: dict) -> np.ndarray:
     return np.hypot(box["u"], box["w"]) / np.sqrt(gamma * np.maximum(box["p"], 1) / (rho * free))
 
 
-def coded(values: np.ndarray, unit: str, scale: str, low: float | None, high: float | None) -> dict:
-    """uint8: 0 is solid, 1 to 255 run from low to high."""
+def schlieren(box: dict) -> np.ndarray:
+    """How sharply density changes, 0 to 1. Found on each box's own cells, so coarse ones leave no steps."""
+    rho = np.where(box["V"] > 0, box["rho"], np.nan)
+    size = np.hypot(*(np.nan_to_num(g) for g in np.gradient(rho, box["dx"] * 1e3)))
+    return 1 - np.exp(-size / np.maximum(box["rho"], 1e-6) / SCHLIEREN_PER_MM)
+
+
+def coded(values: np.ndarray, scale: str, high: float | None) -> dict:
+    """uint8: 0 is solid, 1 to 255 run from 0 to high."""
     if high is None:
-        high = float(f"{np.nanmax(np.abs(values)):.4g}") * 1.001
-    if low is None:
-        low = -high
-    at = np.log(np.maximum(values, low) / low) / np.log(high / low) if scale == "log" else (values - low) / (high - low)
-    code = np.where(np.isnan(values), 0, 1 + np.round(np.clip(np.nan_to_num(at), 0, 1) * 254)).astype(np.uint8)
-    return {"unit": unit, "scale": scale, "min": low, "max": round(high, 4), "d": packed(code.tobytes())}
+        high = max(float(f"{np.nanmax(values) * 1.001:.5g}"), 1e-3)
+    kept = np.clip(np.nan_to_num(values), 0, high)
+    at = np.log1p(kept) / np.log1p(high) if scale == "log" else kept / high
+    code = np.where(np.isnan(values), 0, 1 + np.round(at * 254)).astype(np.uint8)
+    return {"lo": 0, "hi": high, "scale": scale, "d": packed(code.tobytes())}
 
 
 def plane_data(run: Run) -> dict | None:
@@ -61,10 +69,11 @@ def plane_data(run: Run) -> dict | None:
             rows, columns = np.flatnonzero((k >= 0) & (k < b["p"].shape[0])), np.flatnonzero((i >= 0) & (i < b["p"].shape[1]))
             if not len(rows) or not len(columns):
                 continue
-            cut = {name: b[name][np.ix_(k[rows], i[columns])].T for name in ("V", "p", "T", "rho", "u", "w", "Y")}
-            found = cut | {"p": cut["p"] / 1e3, "mach": mach(run, cut)}
+            found = {"pressure": (b["p"] - run.ambient_Pa) / 1e3, "temperature": b["T"], "density": b["rho"], "mach": mach(run, b),
+                     "speed": np.hypot(b["u"], b["w"]), "gas": b["Y"], "schlieren": schlieren(b)}
+            here, solid = np.ix_(k[rows], i[columns]), b["V"] <= 0
             for m, name in enumerate(FIELDS):
-                out[m, n][np.ix_(columns, rows)] = np.where(cut["V"] > 0, found[name], np.nan)
+                out[m, n][np.ix_(columns, rows)] = np.where(solid, np.nan, found[name])[here].T
     return {"nx": nx, "nz": nz, "x0": round(x[0] * 1e3, 4), "z0": round((z[0] + run.shift) * 1e3, 4), "h": round(h * 1e3, 5),
             "times": [round(t * 1e3, 3) + 0.0 for t, _ in kept],
             "fields": {name: coded(out[m], *how) for m, (name, how) in enumerate(FIELDS.items())}}

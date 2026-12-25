@@ -226,6 +226,10 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
         if probes["front"] == OLD_FRONT:
             notes.append("the front figure is on the bullet's path, so it mostly shows the bullet's own wave")
     (can_flow, peak), (bare_flow, _) = flow_data(can), flow_data(bare)
+    for flow, run in ((can_flow, can), (bare_flow, bare)):
+        plane = plane_data(run)
+        if plane:
+            flow["plane"] = plane
     stl = can.can_stl.read_bytes()
     a, b = samples(can, bare, peak, len(triangles(can.can_stl)), notes)
 
@@ -235,12 +239,6 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731
     files = {can_file: stl, "results/flow-can.json": dump(can_flow), "results/flow-bare.json": dump(bare_flow),
              "results/pressure.json": dump(pressure)}
-    planes = {}
-    for k, run in (("can", can), ("bare", bare)):
-        plane = plane_data(run)
-        if plane:
-            planes[k] = f"results/plane-{k}.json"
-            files[planes[k]] = dump(plane)
     mount = can.geometry.get("mount")
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
@@ -256,7 +254,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,
         "results": {"same_shape": True, "can": a, "bare": b, "pressure": "results/pressure.json",
-                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}, "plane": planes},
+                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}},
         "solver": solver,
         "files": {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()},
     }

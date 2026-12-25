@@ -51,24 +51,31 @@ y comes last because files packed before it existed hold 0 there: their paths ar
 
 Runs since 25 December 2026 save a frame every 0.05 ms for the first 3 ms, then every 0.25 ms. Earlier ones have 0.04 ms up to about 0.85 ms with the bullet or 1 ms without it, then 0.25 ms.
 
+### `plane`: the gas on the cut through the bore
+
+On y = 0, at the solver's finest cells and over the same box as `vol`. Missing when the run saved no mid-plane files.
+
+- `nx`, `nz`, `h`, `x0`, `z0`: cells across, cells along, cell size, and the centre of the first cell. The can and bare runs can have different cells
+- `times`: one per frame, not evenly spaced. The first can be just before 0
+- `fields`: each has `lo`, `hi`, `scale` and `d`, packed uint8 `[time][nx][nz]`
+
+| Field | What it is | Scale |
+|---|---|---|
+| `pressure` | kPa above the outside air. Anything below it is stored as 0 | log |
+| `temperature` | K | linear |
+| `density` | kg/m³ | log |
+| `mach` | Speed over the local speed of sound | linear |
+| `speed` | m/s, without the part across the cut | linear |
+| `gas` | Share of propellant gas, 0 to 1 | linear |
+| `schlieren` | How sharply density changes, 0 to 1: `1 − exp(−g / 0.15)`, where g is the relative change per mm | linear |
+
+Code 0 is solid. Otherwise `x = (c − 1) / 254`, and the value is `lo + (hi − lo) · x` for `linear` or `(hi + 1)^x − 1` for `log`.
+
 ### The rest
 
 - `sec`: gauge pressure on y = 0 as packed int8 `[time][nx][nz]`, `kPa = 2501^(|c| / 127) − 1` with the sign of c
 - `loops`: outlines of the can and barrel cut near y = 0, as `[x, z, x, z, …]`
 - `barrel`, `can`: packed STL
-
-## `results/plane-can.json` and `results/plane-bare.json`
-
-The gas on the cut through the bore (y = 0), at the solver's finest cells and over the same box as the 3D fields. `results.plane` in the manifest names the files. It is missing or empty when there are none.
-
-- `nx`, `nz`, `h`, `x0`, `z0`: cells across, cells along, cell size, and the centre of the first cell. The can and bare files can have different cells
-- `times`: one per frame, not evenly spaced. The first can be just before 0
-- `fields`: `p` (absolute, kPa), `T` (K), `rho` (kg/m³), `mach`, `u` and `w` (velocity across and along, m/s), `Y` (share of propellant gas, 0 to 1). Each has `unit`, `scale`, `min`, `max` and `d`, packed uint8 `[time][nx][nz]`
-
-Code 0 is solid. For the rest, with `a = (c - 1) / 254`:
-
-- `linear`: `min + a · (max - min)`
-- `log`: `min · (max / min)^a`
 
 ## `results/pressure.json`
 

@@ -159,20 +159,21 @@ def test_flow_passes_the_app_rules(packed):
 def test_mid_plane_fields(packed):
     _, m, z, mode = packed
     for run in ("can", "bare"):
-        plane = json.loads(z.read(m["results"]["plane"][run]))
+        plane = json.loads(z.read(m["results"]["flow"][run]))["plane"]
         shape = len(plane["times"]), plane["nx"], plane["nz"]
         assert 0 <= plane["times"][1] <= 0.25 and plane["times"][-1] == pytest.approx(5) and plane["h"] == 1.5
 
         def values(name):
             f = plane["fields"][name]
             c = unpacked(f["d"], np.uint8).reshape(shape)
-            a = np.where(c == 0, np.nan, (c - 1.0) / 254)
-            return f["min"] * (f["max"] / f["min"]) ** a if f["scale"] == "log" else f["min"] + a * (f["max"] - f["min"])
+            x = np.where(c == 0, np.nan, (c - 1.0) / 254)
+            return (f["hi"] + 1) ** x - 1 if f["scale"] == "log" else f["lo"] + (f["hi"] - f["lo"]) * x
 
-        # The made-up slices hold 1 for everything but pressure and temperature.
-        assert np.nanmean(values("p")) == pytest.approx(101.325, rel=0.03) and np.nanmax(values("T")) == pytest.approx(900 if mode == "kit" else 596, rel=0.01)
-        gamma, heat = 1.4, 2
-        assert np.nanmean(values("mach")) == pytest.approx((heat / (gamma * AMBIENT)) ** 0.5, rel=0.03)
+        # The made-up slices hold 1 for everything but pressure, which is ambient, and temperature.
+        assert np.nanmax(values("temperature")) == pytest.approx(900 if mode == "kit" else 596, rel=0.01)
+        assert np.nanmean(values("mach")) == pytest.approx((2 / (1.4 * AMBIENT)) ** 0.5, rel=0.01)
+        assert np.nanmean(values("speed")) == pytest.approx(2**0.5, rel=0.01) and np.nanmean(values("density")) == pytest.approx(1, rel=0.01)
+        assert np.nanmax(values("schlieren")) == 0 and np.nanmax(values("pressure")) == pytest.approx(0, abs=1e-3) and np.nanmin(values("gas")) == 1
 
 
 def test_traces_and_figures(packed):
