@@ -45,6 +45,8 @@ public:
         amrex::MultiFab U, Q, V0, V1, N, rate;
         // What slivers beside another level hand to the cells there, and whether any did in this step.
         amrex::MultiFab give;
+        // V1 as the level that owns each cell measures it; the levels' own figures differ in tight corners.
+        amrex::MultiFab far;
         bool gave = false;
         amrex::Array<amrex::MultiFab, 3> ap, flux;
         amrex::iMultiFab mask, nb;
@@ -85,6 +87,8 @@ public:
     void react (int lev, amrex::Real dt);
     void average_down ();
     void hand_over (int lev);
+    void share_volumes ();
+    void deposit (int lev, amrex::MultiFab& amount);
     // For run.debug_cells: open cells that found too little volume to merge with, and cells the safety floors changed.
     void list_stranded () const;
     void list_floored (int lev);
