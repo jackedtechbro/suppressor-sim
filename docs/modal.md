@@ -75,6 +75,12 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 - **Bare runs stay cached on Modal**, because later can runs are paired with them. They are shared inputs, not results.
 - **Runs without a `run_id`** in `run.json`, from before this, are never deleted automatically.
 
+### What a `.ssim` takes from the run
+
+- **Front figure:** the probe `r150_front`, 150 mm ahead of the exit and 30 mm off the bullet's path. Runs from before it existed fall back to `r150_a0`, which the bullet flies through; `solver.front_probe` says which was used. The can run and its bare run both need the new probe, so bare runs from before it have to be run again once.
+- **Cartridge and load:** from the hand-off, or from `case.cartridge` and `case.load` in the inputs. The no-bullet start is always the 9mm 147 gr kit gas.
+- **Barrel thread and can name:** `mount.barrel_thread` and `source.file` in `geometry.json`, which `ssim geometry prep` writes.
+
 ### For the web app
 
 - **Matching a file to its run:** every `.ssim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.

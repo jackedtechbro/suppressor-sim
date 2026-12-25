@@ -130,6 +130,8 @@ def main():
         probes[n + "_a0"] = [s, s, exit_z + r]
         probes[n + "_a45"] = [r * r2 + s, s, exit_z + r * r2]
         probes[n + "_a90"] = [r + s, s, exit_z]
+    # 150 mm ahead like r150_a0, but clear of the bullet and the strongest part of its wave.
+    probes["r150_front"] = [0.03, s, exit_z + 0.15]
     probes["lat300_muzzle"] = [0.30 + s, s, muzzle]
     probes |= {"breech": [s, s, breech + 0.003], "mid": [s, s, breech + g["barrel_length_mm"] / 2e3],
                "muzzle": [s, s, muzzle - 0.003]}
@@ -160,7 +162,9 @@ def main():
         p |= {"gas.gamma_air": KIT_GAS["gamma"], "gas.R_air": KIT_GAS["R"], "gas.gamma_gas": KIT_GAS["gamma"],
               "gas.R_gas": KIT_GAS["R"], "gas.p_ambient": 101325, "gas.T_ambient": 300,
               "init.regions": "bore", "init.bore.cyl": [0.0056, breech - 0.001, muzzle], "init.bore.p": m["p_Pa"],
-              "init.bore.T": m["T_K"], "init.bore.Y": 1, "init.bore.w0": 0, "init.bore.w1": 320.04}
+              "init.bore.T": m["T_K"], "init.bore.Y": 1, "init.bore.w0": 0, "init.bore.w1": 320.04,
+              # The solver ignores these. They tell `ssim pack` what the kit's starting gas is from.
+              "case.cartridge": "9mm-luger", "case.load": "147-kit"}
     else:
         p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle}
     p["probe.names"] = list(probes)

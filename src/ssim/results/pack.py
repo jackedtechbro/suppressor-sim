@@ -14,11 +14,15 @@ from ssim.results.flow import flow_data, triangles
 from ssim.results.run import Run, check_pair, read_slice
 
 MIME, FORMAT = "application/x-ssim", "ssim/1"
-UI_PROBES = {"front": "r150_a0", "angle": "r150_a45", "side": "lat300_muzzle"}
+# The app's front figure. Runs from before it existed only have r150_a0, which the bullet flies through.
+FRONT, OLD_FRONT = "r150_front", "r150_a0"
+UI_PROBES = {"front": FRONT, "angle": "r150_a45", "side": "lat300_muzzle"}
 EXIT_PROBES = [f"r{r}_a{a}" for r in (150, 300) for a in (0, 45, 90)]
 # The bullet flies through these, so their peaks are its own pressure wave.
 ON_AXIS = ("r150_a0", "r300_a0")
 TRACE_END_MS, TRACE_SAMPLES = 5.0, 420
+# What the clock starts from.
+ZERO = {"bullet": "the bullet leaves the barrel", "kit": "the gas starts to leave the barrel"}
 GRAIN_KG = 6.479891e-5
 SPEED_OF_SOUND = 343
 GPUS = ("H100", "A100")
@@ -39,7 +43,7 @@ def trace(run: Run, probe: str) -> dict:
     dp, t = run.gauge(probe) / 1e3, (run.probes["t_s"] - run.exit_time) * 1e3
     good = np.isfinite(dp)
     if not good.any() or t[good][-1] < TRACE_END_MS * (1 - 1e-6):
-        raise ValueError(f"{run.path}: the run must go on for {TRACE_END_MS:g} ms after the bullet leaves the barrel")
+        raise ValueError(f"{run.path}: the run must go on for {TRACE_END_MS:g} ms after {ZERO[run.mode]}")
     dp, t = dp[good], t[good]
     if dp.max() <= 0:
         raise ValueError(f"{run.path}: no blast reached probe {probe}")
@@ -94,13 +98,12 @@ def bullet_motion(run: Run) -> dict:
 
 def setup_of(run: Run, notes: list[str]) -> dict:
     g, handoff = run.geometry, run.handoff
-    cartridge = handoff.get("source", {}).get("cartridge_id") or g.get("cartridge", {}).get("id")
+    cartridge, load_id = run.cartridge
     if cartridge is None:
         notes.append("the run doesn't name its cartridge; the file says 9mm, 147 gr subsonic")
     elif cartridge not in CALIBERS:
         raise ValueError(f"{run.path}: the app has no caliber for {cartridge}")
     cal, usual, loads = CALIBERS[cartridge or "9mm-luger"]
-    load_id = handoff.get("source", {}).get("load_id") or g.get("cartridge", {}).get("load") or ""
     named = re.match(r"(\d+(?:\.\d+)?)-", load_id)
     grains = handoff["bullet"]["mass_kg"] / GRAIN_KG if handoff else float(named[1]) if named else None
     if cal == ".300 BLK":
@@ -151,26 +154,40 @@ def samples(can: Run, bare: Run, peak: dict | None, tris: int, notes: list[str])
     b = {"key": "bare", "len": 0, **place(bare), "pins": [], "push": "1.00×"}
     for sample, value, run in ((a, hot[0], can), (b, hot[1], bare)):
         if value is None:
-            notes.append(f"{run.path}: no slices reach the exit, so there is no exit gas temperature")
+            notes.append(f"{run.path.resolve().name}: no slices reach the exit, so there is no exit gas temperature")
         else:
             sample["exit"] = f"{value:.0f} K"
     if "exit" in a:
         a["pins"].append([a["len"], 0, f"Exit gas {a['exit']}", f"Bare muzzle {b['exit']}" if "exit" in b else ""])
     if peak:
         a["peak"] = f"{peak['Pa'] / 1e6:.2f} MPa"
-        when = f"{abs(peak['t']) * 1e3:.2f} ms {'before' if peak['t'] < 0 else 'after'} the bullet leaves the barrel"
+        when = f"{abs(peak['t']) * 1e3:.2f} ms {'before' if peak['t'] < 0 else 'after'} {ZERO[can.mode]}"
         a["pins"].append([round((peak["z"] + can.shift) * 1e3, 1), 0, f"Peak {a['peak']}", when, 128])
     return a, b
 
 
-def check_peaks(run: Run, notes: list[str]) -> None:
-    for name in dict.fromkeys([*UI_PROBES.values(), *EXIT_PROBES]):
+def ui_probes(can: Run, bare: Run) -> dict[str, str]:
+    """The probe behind each of the app's figures. Both runs have to have it."""
+    both = all(f"p_{FRONT}" in run.probes for run in (can, bare))
+    return UI_PROBES if both else UI_PROBES | {"front": OLD_FRONT}
+
+
+def can_name(run: Run) -> str:
+    """The can's own file name, or the case's when geometry prep didn't record one."""
+    named = (run.geometry.get("source") or {}).get("file")
+    if not named:
+        named = f"{run.info['case']}.stl" if run.info.get("case") else "can.stl"
+    return Path(named).name[-199:]
+
+
+def check_peaks(run: Run, probes: dict[str, str], notes: list[str]) -> None:
+    for name in dict.fromkeys([*probes.values(), *EXIT_PROBES]):
         dp = run.gauge(name)
         at = run.probes["t_s"][np.nanargmax(dp)] - run.exit_time
         if not 0 <= at * 1e3 <= TRACE_END_MS:
-            notes.append(f"{run.path}: the peak at {name} is at {at * 1e3:.2f} ms, outside the 0 to {TRACE_END_MS:g} ms the app draws")
+            notes.append(f"{run.path.resolve().name}: the peak at {name} is at {at * 1e3:.2f} ms, outside the 0 to {TRACE_END_MS:g} ms the app draws")
         if np.isnan(dp).any():
-            notes.append(f"{run.path}: the bullet passes through {name}, so its peak can be the bullet's own pressure wave")
+            notes.append(f"{run.path.resolve().name}: the bullet passes through {name}, so its peak can be the bullet's own pressure wave")
 
 
 def content_hash(manifest: dict) -> str:
@@ -189,17 +206,20 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     check_pair(can, bare)
     notes: list[str] = []
     setup = setup_of(can, notes)
-    pressure = {k: {ui: trace(run, probe) for ui, probe in UI_PROBES.items()} for k, run in (("can", can), ("bare", bare))}
+    probes = ui_probes(can, bare)
+    pressure = {k: {ui: trace(run, probe) for ui, probe in probes.items()} for k, run in (("can", can), ("bare", bare))}
     for run in (can, bare):
-        check_peaks(run, notes)
+        check_peaks(run, probes, notes)
     if can.mode == "bullet":
-        notes.append("the exit figure leaves out the two probes on the bullet's path; the front trace is on it and shows the bullet's own wave")
+        notes.append("the exit figure leaves out the two probes on the bullet's path")
+        if probes["front"] == OLD_FRONT:
+            notes.append("the front figure is on the bullet's path, so it mostly shows the bullet's own wave")
     (can_flow, peak), (bare_flow, _) = flow_data(can), flow_data(bare)
     stl = can.can_stl.read_bytes()
     a, b = samples(can, bare, peak, len(triangles(can.can_stl)), notes)
 
     name = (name or can.info.get("name") or can.path.resolve().name)[:199]
-    source = can.geometry.get("source", {}).get("file") or "can.stl"
+    source = can_name(can)
     can_file = "can/" + (re.sub(r"[^\w.-]+", "-", source, flags=re.ASCII) or "can.stl")
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731
     files = {can_file: stl, "results/flow-can.json": dump(can_flow), "results/flow-bare.json": dump(bare_flow),
@@ -208,13 +228,14 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
               "mounts": [m["name"] for m in mount.get("stack", [])] if isinstance(mount, dict) else [],
+              "front_probe": probes["front"],
               **{k: {"run_id": run_id_of(r), **{f: r.info[f] for f in ("name", "case", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit") if f in r.info}}
                  for k, r in (("can", can), ("bare", bare))}}
     if can.mode == "bullet":
         solver["bullet"] = {"can": bullet_motion(can), "bare": bullet_motion(bare)}
     manifest = {
         "format": FORMAT, "run_id": run_id_of(can), "name": name, "started": can.started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "sample_data": False,
-        "can": {"file": can_file, "name": source[:199], "unit": "mm", "flip": False, "can_thread": setup["thread"],
+        "can": {"file": can_file, "name": source, "unit": "mm", "flip": False, "can_thread": setup["thread"],
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,
         "results": {"same_shape": True, "can": a, "bare": b, "pressure": "results/pressure.json",

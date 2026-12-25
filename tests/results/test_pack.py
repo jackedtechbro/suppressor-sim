@@ -208,7 +208,7 @@ def test_refuses_mismatched_runs(pair, tmp_path):
     refuses(pair[0], make_run(tmp_path / "bullet", False, 1e4, "bullet"), "kit run")
     can = make_run(tmp_path / "can-124", True, 1e3, "bullet", load="124")
     refuses(can, tmp_path / "bullet", "load id")
-    refuses(make_run(tmp_path / "short", True, 1e3, stop=3e-3), pair[1], "5 ms after the bullet")
+    refuses(make_run(tmp_path / "short", True, 1e3, stop=3e-3), pair[1], "5 ms after the gas")
 
 
 def test_works_without_run_json(pair):
@@ -239,3 +239,46 @@ def test_exit_figure_leaves_out_the_bullets_path(tmp_path, mode, quieter):
     np.savetxt(path, rows, delimiter=",", header=lines[0], comments="", fmt="%.12g")
     _, manifest = pack(Run(can), Run(bare))
     assert manifest["results"]["can"]["front_dB"] == quieter
+
+
+def add_front_probe(run: Path, peak: float) -> None:
+    path = run / "out/probes.csv"
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join([lines[0] + ",p_r150_front,T_r150_front", *(f"{line},{AMBIENT + (peak if i == 1000 else 1)},300" for i, line in enumerate(lines[1:]))]))
+
+
+def test_front_figure_uses_the_probe_beside_the_bullets_path(tmp_path):
+    can, bare = make_run(tmp_path / "can", True, 1e3, "bullet"), make_run(tmp_path / "bare", False, 1e4, "bullet")
+    add_front_probe(can, 2500)
+
+    def front():
+        data, m = pack(Run(can), Run(bare))
+        return json.loads(zipfile.ZipFile(io.BytesIO(data)).read("results/pressure.json"))["can"]["front"]["peak"], m["solver"]
+
+    peak, solver = front()
+    assert peak == pytest.approx(1, rel=0.01) and solver["front_probe"] == "r150_a0" and any("front figure is on the bullet's path" in n for n in solver["notes"])
+    add_front_probe(bare, 9000)
+    peak, solver = front()
+    assert peak == pytest.approx(2.501, rel=0.01) and solver["front_probe"] == "r150_front" and not any("front figure" in n for n in solver["notes"])
+
+
+@pytest.mark.parametrize("mode, words", [("kit", "the gas starts to leave the barrel"), ("bullet", "the bullet leaves the barrel")])
+def test_peak_callout_fits_the_mode(tmp_path, mode, words):
+    _, m = pack(Run(make_run(tmp_path / "can", True, 1e3, mode)), Run(make_run(tmp_path / "bare", False, 1e4, mode)))
+    [pin] = [p for p in m["results"]["can"]["pins"] if p[2].startswith("Peak")]
+    assert pin[3].endswith(words)
+
+
+def test_case_names_the_load_and_the_can(tmp_path):
+    can, bare = make_run(tmp_path / "can", True, 1e3), make_run(tmp_path / "bare", False, 1e4)
+    path = can / "geometry/geometry.json"
+    g = json.loads(path.read_text())
+    del g["cartridge"]
+    path.write_text(json.dumps(g | {"source": {"file": "My Can v2.stl"}}))
+    (can / "case.inputs").write_text(CASE + "case.cartridge = 9mm-luger\ncase.load = 147-kit\n")
+    _, m = pack(Run(can), Run(bare))
+    assert (m["setup"]["cal"], m["setup"]["load"], m["setup"]["thread"], m["can"]["read_thread"]) == ("9mm", "147 gr subsonic", "1/2x28", "1/2x28")
+    assert m["can"]["name"] == "My Can v2.stl" and m["can"]["file"] == "can/My-Can-v2.stl" and m["solver"]["notes"] == []
+    path.write_text(json.dumps(g))
+    (can / "run.json").write_text(json.dumps(json.loads((can / "run.json").read_text()) | {"case": "advanced-v1"}))
+    assert pack(Run(can), Run(bare))[1]["can"]["name"] == "advanced-v1.stl"

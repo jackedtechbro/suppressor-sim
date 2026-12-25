@@ -88,6 +88,15 @@ class Run:
         path = self.path / "geometry/can.stl"
         return path if path.exists() else None
 
+    @property
+    def cartridge(self) -> tuple[str | None, str]:
+        """Cartridge and load ids: from the hand-off, else the case, else geometry prep."""
+        source, named = self.handoff.get("source", {}), self.geometry.get("cartridge") or {}
+        case = {k: self.inputs.get(f"case.{k}", [None])[0] for k in ("cartridge", "load")}
+        if case["cartridge"]:
+            named = {"id": case["cartridge"], "load": case["load"]}
+        return source.get("cartridge_id") or named.get("id"), source.get("load_id") or named.get("load") or ""
+
     @cached_property
     def probes(self) -> dict[str, np.ndarray]:
         return read_csv(self.path / "out/probes.csv")

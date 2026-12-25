@@ -164,3 +164,11 @@ def test_same_solver_version_wins(volume):
         path = volume.root / name / "run.json"
         path.write_text(json.dumps(json.loads(path.read_text()) | {"solver_commit": commit}))
     assert pairing.matching_bare(Run(volume.root / "can"), volume.root).info["name"] == "same"
+
+
+def test_bare_run_from_before_loads_were_named_still_pairs(volume):
+    solve(volume, "bare", False)
+    path = volume.root / "bare/geometry/geometry.json"
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "cartridge"}))
+    solve(volume, "can", True)
+    assert states() == {"can": "ready"}
