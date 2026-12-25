@@ -185,6 +185,23 @@ def test_restart():
     check("Restart reproduces an unbroken run exactly", same, "%d steps, stopped at 60, %d slices before the stop" % (d["step"][-1], len(keep)))
 
 
+def test_nose_crossing():
+    """The bullet's flat nose and base cross into a finer level and out again without upsetting the last slivers of gas."""
+    parts, ok = [], True
+    for n in (40, 44, 48):
+        _, d = run(f"nose_{n}", amr__n_cell=[16, 16, n], amr__max_level=2, geometry__prob_lo=[-0.012, -0.012, 0],
+                   geometry__prob_hi=[0.012, 0.012, 0.0015 * n], geometry__is_periodic=[0, 0, 0], amr__blocking_factor=4,
+                   bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, refine__zones=["a", "b"], refine__a__cyl=[0.007, 0.028, 0.044], refine__a__level=1,
+                   refine__b__cyl=[0.007, 0.033, 0.039], refine__b__level=2, solid__tubes="t", solid__t=[0.0051, 9, -1, 9],
+                   init__regions="g", init__g__cyl=[0.0052, -1, 0.02], init__g__p=3e6, init__g__T=900, init__g__w=300, turb__model="ke",
+                   bullet__outline_s=[0, 0, 0.01, 0.01], bullet__outline_r=[0, 0.0045, 0.0045, 0],
+                   bullet__t=[0, 1], bullet__z=[0.0125, 320.0125], bullet__v=[320, 320], run__stop_time=1e-4)
+        drift = np.abs(d["mass_kg"] / d["mass_kg"][0] - 1).max()
+        ok = ok and d["fixes"][-1] == 0 and drift < 1e-4
+        parts.append("%.1e and %d fixes" % (drift, d["fixes"][-1]))
+    check("Bullet nose crosses level boundaries (3 grid offsets)", ok, "mass drift " + ", ".join(parts))
+
+
 def test_drop_zones():
     """Cells that are only needed around the bullet go away once it has passed, also across a restart."""
     args = dict(amr__n_cell=[16, 16, 48], amr__max_level=2, geometry__prob_lo=[-0.012, -0.012, 0], geometry__prob_hi=[0.012, 0.012, 0.072],

@@ -43,6 +43,9 @@ public:
 
     struct Level {
         amrex::MultiFab U, Q, V0, V1, N, rate;
+        // What slivers beside another level hand to the cells there, and whether any did in this step.
+        amrex::MultiFab give;
+        bool gave = false;
         amrex::Array<amrex::MultiFab, 3> ap, flux;
         amrex::iMultiFab mask, nb;
         std::unique_ptr<amrex::FabArray<BitFab>> bits;
@@ -81,6 +84,7 @@ public:
     void update (int lev, amrex::Real dt);
     void react (int lev, amrex::Real dt);
     void average_down ();
+    void hand_over (int lev);
     // For run.debug_cells: open cells that found too little volume to merge with, and cells the safety floors changed.
     void list_stranded () const;
     void list_floored (int lev);

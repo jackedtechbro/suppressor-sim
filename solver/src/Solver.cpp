@@ -305,6 +305,8 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
     auto& L = m_lev[lev];
     L.U.define(ba, dm, NCONS, 2);
     L.Q.define(ba, dm, NCONS, 3);
+    L.give.define(ba, dm, NCONS, 1);
+    L.give.setVal(0);
     L.V0.define(ba, dm, 1, 4);
     L.V1.define(ba, dm, 1, 4);
     L.N.define(ba, dm, 1, 2);
@@ -765,6 +767,9 @@ void Solver::update (int lev, Real dt)
     }
     L.Q.FillBoundary(geom[lev].periodicity());
 
+    if (L.gave) { L.give.setVal(0); }
+    ReduceOps<ReduceOpSum> give_ops;
+    ReduceData<Long> gave(give_ops);
     ReduceOps<ReduceOpSum, ReduceOpSum> ops;
     ReduceData<Long, Long> counts(ops);
 #ifdef AMREX_USE_OMP
@@ -786,6 +791,7 @@ void Solver::update (int lev, Real dt)
                 auto const& nb = L.nb[mfi].const_array();
                 auto const& cnt = L.N[mfi].const_array();
                 auto const& msk = L.mask[mfi].const_array();
+                const GpuArray<Array4<Real const>, 3> ap{L.ap[0][mfi].const_array(), L.ap[1][mfi].const_array(), L.ap[2][mfi].const_array()};
                 if (moving) {
                     // What a newly covered cell still holds moves on with the bullet.
                     ParallelFor(amrex::grow(bx, 2), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
@@ -794,13 +800,22 @@ void Solver::update (int lev, Real dt)
                         }
                     });
                 }
+                auto const& give = L.give[mfi].array();
+                const Box inside = geom[lev].Domain();
+                if (moving) {
+                    give_ops.eval(bx, gave, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Long> {
+                        if (!msk(i,j,k) || v1(i,j,k) > 0 || v0(i,j,k) <= 0 || msk(i,j,k+1) || v1(i,j,k+1) <= 0) { return {0}; }
+                        for (int m = 0; m < NCONS; ++m) { HostDevice::Atomic::Add(&give(i,j,k+1,m), Q(i,j,k,m)); }
+                        return {1};
+                    });
+                }
                 const Box b1 = amrex::grow(bx, 1);
                 hat.resize(b1, NCONS);
                 hold = hat.elixir();
                 auto const& h = hat.array();
-                ParallelFor(b1, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                give_ops.eval(b1, gave, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Long> {
                     const int set = nb(i,j,k);
-                    if (!set) { return; }
+                    if (!set) { return {0}; }
                     Real vol = 0, sum[NCONS] = {};
                     for (int c = 0; c < 27; ++c) {
                         if (!((set >> c) & 1)) { continue; }
@@ -809,7 +824,33 @@ void Solver::update (int lev, Real dt)
                         vol += v1(o) * n;
                         for (int m = 0; m < NCONS; ++m) { sum[m] += Q(o,m) * n; }
                     }
-                    for (int m = 0; m < NCONS; ++m) { h(i,j,k,m) = sum[m] / vol; }
+                    // A sliver whose way out is on another level averages with the gas there, and hands it the difference.
+                    // Six slivers can share one partner, so each may use a sixth of it.
+                    Real there = 0, got[NCONS] = {};
+                    const IntVect iv(i, j, k);
+                    auto partner = [&] (int q, IntVect& o) {
+                        const int d = q / 2, up = q % 2;
+                        o = iv;
+                        o[d] += up ? 1 : -1;
+                        return !msk(o) && inside.contains(o) && v1(o) > 0 && ap[d](up ? o : iv) > 0;
+                    };
+                    IntVect o;
+                    if (vol < 0.5) {
+                        for (int q = 0; q < 6; ++q) {
+                            if (!partner(q, o)) { continue; }
+                            there += v1(o) / 6;
+                            for (int m = 0; m < NCONS; ++m) { got[m] += v1(o) / 6 * U(o,m); }
+                        }
+                    }
+                    for (int m = 0; m < NCONS; ++m) { h(i,j,k,m) = (sum[m] + got[m]) / (vol + there); }
+                    if (there <= 0 || !bx.contains(iv)) { return {0}; }
+                    for (int q = 0; q < 6; ++q) {
+                        if (!partner(q, o)) { continue; }
+                        for (int m = 0; m < NCONS; ++m) {
+                            HostDevice::Atomic::Add(&give(o,m), v1(o) / 6 / there * (sum[m] - vol * h(i,j,k,m)));
+                        }
+                    }
+                    return {1};
                 });
                 auto const amb = m_amb;
                 ParallelFor(bx, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
@@ -850,10 +891,81 @@ void Solver::update (int lev, Real dt)
             });
         }
     }
+    L.gave = amrex::get<0>(gave.value(give_ops)) > 0;
     const auto total = counts.value(ops);
     if (m_debug && (amrex::get<0>(total) || amrex::get<1>(total)) && m_dumps < 12) { list_floored(lev); }
     if (amrex::get<1>(total)) { amrex::Abort("NaN in the solution"); }
     m_fixes += amrex::get<0>(total);
+}
+
+// Adds what slivers on this level handed to cells covered by the next finer level, or lying on the next coarser one.
+void Solver::hand_over (int lev)
+{
+    auto& L = m_lev[lev];
+    if (!L.gave) { return; }
+    auto const& period = geom[lev].periodicity();
+    if (lev < finest_level) {
+        auto& F = m_lev[lev+1];
+        MultiFab sum(boxArray(lev), DistributionMap(lev), NCONS, 0);
+        sum.setVal(0);
+        sum.ParallelAdd(L.give, 0, 0, NCONS, IntVect(1), IntVect(0), period);
+        MultiFab part(amrex::coarsen(F.U.boxArray(), refRatio(lev)), F.U.DistributionMap(), NCONS, 0);
+        part.ParallelCopy(sum, 0, 0, NCONS);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(part); mfi.isValid(); ++mfi) {
+            auto const& p = part[mfi].const_array();
+            auto const& v = F.V1[mfi].const_array();
+            auto const& U = F.U[mfi].array();
+            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                Real vol = 0;
+                for (int n = 0; n < 8; ++n) { vol += v(2*i + (n & 1), 2*j + ((n >> 1) & 1), 2*k + (n >> 2)) / 8; }
+                if (vol <= 0 || p(i,j,k,URHO) == 0) { return; }
+                for (int n = 0; n < 8; ++n) {
+                    const IntVect f(2*i + (n & 1), 2*j + ((n >> 1) & 1), 2*k + (n >> 2));
+                    if (v(f) > 0) { for (int m = 0; m < NCONS; ++m) { U(f,m) += p(i,j,k,m) / vol; } }
+                }
+            });
+        }
+    }
+    if (lev > 0) {
+        auto& C = m_lev[lev-1];
+        MultiFab part(amrex::coarsen(L.U.boxArray(), refRatio(lev-1)), L.U.DistributionMap(), NCONS, 1);
+        part.setVal(0);
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(part); mfi.isValid(); ++mfi) {
+            auto const& p = part[mfi].array();
+            auto const& g = L.give[mfi].const_array();
+            const Box have = L.give[mfi].box(), inside = mfi.validbox();
+            ParallelFor(mfi.fabbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                if (inside.contains(IntVect(i, j, k))) { return; }
+                for (int n = 0; n < 8; ++n) {
+                    const IntVect f(2*i + (n & 1), 2*j + ((n >> 1) & 1), 2*k + (n >> 2));
+                    if (have.contains(f)) { for (int m = 0; m < NCONS; ++m) { p(i,j,k,m) += g(f,m) / 8; } }
+                }
+            });
+        }
+        MultiFab sum(boxArray(lev-1), DistributionMap(lev-1), NCONS, 0);
+        sum.setVal(0);
+        sum.ParallelAdd(part, 0, 0, NCONS, IntVect(1), IntVect(0), geom[lev-1].periodicity());
+#ifdef AMREX_USE_OMP
+#pragma omp parallel if (Gpu::notInLaunchRegion())
+#endif
+        for (MFIter mfi(sum); mfi.isValid(); ++mfi) {
+            auto const& p = sum[mfi].const_array();
+            auto const& v = C.V1[mfi].const_array();
+            auto const& msk = C.mask[mfi].const_array();
+            auto const& U = C.U[mfi].array();
+            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                // Cells covered by this level were already served through its own neighbourhoods.
+                if (!msk(i,j,k) || v(i,j,k) <= 0) { return; }
+                for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) += p(i,j,k,m) / v(i,j,k); }
+            });
+        }
+    }
 }
 
 void Solver::react (int lev, Real dt)
@@ -927,6 +1039,7 @@ void Solver::euler_step (Real dt, bool hancock)
         update(lev, dt);
         if (m_turb.on) { react(lev, dt); }
     }
+    for (int lev = 0; lev <= finest_level; ++lev) { hand_over(lev); }
     average_down();
 }
 
