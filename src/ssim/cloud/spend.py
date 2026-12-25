@@ -9,6 +9,8 @@ LEDGER = ROOT / "docs/modal-spend.md"
 # Never to be passed. The margin covers billing that runs ahead of the estimates.
 CAP_USD = 100.0
 START_LIMIT_USD = 90.0
+# The most --spend-limit can raise it to.
+TOP_LIMIT_USD = 99.0
 BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
 # Dollars per hour, modal.com/pricing, 2026-12-24.
 GPU_RATE = {"h100": 4.291, "a100": 2.689, "cpu": 0.0}
@@ -63,11 +65,13 @@ def total(ledger: Path = LEDGER) -> float:
         return spent(ledger)
 
 
-def check(gpu: str, hours: float, open_usd: float, so_far: float) -> float:
+def check(gpu: str, hours: float, open_usd: float, so_far: float, limit: float = START_LIMIT_USD) -> float:
     """The most this run can cost. Refuses one that could take the total past the starting limit."""
+    if not 0 < limit <= TOP_LIMIT_USD:
+        raise ValueError(f"--spend-limit must be above 0 and at most {TOP_LIMIT_USD:.0f}")
     most = rate(gpu) * hours
     worst = so_far + open_usd + most
-    if worst > START_LIMIT_USD:
-        raise ValueError(f"not started: the total could reach ${worst:.2f}. Nothing starts past ${START_LIMIT_USD:.0f}, "
+    if worst > limit:
+        raise ValueError(f"not started: the total could reach ${worst:.2f}. Nothing starts past ${limit:.0f}, "
                          f"so that ${CAP_USD:.0f} is never passed. A lower --max-hours may fit")
     return most

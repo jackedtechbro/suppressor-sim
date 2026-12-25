@@ -152,7 +152,9 @@ def samples(can: Run, bare: Run, peak: dict | None, tris: int, notes: list[str])
          "front_dB": f"{quieter_dB(can, bare, exit_probes(can)):.1f} dB", "side_dB": f"{quieter_dB(can, bare, [UI_PROBES['side']]):.1f} dB"}
     a["len"] = a["front"]
     b = {"key": "bare", "len": 0, **place(bare), "pins": [], "push": "1.00×"}
+    a["in_front_dB"], a["in_front_note"] = in_front(can, bare)
     for sample, value, run in ((a, hot[0], can), (b, hot[1], bare)):
+        sample |= {k: run.info.get(k) for k in ("gpu", "wall_s", "cost_usd")}
         if value is None:
             notes.append(f"{run.path.resolve().name}: no slices reach the exit, so there is no exit gas temperature")
         else:
@@ -164,6 +166,14 @@ def samples(can: Run, bare: Run, peak: dict | None, tris: int, notes: list[str])
         when = f"{abs(peak['t']) * 1e3:.2f} ms {'before' if peak['t'] < 0 else 'after'} {ZERO[can.mode]}"
         a["pins"].append([round((peak["z"] + can.shift) * 1e3, 1), 0, f"Peak {a['peak']}", when, 128])
     return a, b
+
+
+def in_front(can: Run, bare: Run) -> tuple[str | None, str | None]:
+    """How much quieter the one spot in front is, or why there is no figure."""
+    probe = ui_probes(can, bare)["front"]
+    if can.mode == "bullet" and probe in ON_AXIS:
+        return None, "The bullet flew through this run's front probe, so the probe measured the bullet's own pressure wave, not the shot"
+    return f"{quieter_dB(can, bare, [probe]):.1f} dB", None
 
 
 def ui_probes(can: Run, bare: Run) -> dict[str, str]:

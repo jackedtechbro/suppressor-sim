@@ -15,7 +15,7 @@ import pytest
 import trimesh
 
 from ssim.results import commands
-from ssim.results.flow import section
+from ssim.results.flow import section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
 from ssim.results.run import Run
 
@@ -86,7 +86,7 @@ def make_run(path: Path, can: bool, peak: float, mode: str = "kit", load: str = 
         write_field(path / f"out/field_{i:05d}.bin", v, base(v), front)
         write_slice(path / f"out/slice_{i:05d}.bin", v, base(v), front, 900.0 if i == 0 else 600.0 - i)
     (path / "out/log.txt").write_text("step 1\ndone: 1 steps, 1 s\n")
-    (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "status": "done"}))
+    (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "wall_s": 100, "cost_usd": 1.5, "status": "done"}))
     return path
 
 
@@ -135,7 +135,7 @@ def test_flow_passes_the_app_rules(packed):
     for run in ("can", "bare"):
         flow = json.loads(z.read(m["results"]["flow"][run]))
         v, s, paths = flow["vol"], flow["sec"], flow["paths"]
-        assert v["times"] == [0.5, 1, 1.5, 2, 3, 4, 5]
+        assert np.allclose(v["times"], np.arange(0, 5.01, 0.25)) and len(v["u"]) == 21
         for text in v["u"]:
             u = unpacked(text).reshape(3, v["nz"], v["n"], v["n"])
             speed = (u[2][u[2] != -128] / 127) ** 2 * v["max"]
@@ -148,6 +148,10 @@ def test_flow_passes_the_app_rules(packed):
         assert len(rows) == sum(paths["n"]) > 0 and min(paths["n"]) >= 6
         assert rows[:, 2].min() >= 0 and rows[:, 2].max() <= 30000
         assert np.allclose(rows[:, 3] / 20, 400, atol=1)
+        # The gas fills the round bore, so paths spread as far in y as in x, and none is in the metal.
+        assert np.ptp(rows[:, 4]) == pytest.approx(np.ptp(rows[:, 0]), rel=0.1) and np.ptp(rows[:, 4]) > 600
+        along, off = rows[:, 1] / 100, np.hypot(rows[:, 0], rows[:, 4]) / 100
+        assert off[along < 11.5].max() < 4.5 + 0.6
         assert len(flow["barrel"]) and ("can" in flow) == (run == "can")
         assert bool(flow["loops"]["can"]) == (run == "can")
 
@@ -166,6 +170,7 @@ def test_traces_and_figures(packed):
     assert (can["push"], bare["push"]) == ("1.20×", "1.00×")
     assert can["exit"] == bare["exit"] == "599 K"
     assert "front_dB" not in bare and "peak" not in bare
+    assert (can["gpu"], can["wall_s"], can["cost_usd"], bare["cost_usd"]) == ("A100", 100, 1.5, 1.5)
 
 
 def test_bolt_impulse(tmp_path):
@@ -178,6 +183,14 @@ def test_section_of_a_tube(tmp_path):
     assert len(loops) == 2
     x, z = np.abs(np.array(loops[0]).reshape(-1, 2)).T
     assert x.min() == pytest.approx(5, abs=0.1) and x.max() == pytest.approx(8, abs=0.1) and np.ptp(z) == pytest.approx(20)
+
+
+def test_solid_grid_of_a_tube(tmp_path):
+    tube(tmp_path / "t.stl", 5, 8, 2, 20)
+    grid = solid_grid(triangles(tmp_path / "t.stl"), np.array([-10.0, -10, 0]), np.array([10.0, 10, 25]), 0.5)
+    at = lambda x, y, z: grid[round((x + 10) * 2), round((y + 10) * 2), round(z * 2)]  # noqa: E731
+    assert at(6.5, 0, 10) and at(0, -6.5, 19.5) and at(6.5, 0, 2.5)
+    assert not at(0, 0, 10) and not at(9, 0, 10) and not at(6.5, 0, 1) and not at(6.5, 0, 21)
 
 
 @pytest.fixture
@@ -253,13 +266,15 @@ def test_front_figure_uses_the_probe_beside_the_bullets_path(tmp_path):
 
     def front():
         data, m = pack(Run(can), Run(bare))
-        return json.loads(zipfile.ZipFile(io.BytesIO(data)).read("results/pressure.json"))["can"]["front"]["peak"], m["solver"]
+        return json.loads(zipfile.ZipFile(io.BytesIO(data)).read("results/pressure.json"))["can"]["front"]["peak"], m["solver"], m["results"]["can"]
 
-    peak, solver = front()
+    peak, solver, figures = front()
     assert peak == pytest.approx(1, rel=0.01) and solver["front_probe"] == "r150_a0" and any("front figure is on the bullet's path" in n for n in solver["notes"])
+    assert figures["in_front_dB"] is None and "flew through" in figures["in_front_note"] and len(figures["in_front_note"]) < 200
     add_front_probe(bare, 9000)
-    peak, solver = front()
+    peak, solver, figures = front()
     assert peak == pytest.approx(2.501, rel=0.01) and solver["front_probe"] == "r150_front" and not any("front figure" in n for n in solver["notes"])
+    assert figures["in_front_dB"] == "11.1 dB" and figures["in_front_note"] is None
 
 
 @pytest.mark.parametrize("mode, words", [("kit", "the gas starts to leave the barrel"), ("bullet", "the bullet leaves the barrel")])

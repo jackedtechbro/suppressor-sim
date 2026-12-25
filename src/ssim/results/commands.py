@@ -18,7 +18,7 @@ def register(subparsers) -> None:
 def _pack(args) -> int:
     out, manifest = write(args.can_run, args.bare_run, args.out, args.name)
     can = manifest["results"]["can"]
-    print(f"wrote {out}: {out.stat().st_size / 1e6:.1f} MB, {can['front_dB']} quieter at the exit, {can['side_dB']} to the side, "
+    print(f"wrote {out}: {out.stat().st_size / 1e6:.1f} MB, {can['front_dB']} quieter at the exit, {can['in_front_dB'] or 'no figure'} in front, {can['side_dB']} to the side, "
           f"push {can['push']}")
     for note in manifest["solver"]["notes"]:
         print(f"  note: {note}")

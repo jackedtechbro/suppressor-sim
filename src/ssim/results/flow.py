@@ -8,13 +8,17 @@ import trimesh
 
 from ssim.results.run import Run, read_field
 
-MOMENTS_MS = (0.5, 1, 1.5, 2, 3, 4, 5)
+VOLUME_END_MS = 5.0
+# The app refuses more.
+MAX_FRAMES = 100
 SECTION_END_MS = 3.0
 SECTION_TOP_KPA = 2500
 SPEED_SCALE = 950
-SEEDS = 2400
+SEEDS = 3000
 PATH_STEP = 2e-6
 PATH_SPACING = 0.0011
+# Fine enough to hold the thinnest baffles, which the saved 3D fields are too coarse for.
+WALL_CELL_MM = 0.4
 
 
 def packed(data: bytes) -> str:
@@ -62,9 +66,38 @@ def section(tris: np.ndarray, y0: float = 0.0137) -> list[list[float]]:
     return loops
 
 
+def solid_grid(tris: np.ndarray, low: np.ndarray, high: np.ndarray, cell: float) -> np.ndarray:
+    """True at the points low + cell * (i, j, k) that are inside the part, by counting surfaces crossed along z."""
+    size = np.ceil((high - low) / cell).astype(int) + 1
+    # Off the round numbers parts are drawn with, so no line runs along an edge.
+    x0, y0 = low[:2] + (0.0137, 0.0071)
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+    area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+    first = np.maximum(np.ceil((tris[:, :, :2].min(1) - (x0, y0)) / cell).astype(int), 0)
+    count = np.maximum(np.minimum(np.floor((tris[:, :, :2].max(1) - (x0, y0)) / cell).astype(int), size[:2] - 1) - first + 1, 0)
+    count[np.abs(area) < 1e-12] = 0
+    total = count.prod(1)
+    t = np.repeat(np.arange(len(tris)), total)
+    step = np.arange(len(t)) - np.repeat(np.cumsum(total) - total, total)
+    i, j = first[t, 0] + step // np.maximum(count[t, 1], 1), first[t, 1] + step % np.maximum(count[t, 1], 1)
+    x, y = x0 + cell * i, y0 + cell * j
+    a, b, c, area = a[t], b[t], c[t], area[t]
+    v = ((x - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (y - a[:, 1])) / area
+    w = ((b[:, 0] - a[:, 0]) * (y - a[:, 1]) - (x - a[:, 0]) * (b[:, 1] - a[:, 1])) / area
+    hit = (v >= 0) & (w >= 0) & (v + w <= 1)
+    z = (a[:, 2] + v * (b[:, 2] - a[:, 2]) + w * (c[:, 2] - a[:, 2]))[hit]
+    k = np.clip(np.ceil((z - low[2]) / cell).astype(int), 0, size[2])
+    turns = np.zeros((*size[:2], size[2] + 1), np.int16)
+    np.add.at(turns, (i[hit], j[hit], k), np.where(area[hit] < 0, 1, -1))
+    return np.cumsum(turns[:, :, :-1], 2) > 0
+
+
 def volume(run: Run, fields: list, can_radius: float | None) -> dict:
-    """Velocity on the solver's own grid at the frames nearest the moments the timeline offers."""
-    chosen = sorted({min(fields, key=lambda f: abs(f[0] * 1e3 - moment)) for moment in MOMENTS_MS})
+    """Velocity on the solver's own grid at every saved frame from the start of the clock to VOLUME_END_MS."""
+    last = min(fields, key=lambda f: abs(f[0] * 1e3 - VOLUME_END_MS))[0]
+    chosen = [f for f in fields if -1e-9 <= f[0] <= last]
+    if len(chosen) > MAX_FRAMES:
+        chosen = [chosen[i] for i in np.linspace(0, len(chosen) - 1, MAX_FRAMES).round().astype(int)]
     frames = []
     for _, path in chosen:
         corner, h, values = read_field(path)
@@ -83,12 +116,12 @@ def volume(run: Run, fields: list, can_radius: float | None) -> dict:
     for frame in frames:
         code = np.round(np.sign(frame) * np.sqrt(np.abs(frame) / top) * 127)
         out.append(packed(np.where(np.isnan(code), -128, code).astype(np.int8).tobytes()))
-    return {"times": [round(t * 1e3, 2) for t, _ in chosen], "u": out, "max": top, "n": nx, "nz": nz,
+    return {"times": [round(t * 1e3, 3) + 0.0 for t, _ in chosen], "u": out, "max": top, "n": nx, "nz": nz,
             "R": round(reach * 1e3, 4), "z0": round((corner[2] + h / 2 + run.shift) * 1e3, 4), "h": round(h * 1e3, 5)}
 
 
 def mid_plane(run: Run, fields: list) -> dict:
-    """u, w and gauge pressure as [time, x, z] on y = 0, up to the end of the section view."""
+    """Gauge pressure as [time, x, z] on y = 0, up to the end of the section view."""
     before = [f for f in fields if f[0] <= 1e-9][-1:]
     kept = before + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
     if len(kept) < 2:
@@ -97,11 +130,10 @@ def mid_plane(run: Run, fields: list) -> dict:
     for _, path in kept:
         corner, h, values = read_field(path)
         # y = 0 is a cell face, so average the two rows beside it where both hold gas.
-        a, b = values[:, :, (values.shape[2] - 1) // 2], values[:, :, values.shape[2] // 2]
+        a, b = values[3, :, (values.shape[2] - 1) // 2], values[3, :, values.shape[2] // 2]
         planes.append(np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2)))
-    u, _, w, p = np.stack(planes, 1).transpose(0, 1, 3, 2)
-    return {"t": np.array([t for t, _ in kept]), "x0": corner[0] + h / 2, "z0": corner[2] + h / 2, "h": h,
-            "u": u, "w": w, "p": p - run.ambient_Pa}
+    p = np.stack(planes).transpose(0, 2, 1)
+    return {"t": np.array([t for t, _ in kept]), "x0": corner[0] + h / 2, "z0": corner[2] + h / 2, "h": h, "p": p - run.ambient_Pa}
 
 
 def pressure_section(plane: dict, shift: float) -> dict:
@@ -123,67 +155,92 @@ def pressure_section(plane: dict, shift: float) -> dict:
             "p": packed(np.clip(np.round(code), -127, 127).astype(np.int8).tobytes())}
 
 
-def gas_paths(plane: dict, shift: float, bore_radius: float, seeds: int = SEEDS) -> dict:
-    """Follow gas in the mid-plane. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, unused."""
-    t, h, gas = plane["t"], plane["h"], ~np.isnan(plane["u"])
-    speed = np.nan_to_num(np.hypot(plane["u"], plane["w"]))
-    flow = np.stack([np.nan_to_num(plane["u"]), np.nan_to_num(plane["w"])])
-    size, end = gas.shape, min(t[-1], SECTION_END_MS / 1e3)
+def gas_paths(run: Run, fields: list, seeds: int = SEEDS) -> dict:
+    """Follow gas through the changing 3D flow. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, y in 0.01 mm."""
+    kept = [f for f in fields if f[0] <= 1e-9][-1:] + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
+    t, read = np.array([f[0] for f in kept]), [read_field(path) for _, path in kept]
+    corner, h = read[0][:2]
+    first = np.asarray(corner) + h / 2
+    # [component, time, x, y, z]
+    flow = np.stack([values[:3] for *_, values in read], 1).transpose(0, 1, 4, 3, 2)
+    gas = ~np.isnan(flow[0])
+    flow = np.nan_to_num(flow)
+    size, end, shift = gas.shape, min(t[-1], SECTION_END_MS / 1e3), run.shift
 
-    def place(x, z, when):
-        return np.interp(when, t, np.arange(size[0])), (x - plane["x0"]) / h, (z - plane["z0"]) / h
+    low, cell = first - h / 2, WALL_CELL_MM / 1e3
+    parts = [run.path / "geometry/barrel.stl", *([run.can_stl] if run.can_stl else [])]
+    wall = np.any([solid_grid(triangles(p), low * 1e3, (low + h * np.array(size[1:])) * 1e3, WALL_CELL_MM) for p in parts], axis=0)
 
-    def inside(x, z, when):
-        at = [np.rint(v).astype(int) for v in place(x, z, when)]
-        ok = np.all([(v >= 0) & (v < n) for v, n in zip(at, size)], axis=0) & (np.abs(z + shift) < 0.32)
-        ok[ok] = gas[tuple(v[ok] for v in at)]
-        return ok
+    def in_wall(at):
+        return wall[tuple(np.clip(np.rint((at - low[:, None]) / cell).astype(int), 0, np.array(wall.shape)[:, None] - 1))]
 
-    def velocity(x, z, when):
-        at = [np.clip(v, 0, n - 1.001) for v, n in zip(place(x, z, when), size)]
-        low = [v.astype(int) for v in at]
-        total, weight = np.zeros((2, len(x))), np.zeros(len(x))
-        for corner in np.ndindex(2, 2, 2):
-            cell = tuple(i + c for i, c in zip(low, corner))
-            w = gas[cell] * np.prod([v - i if c else 1 - v + i for v, i, c in zip(at, low, corner)], axis=0)
-            total += flow[(slice(None), *cell)] * w
+    def inside(at):
+        return np.all((at >= low[:, None]) & (at <= low[:, None] + h * np.array(size[1:])[:, None]), axis=0) & (np.abs(at[2] + shift) < 0.32)
+
+    def velocity(at, when):
+        spot = np.vstack([np.interp(when, t, np.arange(size[0])), (at - first[:, None]) / h])
+        spot = np.clip(spot, 0, np.array(size)[:, None] - 1.001)
+        whole = spot.astype(int)
+        part = spot - whole
+        total, weight = np.zeros((3, at.shape[1])), np.zeros(at.shape[1])
+        for corner in np.ndindex(2, 2, 2, 2):
+            near = tuple(i + c for i, c in zip(whole, corner))
+            w = gas[near] * np.prod([v if c else 1 - v for v, c in zip(part, corner)], axis=0)
+            total += flow[(slice(None), *near)] * w
             weight += w
         return total / np.maximum(weight, 1e-6)
+
+    def go(at, move):
+        """As far along the move as there is no wall, and what is left of the move."""
+        steps = int(np.ceil(np.linalg.norm(move, axis=0).max() / cell)) + 1
+        free, part = np.ones(at.shape[1], bool), np.zeros(at.shape[1])
+        for k in range(1, steps + 1):
+            free &= ~in_wall(at + move * k / steps)
+            part[free] = k / steps
+        return at + move * part, move * (1 - part)
+
+    def slide(at, move):
+        at, left = go(at, move)
+        b = np.flatnonzero(np.any(left != 0, axis=0))
+        if len(b):
+            reach = 2 * cell * np.eye(3)
+            out = np.stack([in_wall(at[:, b] - e[:, None]).astype(float) - in_wall(at[:, b] + e[:, None]) for e in reach])
+            out /= np.maximum(np.linalg.norm(out, axis=0), 1e-9)
+            at[:, b], _ = go(at[:, b], left[:, b] - np.minimum((left[:, b] * out).sum(0), 0) * out)
+        return at
 
     rng = np.random.default_rng(4)
     # Half the seeds come up the bore over time, half start where gas already moves.
     n = seeds // 2
-    x = np.linspace(-0.93, 0.93, 13)[np.arange(n) % 13] * bore_radius
-    z = np.full(n, plane["z0"] + h)
+    r, turn = 0.93 * run.geometry["barrel_bore_mm"] / 2e3 * np.sqrt(rng.random(n)), 2 * np.pi * rng.random(n)
+    at = np.stack([r * np.cos(turn), r * np.sin(turn), np.full(n, first[2] + h)])
     start = np.sort(rng.random(n) ** 1.35 * end * 0.92)
-    i = (rng.random(200 * n) ** 1.3 * size[0] * 0.95).astype(int)
-    j, k = rng.integers(0, size[1], len(i)), rng.integers(0, size[2], len(i))
-    moving = np.flatnonzero((t[i] >= 0) & (rng.random(len(i)) < np.clip((speed[i, j, k] - 12) / 90, 0, 1)))[:seeds - n]
-    x = np.r_[x, plane["x0"] + h * j[moving]]
-    z = np.r_[z, plane["z0"] + h * k[moving]]
+    i = (rng.random(400 * n) ** 1.3 * size[0] * 0.95).astype(int)
+    spots = np.stack([rng.integers(0, m, len(i)) for m in size[1:]])
+    speed = np.linalg.norm(flow[(slice(None), i, *spots)], axis=0) * ~in_wall(first[:, None] + h * spots)
+    moving = np.flatnonzero((t[i] >= 0) & (rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1)))[:seeds - n]
+    at = np.hstack([at, first[:, None] + h * spots[:, moving]])
     start = np.r_[start, t[i[moving]]]
-    life = np.where(np.arange(len(x)) < n, 0.0011, 0.0005)
+    life = np.where(np.arange(len(start)) < n, 0.0011, 0.0005)
 
-    when, last, alive = start.copy(), np.full((2, len(x)), 9.0), inside(x, z, start)
+    when, last, alive = start.copy(), np.full(at.shape, 9.0), inside(at) & ~in_wall(at)
     owner, rows = [], []
     while alive.any():
         a = np.flatnonzero(alive)
-        now = velocity(x[a], z[a], when[a])
-        far = np.hypot(x[a] - last[0, a], z[a] - last[1, a]) > PATH_SPACING
+        now = velocity(at[:, a], when[a])
+        far = np.linalg.norm(at[:, a] - last[:, a], axis=0) > PATH_SPACING
         b = a[far]
         owner.append(b)
-        rows.append(np.stack([x[b] * 1e5, (z[b] + shift) * 1e5, when[b] * 1e7, np.hypot(*now[:, far]) * 20, 0 * x[b]], 1))
-        last[:, b] = x[b], z[b]
-        half = velocity(x[a] + now[0] * PATH_STEP / 2, z[a] + now[1] * PATH_STEP / 2, when[a] + PATH_STEP / 2)
-        x[a] += half[0] * PATH_STEP
-        z[a] += half[1] * PATH_STEP
+        rows.append(np.stack([at[0, b] * 1e5, (at[2, b] + shift) * 1e5, when[b] * 1e7, np.linalg.norm(now[:, far], axis=0) * 20, at[1, b] * 1e5], 1))
+        last[:, b] = at[:, b]
+        at[:, a] = slide(at[:, a], PATH_STEP * velocity(at[:, a] + now * PATH_STEP / 2, when[a] + PATH_STEP / 2))
         when[a] += PATH_STEP
-        alive[a] = inside(x[a], z[a], when[a]) & (when[a] < end) & (when[a] - start[a] < life[a])
+        alive[a] = inside(at[:, a]) & (when[a] < end) & (when[a] - start[a] < life[a])
     if not owner:
         return {"n": [], "d": packed(b"")}
     owner, rows = np.concatenate(owner), np.concatenate(rows)
     order = np.argsort(owner, kind="stable")
-    counts = np.bincount(owner, minlength=len(x))
+    counts = np.bincount(owner, minlength=len(start))
     order = order[(counts >= 6)[owner[order]]]
     return {"n": counts[counts >= 6].tolist(),
             "d": packed(np.clip(np.round(rows[order]), -32000, 32000).astype("<i2").tobytes())}
@@ -215,7 +272,7 @@ def flow_data(run: Run) -> tuple[dict, dict | None]:
     plane = mid_plane(run, fields)
     data = {
         "vol": volume(run, fields, radius), "sec": pressure_section(plane, run.shift),
-        "paths": gas_paths(plane, run.shift, run.geometry["barrel_bore_mm"] / 2e3),
+        "paths": gas_paths(run, fields),
         "loops": {"can": section(can) if can is not None else [], "barrel": section(barrel)},
         "barrel": packed(stl_bytes(barrel)),
     }

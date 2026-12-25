@@ -25,6 +25,7 @@ def register(subparsers) -> None:
     p.add_argument("--modal", action="store_true", required=True, help="run on Modal, which costs money")
     p.add_argument("--gpu", choices=("h100", "a100", "cpu"), default="h100", help="cpu is for checking the GPU build")
     p.add_argument("--name", help="run name; default: the case's name and the time")
+    p.add_argument("--spend-limit", type=float, default=90, metavar="USD", help="refuse a run that could take the total past this (default 90, at most 99)")
     p.add_argument("--max-hours", type=float, default=6, help="stop with a checkpoint after this long (default 6)")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra solver input")
     p.add_argument("--resume", metavar="NAME", help="continue a stopped run from its checkpoint")
@@ -103,7 +104,7 @@ def _run(args) -> int:
     if not 0 < args.max_hours <= app.MAX_HOURS:
         raise ValueError(f"--max-hours must be between 0 and {app.MAX_HOURS}")
     gpu = args.gpu != "cpu"
-    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()), spend.total())
+    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()), spend.total(), args.spend_limit)
     if args.resume:
         name, folder = args.resume, RUNS / args.resume
         run = case.load(folder)

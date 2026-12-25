@@ -38,6 +38,9 @@ def test_ledger_and_cap(tmp_path):
     assert spend.check("h100", 10, 0, 40) == pytest.approx(10 * spend.rate("h100"))
     with pytest.raises(ValueError, match="not started"):
         spend.check("h100", 10, 5, 40)
+    assert spend.check("h100", 10, 5, 40, limit=99) == pytest.approx(10 * spend.rate("h100"))
+    with pytest.raises(ValueError, match="at most 99"):
+        spend.check("h100", 1, 0, 0, limit=100)
 
 
 def test_sync_replaces_the_checkpoint_whole(tmp_path, monkeypatch):
