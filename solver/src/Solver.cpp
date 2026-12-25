@@ -78,6 +78,17 @@ struct Profile {
     }
 };
 
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool wants_finer (Solver::Zone const* zone, int n, int lev, GpuArray<Real, 3> const& plo, GpuArray<Real, 3> const& dx,
+                  int i, int j, int k) noexcept
+{
+    const Real x = plo[0] + (i + 0.5) * dx[0], y = plo[1] + (j + 0.5) * dx[1], z = plo[2] + (k + 0.5) * dx[2];
+    for (int m = 0; m < n; ++m) {
+        if (zone[m].level > lev && zone[m].shape.contains(x, y, z, 0.5 * dx[0])) { return true; }
+    }
+    return false;
+}
+
 Shape Shape::parse (std::string const& prefix)
 {
     ParmParse pp(prefix);
@@ -298,23 +309,50 @@ void Solver::read_handoff (std::string const& path)
     for (auto& z : m_bullet.z) { z += m_muzzle_z; }
 }
 
+Gpu::DeviceVector<Solver::Zone> Solver::active_zones () const
+{
+    std::vector<Zone> kept;
+    for (auto const& z : m_zones) { if (!(m_dropped && z.until_exit)) { kept.push_back(z); } }
+    return to_device(kept);
+}
+
 void Solver::ErrorEst (int lev, TagBoxArray& tags, Real, int)
 {
     auto const dx = geom[lev].CellSizeArray();
     auto const plo = geom[lev].ProbLoArray();
-    std::vector<Zone> kept;
-    for (auto const& z : m_zones) { if (!(m_dropped && z.until_exit)) { kept.push_back(z); } }
-    auto const zones = to_device(kept);
+    auto const zones = active_zones();
     auto const* zone = zones.data();
     const int nzone = int(zones.size());
     for (MFIter mfi(tags); mfi.isValid(); ++mfi) {
         auto const& t = tags[mfi].array();
         ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
-            const Real x = plo[0] + (i + 0.5) * dx[0], y = plo[1] + (j + 0.5) * dx[1], z = plo[2] + (k + 0.5) * dx[2];
-            for (int n = 0; n < nzone; ++n) {
-                if (zone[n].level > lev && zone[n].shape.contains(x, y, z, 0.5 * dx[0])) { t(i,j,k) = TagBox::SET; break; }
-            }
+            if (wants_finer(zone, nzone, lev, plo, dx, i, j, k)) { t(i,j,k) = TagBox::SET; }
         });
+    }
+}
+
+void Solver::check_zones ()
+{
+    auto const zones = active_zones();
+    auto const* zone = zones.data();
+    const int nzone = int(zones.size());
+    for (int lev = 0; lev <= finest_level && lev < max_level; ++lev) {
+        auto const dx = geom[lev].CellSizeArray();
+        auto const plo = geom[lev].ProbLoArray();
+        Long missed = 0;
+        for (MFIter mfi(m_lev[lev].mask); mfi.isValid(); ++mfi) {
+            auto const& msk = m_lev[lev].mask[mfi].const_array();
+            ReduceOps<ReduceOpSum> op;
+            ReduceData<Long> data(op);
+            op.eval(mfi.validbox(), data, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Long> {
+                return { Long(msk(i,j,k) && wants_finer(zone, nzone, lev, plo, dx, i, j, k)) };
+            });
+            missed += amrex::get<0>(data.value(op));
+        }
+        if (missed > 0) {
+            amrex::Abort("refinement zones: " + std::to_string(missed) + " cells at level " + std::to_string(lev)
+                         + " should be finer; raise amr.max_grid_iterations");
+        }
     }
 }
 
@@ -351,6 +389,7 @@ void Solver::MakeNewLevelFromScratch (int lev, Real, BoxArray const& ba, Distrib
 void Solver::build_geometry ()
 {
     build_masks();
+    check_zones();
     for (int lev = 0; lev <= finest_level; ++lev) { build_static_geometry(lev); }
     if (m_bullet.active) {
         for (int lev = 0; lev <= finest_level; ++lev) { move_geometry(lev, m_time, m_time); }

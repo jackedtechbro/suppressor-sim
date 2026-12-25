@@ -8,7 +8,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-from slices import axis_line  # noqa: E402
+from slices import axis_line, read_slice  # noqa: E402
 
 EXE = HERE.parent / "build" / "ssim_solver"
 OUT = HERE.parent / "runs" / "tests"
@@ -239,6 +239,28 @@ def test_drop_zones():
     check("Bullet-only cells are dropped after it passes", same and abs(change) < 1e-3 and abs(peak) < 0.02 and b["step"][-1] < a["step"][-1],
           "mass %+.1e, peak at the probe %+.2f%%, %d steps instead of %d, restart after the drop %s"
           % (change, 100 * peak, b["step"][-1], a["step"][-1], "identical" if same else "DIFFERS"))
+
+
+def test_zones():
+    """A long thin zone gets its finest level along its whole length, and a run that can't manage that refuses to start."""
+    args = dict(amr__n_cell=[16, 16, 32], amr__max_level=4, geometry__prob_lo=[-0.256, -0.256, 0], geometry__prob_hi=[0.256, 0.256, 1.024],
+                amr__n_error_buf=0, amr__grid_eff=0.7, geometry__is_periodic=[0, 0, 0], refine__zones=["ball", "bore"],
+                refine__ball__sphere=[0, 0, 0.9, 0.05], refine__ball__level=4, refine__bore__cyl=[0.0053, 0.1, 0.9], refine__bore__level=4,
+                run__max_step=1, run__stop_time=1e-3)
+    out, _ = run("zones", **args)
+    z = np.arange(0.101, 0.9, 0.002)
+    fine = np.zeros(len(z), bool)
+    for b in read_slice(last_slice(out))[2]:
+        nz, nx = b["V"].shape
+        if b["lev"] == 4 and b["x0"] < 1e-3 < b["x0"] + nx * b["dx"]:
+            fine |= (z > b["z0"]) & (z < b["z0"] + nz * b["dx"])
+    try:
+        run("zones_short", **args, amr__max_grid_iterations=4)
+        refused = False
+    except RuntimeError as e:
+        refused = "refinement zones" in str(e)
+    check("Long thin zone is refined along its whole length", fine.all() and refused,
+          "finest cells along %.0f%% of it, unfinished grid %s" % (100 * fine.mean(), "refused" if refused else "ACCEPTED"))
 
 
 def piston(name, n, travel, speed, length=0.02, stop=None, closed=True):

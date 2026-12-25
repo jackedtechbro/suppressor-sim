@@ -65,6 +65,9 @@ public:
     void MakeNewLevelFromScratch (int lev, amrex::Real time, amrex::BoxArray const& ba,
                                   amrex::DistributionMapping const& dm) override;
 
+    amrex::Gpu::DeviceVector<Zone> active_zones () const;
+    // Stops the run if any cell that a zone asks to refine was left coarse.
+    void check_zones ();
     void read_handoff (std::string const& path);
     void build_masks ();
     void build_static_geometry (int lev);
