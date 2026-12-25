@@ -8,10 +8,15 @@ import secrets
 import zipfile
 from pathlib import Path
 
-from ssim.cloud.remote import PENDING, RESULT
+from ssim.cloud.remote import PENDING, RESULT, sha256
 from ssim.results.pack import content_hash
 
 FOLDER_ENV = "SILENTLAB_RUNS"
+
+
+def new_key() -> str:
+    """Goes into a run's download link, so only someone with the link can fetch or delete the run."""
+    return secrets.token_urlsafe(24)
 
 
 def folder() -> Path:
@@ -30,7 +35,7 @@ def summary(path: Path) -> dict:
     return {"id": m["run_id"], "name": m["name"], "can": run.get("case") or m["can"]["name"], "mode": m["solver"]["mode"],
             "setup": {k: setup[k] for k in ("cal", "load", "barrel", "thread")}, "gpu": run.get("gpu"), "started": m["started"],
             "wall_s": run.get("wall_s"), "cost_usd": run.get("cost_usd"), "front_dB": can["front_dB"], "side_dB": can["side_dB"],
-            "push": can["push"], "content_sha256": m["content_sha256"], "file": str(path)}
+            "push": can["push"], "content_sha256": m["content_sha256"], "file": str(path), "size": path.stat().st_size, "sha256": sha256(path)}
 
 
 def finished() -> list[dict]:

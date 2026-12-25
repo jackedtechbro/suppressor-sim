@@ -32,6 +32,7 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim runs cancel <id>` | Same as `ssim stop`, by run id or name |
 | `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
 | `ssim runs confirm <id> <sha256>` | Says the `.ssim` is on this machine, so Modal can delete the run. For files downloaded another way |
+| `ssim runs web` | Turns on download links for the web app; `--off` turns them off |
 | `ssim spend` | Estimated spend, and what is still running |
 | `ssim pack <can run> <bare run>` | Writes a `.ssim` file for SilentLab. Both runs must reach 5 ms after the bullet leaves the barrel |
 
@@ -54,8 +55,10 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 
 ### For the web app
 
-- Every `.ssim` manifest has `run_id` and `content_sha256`. The hash is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline.
-- After a browser download, call `confirm(run_id, content_sha256)` in `ssim.cloud.history`, or `ssim runs confirm`. A wrong hash is refused and nothing is deleted. Only call it once the file has been read back and its parts match the manifest.
+- **Matching a file to its run:** every `.ssim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.
+- **Download link:** `ssim runs web` turns it on, and each ready run in `ssim runs --json` then has a `url`. It is a plain `GET` link that saves the file. The key in it belongs to that run only.
+- **Confirm:** `POST` the same address with `/confirm` in place of `/result.ssim`, keeping `?key=`, and a JSON body of `{"size": ..., "sha256": "..."}` for the whole file. When both match, Modal deletes the run and answers `{"deleted": "<run id>"}`. Otherwise it answers 409 and deletes nothing. Call it only after reading the saved file back.
+- The address is public, so anyone with a run's link can download or confirm that run. `ssim runs web --off` takes it down.
 
 ## How it works
 

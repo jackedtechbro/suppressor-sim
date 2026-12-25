@@ -57,6 +57,11 @@ def register(subparsers) -> None:
         a.set_defaults(run=function)
     a.add_argument("sha256", help="content_sha256 from the file's manifest")
 
+    a = actions.add_parser("web", help="turn on download links for the web app", description=(
+        "Put a small public address on your Modal account that serves finished .ssim files. Each run's link has its own secret key."))
+    a.add_argument("--off", action="store_true", help="take it down again")
+    a.set_defaults(run=_web)
+
     p = subparsers.add_parser("spend", help="estimated Modal spend so far")
     p.set_defaults(run=_spend)
 
@@ -122,7 +127,7 @@ def _run(args) -> int:
             batch.put_directory(str(folder), f"/{name}")
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
             "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
-    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started")} | {"state": "queued", "stop_ms": _stop_ms(folder)}
+    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started")} | {"state": "queued", "stop_ms": _stop_ms(folder), "key": history.new_key()}
     if "run_id" in run:
         with app.volume.batch_upload(force=True) as batch:
             batch.put_file(io.BytesIO(json.dumps(run).encode()), f"/{name}/run.json")
@@ -302,6 +307,17 @@ def _save(entry, target: Path) -> None:
     part.rename(target)
 
 
+def _web(args) -> int:
+    from ssim.cloud import web
+
+    if args.off:
+        web.stop()
+        print("download links are off")
+    else:
+        print(f"download links are on: {web.deploy()}")
+    return 0
+
+
 def _settle() -> None:
     """Log what detached runs cost once they have ended."""
     import modal
@@ -329,6 +345,12 @@ def _runs(args) -> int:
     waiting = [r | _live(r) for r in history.confirm_local(history.pending())]
     done = history.finished()
     if args.json:
+        from ssim.cloud.web import address
+
+        ready = [r for r in waiting if r["state"] == "ready" and "key" in r]
+        base = address() if ready else None
+        for r in ready if base else []:
+            r["url"] = f"{base}/runs/{r['run_id']}/result.ssim?key={r['key']}"
         print(json.dumps({"pending": waiting, "finished": done}, indent=2))
         return 0
     print("On Modal" if waiting else "Nothing pending on Modal")

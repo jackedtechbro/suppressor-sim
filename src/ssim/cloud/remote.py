@@ -109,7 +109,8 @@ def pack(case: Path, info: dict) -> None:
             return
         note(info, state="packing", reason=None)
         _, manifest = write(case, bare.path, case / RESULT)
-        note(info, state="ready", content_sha256=manifest["content_sha256"], bytes=(case / RESULT).stat().st_size)
+        note(info, state="ready", content_sha256=manifest["content_sha256"],
+             size=(case / RESULT).stat().st_size, sha256=sha256(case / RESULT))
     except Exception as error:
         note(info, state="unpacked", reason=f"{type(error).__name__}: {error}"[:200])
 
