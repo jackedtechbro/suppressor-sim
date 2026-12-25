@@ -20,14 +20,14 @@ cmake -S solver -B solver/build -DOpenMP_ROOT=/opt/homebrew/opt/libomp -DCMAKE_C
 cmake --build solver/build -j 8
 ```
 
-For an NVIDIA GPU (needs CUDA 12.2 or newer; written against AMReX's GPU API but **never compiled or run yet**):
+For an NVIDIA GPU (needs CUDA 12.2 or newer; tested on an H100):
 
 ```sh
 cmake -S solver -B solver/build-cuda -DAMReX_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=<80 for A100, 89 for L4 and L40S, 90 for H100>
 cmake --build solver/build-cuda -j 8
 ```
 
-GPUs want bigger boxes than CPUs: add `--set amr.max_grid_size=128` to `make_case.py`.
+GPUs want fewer, bigger boxes than CPUs: add `--set amr.max_grid_size=128 --set amr.grid_eff=0.7` to `make_case.py`.
 
 ## Run
 
@@ -41,6 +41,8 @@ python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 `make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
+
+For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the grid that passed the grid study (21 to 24 M cells). The defaults are too coarse there.
 
 A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint.
 
@@ -57,6 +59,6 @@ Results go to the folder in `run.out`:
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `piston_mass`, `piston_shock` and `gap`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `drop_zones`, `piston_mass`, `piston_shock` and `gap`.
 
 `python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `python3 solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.
