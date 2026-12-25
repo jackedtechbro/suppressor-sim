@@ -82,6 +82,13 @@ def _print_clearance(spots: list[dict], clearance: dict | None) -> None:
               f"and {clearance['runout_at_front_mm']:.2f} mm of runout at the front")
 
 
+def _print_chambers(report: dict) -> None:
+    for c in report["chambers"]:
+        print(f"  {c['id']:<16} z = {c['z_from_mm']:.1f} to {c['z_to_mm']:.1f} mm, {c['volume_mm3'] / 1000:.1f} cm3, then a {c['bore_mm']:.2f} mm bore")
+    for p in report["chamber_passages"]:
+        print(f"  side passage     {p['volume_mm3'] / 1000:.1f} cm3, joins {', '.join(p['connects'])}")
+
+
 def _mount_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("mount")
     p.add_argument("--barrel-thread", help="needed when the mount comes in several")
@@ -102,6 +109,7 @@ def _inspect(args) -> int:
     for bore in report["bores"]:
         print(f"  bore             z = {bore['z_mm']} mm, {bore['diameter_mm']} mm")
     _print_clearance(report["bore_clearance"] or [], report["clearance"])
+    _print_chambers(report)
     for note in report["notes"]:
         print(f"  note: {note}")
     return 0
@@ -121,6 +129,7 @@ def _prep(args) -> int:
     for part in g["mount"]["stack"]:
         print(f"  {part['id']}: {part['barrel_thread']} to {part['can_thread']}, z = {part['barrel_seat_z_mm']} to {part['front_z_mm']} mm")
     _print_clearance(g["bore_clearance"], g["clearance"])
+    _print_chambers(g)
     if g["estimated"]:
         print(f"  estimated: {', '.join(g['estimated'])}")
     for issue in result.issues:

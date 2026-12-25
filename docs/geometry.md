@@ -81,6 +81,28 @@ It also agrees with common practice. For a 9mm bullet in a 178 mm direct-thread 
 
 `ssim geometry inspect --cartridge 9mm-luger` runs the same check before a mount is chosen. It assumes a typical mount of the suggested kind. It numbers bores from the can's seat, while `prep` numbers them from the muzzle, so match them by `z_mm`.
 
+## Chambers
+
+`geometry.json` and `inspect --json` list the gas volumes ahead of the muzzle, in the can's frame.
+
+`chambers` runs from the muzzle to the exit: `BC` is the blast chamber, then `B1` is behind the first baffle, and so on. The last one ends at the front cap. It is empty for a bare muzzle.
+
+| Key | Meaning |
+|---|---|
+| `id` | `BC`, `B1` ... `Bn` |
+| `z_from_mm`, `z_to_mm` | The stretch **along the axis**, from the muzzle or the middle of one bore to the middle of the next |
+| `volume_mm3` | Gas volume, without the side passages |
+| `bore_mm` | Diameter of the bore at its front |
+| `gas_from_mm`, `gas_to_mm` | How far its gas really reaches. Neighbors overlap in z when the baffles are cones |
+| `probe_mm` | `[x, y, z]` of a roomy point in the gas, clear of the bullet, for a pressure probe |
+| `open_to` | Chambers it joins directly other than through the bores, or `outside` |
+
+`chamber_passages` lists narrow volumes that link chambers, such as the outer channel of a flow-through can: `connects` (chamber ids, and `outside` for vents), `volume_mm3`, `gas_from_mm` and `gas_to_mm`. They belong to no chamber, because one channel can serve all of them.
+
+- **How it's split:** the gas is cut into 0.4 mm cells and closed off at the tightest part of each bore. A chamber is what a 3.2 mm ball can reach from the axis, plus its own dead-end corners. Anything narrower that links chambers is a passage.
+- **Accuracy:** the volumes of `traditional` add up to within 1 % of the CAD figure.
+- **`inspect` assumes a mount**, because none is chosen yet: a typical adapter in a HUB can, or a barrel with a typical thread length. The blast chamber changes with the real mount, and the rest don't.
+
 ## Library
 
 - **`data/threads/threads.yaml`:** each thread's major diameter, pitch, hand and typical barrel length. Minor diameters are computed.
@@ -130,6 +152,7 @@ All are optional for the solver.
 | `mount` | `barrel_thread`, `barrel_thread_length_mm`, `can_seat_z_mm`, and the `stack` from the barrel to the can |
 | `bore_clearance` | For each bore: `where`, `z_mm`, `diameter_mm`, `clearance_per_side_mm`, `status` (`ok`, `tight` or `contact`), `runout_mm`, `worst_gap_per_side_mm`, and `verdict` (`pass`, `tight` or `fail`) |
 | `clearance` | The worst bore: `verdict`, `worst_gap_per_side_mm`, `worst_at`, `worst_z_mm`, `centered_gap_per_side_mm`, `tight_below_mm`. What it assumed: `bullet`, `bullet_length_mm`, `yaw_deg`, `yaw_source`, `swept_radius_mm`, `runout_at_front_mm`, `runout_source`, `joints`. The two sources are `default` or `user`. `null` when bare |
+| `chambers`, `chamber_passages` | [Gas volumes](#chambers) ahead of the muzzle |
 | `estimated` | Inputs that are not exact |
 | `source` | The uploaded file's name and hash, and the units, exit direction and mount end that were found |
 | `warnings` | Messages from prep |
