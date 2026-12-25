@@ -194,7 +194,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     if can.mode == "bullet":
         solver["bullet"] = {"can": bullet_motion(can), "bare": bullet_motion(bare)}
     manifest = {
-        "format": FORMAT, "name": name, "started": can.started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "sample_data": False,
+        "format": FORMAT, "run_id": can.info.get("run_id"), "name": name, "started": can.started.isoformat(timespec="milliseconds").replace("+00:00", "Z"), "sample_data": False,
         "can": {"file": can_file, "name": source[:199], "unit": "mm", "flip": False, "can_thread": setup["thread"],
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,

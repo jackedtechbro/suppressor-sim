@@ -66,10 +66,12 @@ def _json(path: Path) -> dict:
 @dataclass
 class Run:
     path: Path
+    # A run in progress has inputs but no results yet.
+    has_results: bool = True
 
     def __post_init__(self) -> None:
         self.path = Path(self.path)
-        needed = ("case.inputs", "geometry/geometry.json", "geometry/barrel.stl", "out/probes.csv")
+        needed = ("case.inputs", "geometry/geometry.json", "geometry/barrel.stl", *(["out/probes.csv"] if self.has_results else []))
         missing = [f for f in needed if not (self.path / f).exists()]
         if missing:
             raise FileNotFoundError(f"{self.path}: not a run folder, missing {', '.join(missing)}")

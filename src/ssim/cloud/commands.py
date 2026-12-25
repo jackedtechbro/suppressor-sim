@@ -1,16 +1,18 @@
-"""`ssim run`, `ssim fetch`, `ssim stop` and `ssim spend`"""
+"""`ssim run`, `ssim runs`, `ssim fetch`, `ssim stop` and `ssim spend`"""
 
 import argparse
 import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "runs"
 FIELDS = "field_"
+# How long Modal keeps a finished run, so `ssim runs pull` can fetch it again.
+KEEP_DAYS = 7
 
 
 def register(subparsers) -> None:
@@ -38,6 +40,20 @@ def register(subparsers) -> None:
     p.add_argument("name")
     p.set_defaults(run=_stop)
 
+    p = subparsers.add_parser("runs", help="runs in progress and past runs", description=(
+        "List runs in progress and past runs. The list and the .ssim files are kept on this machine, "
+        "in ~/SilentLab/runs or the folder in SILENTLAB_RUNS."))
+    p.add_argument("--all", action="store_true", help="every past run, not only the newest 15")
+    p.add_argument("--json", action="store_true", help="print the list as JSON")
+    p.set_defaults(run=_runs)
+    actions = p.add_subparsers(dest="action")
+    a = actions.add_parser("pull", help="download a finished run again and write its .ssim")
+    a.add_argument("id", help="run id or name")
+    a.set_defaults(run=_pull)
+    a = actions.add_parser("cancel", help="stop a run in progress")
+    a.add_argument("id", help="run id or name")
+    a.set_defaults(run=_cancel)
+
     p = subparsers.add_parser("spend", help="estimated Modal spend so far")
     p.set_defaults(run=_spend)
 
@@ -54,7 +70,7 @@ def _run(args) -> int:
         # A checkpoint only fits the solver that wrote it. Set before the app module reads it.
         started_with = json.loads((RUNS / args.resume / "run.json").read_text()).get("solver_commit")
         os.environ.setdefault("SSIM_SOLVER_REF", started_with or "HEAD")
-    from ssim.cloud import app, case, spend
+    from ssim.cloud import app, case, history, spend
 
     if bool(args.resume) == bool(args.case):
         raise ValueError("give a case, or --resume NAME")
@@ -75,13 +91,15 @@ def _run(args) -> int:
             raise ValueError("--name can hold letters, digits, dots, dashes and underscores")
         folder = RUNS / name
         inputs = case.prepare(args.case, folder, args.options, args.set, gpu)
-        run = {"name": name, "mode": "bullet" if "bullet.handoff" in inputs else "kit", "wall_s": 0, "cost_usd": 0}
+        run = {"name": name, "mode": "bullet" if "bullet.handoff" in inputs else "kit", "wall_s": 0, "cost_usd": 0,
+               "run_id": history.new_id(), "case": args.case.resolve().stem}
         with app.volume.batch_upload() as batch:
             batch.put_directory(str(folder), f"/{name}")
     call = app.launch("solve", args.gpu, args.max_hours, name, gpu, args.max_hours * 3600, args.set if args.resume else [])
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
             "call_id": call.object_id, "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
     case.save(folder, run)
+    history.save(folder)
     print(f"{name}: started on {args.gpu.upper()}, at most {args.max_hours:g} h and ${most:.2f}")
     if args.detach:
         print(f"collect it with: ssim fetch {name}")
@@ -139,7 +157,41 @@ def _collect(name: str, fields: bool) -> int:
     print(f"spent so far: ${spend.spent():.2f} of ${spend.CAP_USD:.0f}\nresults: {folder}")
     if run["status"] == "stopped":
         print(f"it ran out of time. Continue with: ssim run --modal --resume {name}")
+    _keep(name)
     return 0 if run["status"] == "done" else 1
+
+
+def _keep(name: str) -> None:
+    """Update the local history and pack what can be packed."""
+    from ssim.cloud import history
+
+    for entry in history.finish(RUNS / name, RUNS):
+        if entry["file"]:
+            print(f"{entry['name']}: saved {entry['file']}")
+        if entry["note"]:
+            print(f"{entry['name']}: {entry['note']}")
+    _expire()
+
+
+def _expire() -> None:
+    """Remove finished runs from Modal once they are saved here and KEEP_DAYS old."""
+    from ssim.cloud import case
+    from ssim.cloud.app import volume
+
+    for path in RUNS.glob("*/run.json"):
+        run, folder = case.load(path.parent), path.parent
+        if run["status"] != "done" or run.get("off_modal") or not (folder / "out/probes.csv").exists():
+            continue
+        if datetime.now(timezone.utc) - datetime.fromisoformat(run.get("finished") or run["started"]) < timedelta(days=KEEP_DAYS):
+            continue
+        try:
+            volume.remove_file(folder.name, recursive=True)
+        except FileNotFoundError:
+            pass
+        except Exception as error:
+            print(f"{folder.name}: couldn't remove it from Modal ({type(error).__name__}); trying again next time")
+            continue
+        case.save(folder, run | {"off_modal": True})
 
 
 def _has_ended(call) -> bool:
@@ -168,7 +220,8 @@ def _finish(folder: Path, run: dict, result: dict) -> None:
     gpu, seconds = run["gpu"].lower(), result["wall_s"]
     run |= {"status": result["status"], "wall_s": round(run["wall_s"] + seconds, 1),
             "cost_usd": round(run["cost_usd"] + spend.cost(gpu, seconds), 2),
-            "cell_steps_per_s": result.get("cell_steps_per_s"), "device": result.get("device")}
+            "cell_steps_per_s": result.get("cell_steps_per_s"), "device": result.get("device"),
+            "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     case.save(folder, run)
     spend.record(run["name"], gpu, seconds, result["status"])
     if result.get("tail"):
@@ -190,20 +243,116 @@ def _download(name: str, folder: Path, fields: bool) -> None:
         target = folder / "out" / file
         if not entry.type.name == "FILE" or (not fields and file.startswith(FIELDS)):
             continue
-        if target.exists() and target.stat().st_size == entry.size and target.suffix == ".bin":
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(target.name + ".part")
-        with open(part, "wb") as f:
-            for chunk in volume.read_file(entry.path):
-                f.write(chunk)
-        part.rename(target)
+        _save(entry, target)
+
+
+def _save(entry, target: Path) -> None:
+    from ssim.cloud.app import volume
+
+    if target.exists() and target.stat().st_size == entry.size and target.suffix == ".bin":
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    with open(part, "wb") as f:
+        for chunk in volume.read_file(entry.path):
+            f.write(chunk)
+    part.rename(target)
+
+
+def _runs(args) -> int:
+    from ssim.cloud import history
+
+    history.import_all(RUNS)
+    entries = history.read()
+    active = [e | _progress(e) for e in entries if e["status"] == "running"]
+    past = [e for e in entries if e["status"] != "running"]
+    if args.json:
+        print(json.dumps({"active": active, "past": past}, indent=2))
+        return 0
+    print("In progress" if active else "Nothing in progress")
+    for e in active:
+        at = f"{e['t_ms']:.2f} of {e['stop_ms']:g} ms" if e["t_ms"] is not None else "no progress yet"
+        print(f"  {e['id']}  {e['name']:32} {e['state']:9} {at:20} {e['elapsed_s'] / 60:4.0f} min  ${e['cost_so_far_usd']:.2f}")
+        if e["state"] == "finished":
+            print(f"            collect it with: ssim runs pull {e['id']}")
+    shown = past if args.all else past[:15]
+    print(f"Past runs, {len(shown)} of {len(past)}, in {history.folder()}")
+    for e in shown:
+        print(f"  {e['id']}  {e['name']:32} {e['status']:9} {(e['gpu'] or ''):5} {(e['wall_s'] or 0) / 60:4.0f} min  "
+              f"${e['cost_usd'] or 0:5.2f}  {Path(e['file']).name if e['file'] else e['note'] or ''}")
+    return 0
+
+
+def _progress(entry: dict) -> dict:
+    """What Modal knows about a run in progress. Its log reaches the volume every two minutes."""
+    import modal
+
+    from ssim.cloud import case, spend
+    from ssim.cloud.app import volume
+
+    name, run = entry["name"], case.load(RUNS / entry["name"])
+    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
+    try:
+        modal.FunctionCall.from_id(run["call_id"]).get(timeout=0)
+        state = "finished"
+    except TimeoutError:
+        state = "running" if _has_started(name, run["started"]) else "waiting"
+    except Exception as error:
+        state = "unknown" if isinstance(error, (ConnectionError, modal.exception.ConnectionError)) else "finished"
+    try:
+        log = b"".join(volume.read_file(f"{name}/out/log.txt")).decode(errors="replace")
+    except Exception:
+        log = ""
+    times = re.findall(r"^step \d+ t (\S+) ms", log, re.M)
+    stop = case.read_inputs(RUNS / name / "case.inputs").get("run.stop_time")
+    return {"state": state, "t_ms": float(times[-1]) if times else None, "stop_ms": float(stop) * 1e3 if stop else None,
+            "elapsed_s": round(elapsed), "cost_so_far_usd": round(run["cost_usd"] + spend.cost(run["gpu"].lower(), elapsed), 2)}
+
+
+def _pull(args) -> int:
+    from ssim.cloud import case, history
+
+    history.import_all(RUNS)
+    entry = history.find(args.id)
+    name, folder = entry["name"], RUNS / entry["name"]
+    if entry["status"] == "running":
+        if _progress(entry)["state"] != "finished":
+            raise ValueError(f"{name} is still running")
+        return _collect(name, fields=True)
+    if (folder / "run.json").exists() and case.load(folder).get("run_id") != entry["id"]:
+        raise ValueError(f"{folder} now holds a different run")
+    _download_all(name, folder)
+    if not (folder / "run.json").exists():
+        case.save(folder, {"run_id": entry["id"], "case": entry["can"], **{k: entry[k] for k in history.KEPT}})
+    _keep(name)
+    return 0
+
+
+def _download_all(name: str, folder: Path) -> None:
+    """A run's inputs and results, without its checkpoint."""
+    import modal
+
+    from ssim.cloud.app import volume
+
+    try:
+        entries = [e for e in volume.iterdir(f"/{name}", recursive=True) if e.type.name == "FILE" and "/checkpoint" not in e.path]
+    except (FileNotFoundError, modal.exception.NotFoundError):
+        raise ValueError(f"Modal no longer has {name}") from None
+    for entry in entries:
+        _save(entry, folder / Path(entry.path.lstrip("/")).relative_to(name))
+
+
+def _cancel(args) -> int:
+    from ssim.cloud import history
+
+    history.import_all(RUNS)
+    return _stop(argparse.Namespace(name=history.find(args.id)["name"]))
 
 
 def _stop(args) -> int:
     import modal
 
-    from ssim.cloud import case
+    from ssim.cloud import case, history
 
     folder = RUNS / args.name
     run = case.load(folder)
@@ -212,6 +361,7 @@ def _stop(args) -> int:
     modal.FunctionCall.from_id(run["call_id"]).cancel(terminate_containers=True)
     seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
     _finish(folder, run, {"status": "stopped", "wall_s": seconds})
+    history.save(folder)
     print(f"{args.name}: stopped, about ${run['cost_usd']:.2f}")
     return 0
 
