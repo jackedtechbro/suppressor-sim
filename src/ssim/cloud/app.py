@@ -26,7 +26,6 @@ GRACE_S = remote.GRACE_S
 # Holds the temporary folder until the process ends.
 _keep: list[tempfile.TemporaryDirectory] = []
 
-SOURCES = "main Solver Geometry Output Checkpoint Solid Bullet Json"
 CUDA = "-DAMReX_GPU_BACKEND=CUDA '-DCMAKE_CUDA_ARCHITECTURES=80;90'"
 
 
@@ -49,7 +48,7 @@ def _committed_solver() -> Path:
 
 def _image() -> modal.Image:
     solver = _committed_solver()
-    stubs = " ".join(f"solver/src/{s}.cpp" for s in SOURCES.split())
+    stubs = " ".join(f"solver/src/{f.name}" for f in sorted((solver / "src").glob("*.cpp")))
     return (
         modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")
         .entrypoint([])
