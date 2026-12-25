@@ -6,7 +6,7 @@ import gzip
 import numpy as np
 import trimesh
 
-from ssim.results.run import Run, read_field
+from ssim.results.run import Run, read_field, read_slice
 
 VOLUME_END_MS = 5.0
 # The app refuses more.
@@ -19,6 +19,8 @@ PATH_STEP = 2e-6
 PATH_SPACING = 0.0011
 # Fine enough to hold the thinnest baffles, which the saved 3D fields are too coarse for.
 WALL_CELL_MM = 0.4
+# How far back the app shows the barrel.
+BARREL_FROM_MM = -48
 
 
 def packed(data: bytes) -> str:
@@ -92,21 +94,88 @@ def solid_grid(tris: np.ndarray, low: np.ndarray, high: np.ndarray, cell: float)
     return np.cumsum(turns[:, :, :-1], 2) > 0
 
 
+def _bore_line(boxes: list, z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Speed along the bore and pressure just off its axis, from the finest box of a mid-plane slice at each z."""
+    speed, pressure, finest = np.full(len(z), np.nan), np.full(len(z), np.nan), np.full(len(z), np.inf)
+    for b in boxes:
+        k, i = np.floor((z - b["z0"]) / b["dx"]).astype(int), int(np.floor((0.0005 - b["x0"]) / b["dx"]))
+        if not 0 <= i < b["V"].shape[1]:
+            continue
+        at = np.flatnonzero((k >= 0) & (k < b["V"].shape[0]) & (b["dx"] < finest))
+        speed[at], pressure[at], finest[at] = b["w"][k[at], i], b["p"][k[at], i], b["dx"]
+    return speed, pressure
+
+
+def flow_reader(run: Run, fields: list):
+    """read_field by (time, path), carried back up the barrel to where the bullet starts.
+
+    Older runs saved 3D flow from just behind the can only. The gas behind the bullet is one-dimensional there, so the missing
+    stretch follows the last saved row, plus the change along the bore in the mid-plane slices. Before the bullet leaves, the
+    gas speeds up evenly from the breech to the bullet's base.
+    """
+    corner, h, values = read_field(fields[0][1])
+    rear = corner[2] + h / 2
+    extra = int((rear + run.shift - BARREL_FROM_MM / 1e3) / h) if run.mode == "bullet" else 0
+    slices = [f for f in run.files("slice") if f[0] > 0] if extra > 0 else []
+    z = rear - h * np.arange(extra, 0, -1)
+    lines = [_bore_line(read_slice(path)[1], np.append(z, rear)) for _, path in slices]
+    length = run.handoff.get("bullet", {}).get("length_m")
+    if not lines or not length or np.isnan(lines).any():
+        return lambda t, path: read_field(path)
+    breech = run.muzzle - run.geometry["barrel_length_mm"] / 1e3
+    p_bore = run.probes.get("p_mid", run.probes["p_breech"])
+    clock, base = run.diag["t_s"] - run.exit_time, run.diag["bullet_base_m"]
+    pace = np.gradient(base, clock)
+    shape = values.shape[2:]
+    x, y = (corner[c] + h * (np.arange(n) + 0.5) for c, n in ((0, shape[1]), (1, shape[0])))
+    bore = (np.hypot(y[:, None], x) < run.geometry["barrel_bore_mm"] / 2e3) & ~np.isnan(values[3, 0])
+    when = np.array([0.0] + [t for t, _ in slices])
+    speeds, pressures = (np.array([line[c][:-1] - line[c][-1] for line in lines]) for c in (0, 1))
+    pressures = np.vstack([np.zeros(extra), pressures])
+
+    def between(table, t):
+        j = int(np.clip(np.searchsorted(when, t), 1, len(when) - 1))
+        w = np.clip((t - when[j - 1]) / (when[j] - when[j - 1]), 0, 1)
+        return table[j - 1] * (1 - w) + table[j] * w
+
+    def read(t, path):
+        corner, h, values = read_field(path)
+        edge = np.nanmean(np.where(bore, values[:, 0], np.nan), axis=(1, 2)) if np.any(bore & ~np.isnan(values[3, 0])) else None
+        at = np.interp(t, clock, base)
+        if at < rear or edge is None:
+            # The bullet is in the missing stretch, or covers the last saved row.
+            push = np.interp(t, clock, pace)
+            behind, ahead = z < at, z > at + length
+            w = np.where(behind, push * (z - breech) / (at - breech), np.where(ahead, 0 if edge is None else edge[2], np.nan))
+            p_behind = np.interp(t, run.probes["t_s"] - run.exit_time, p_bore)
+            p = np.where(behind, p_behind, np.where(ahead, run.ambient_Pa if edge is None else edge[3], np.nan))
+        else:
+            even = edge[2] * ((z - breech) / (rear - breech) - 1)
+            w, p = edge[2] + between(np.vstack([even, speeds]), t), edge[3] + between(pressures, t)
+        row = np.full((values.shape[0], extra, *shape), np.nan, values.dtype)
+        row[:, :, bore] = 0
+        row[2][:, bore], row[3][:, bore] = w[:, None], p[:, None]
+        row[:, np.isnan(w)] = np.nan
+        return np.array([corner[0], corner[1], corner[2] - extra * h]), h, np.concatenate([row, values], axis=1)
+
+    return read
+
+
 def lead_in(run: Run, fields: list) -> list:
     """The frames up to the start of the clock: all of them with a bullet, which is still in the barrel then, else the last."""
     before = [f for f in fields if f[0] <= 1e-9]
     return before if run.mode == "bullet" else before[-1:]
 
 
-def volume(run: Run, fields: list, can_radius: float | None) -> dict:
+def volume(run: Run, fields: list, can_radius: float | None, read=lambda t, path: read_field(path)) -> dict:
     """Velocity on the solver's own grid at every saved frame up to VOLUME_END_MS, with the bullet's last stretch of barrel."""
     last = min(fields, key=lambda f: abs(f[0] * 1e3 - VOLUME_END_MS))[0]
     chosen = [f for f in fields if (run.mode == "bullet" or f[0] >= -1e-9) and f[0] <= last]
     if len(chosen) > MAX_FRAMES:
         chosen = [chosen[i] for i in np.linspace(0, len(chosen) - 1, MAX_FRAMES).round().astype(int)]
     frames = []
-    for _, path in chosen:
-        corner, h, values = read_field(path)
+    for t, path in chosen:
+        corner, h, values = read(t, path)
         nz, ny, nx = values.shape[1:]
         reach = (nx - 1) / 2 * h
         if nx != ny or np.abs(corner[:2] + nx / 2 * h).max() > h / 100:
@@ -126,14 +195,14 @@ def volume(run: Run, fields: list, can_radius: float | None) -> dict:
             "R": round(reach * 1e3, 4), "z0": round((corner[2] + h / 2 + run.shift) * 1e3, 4), "h": round(h * 1e3, 5)}
 
 
-def mid_plane(run: Run, fields: list) -> dict:
+def mid_plane(run: Run, fields: list, read=lambda t, path: read_field(path)) -> dict:
     """Gauge pressure as [time, x, z] on y = 0, up to the end of the section view."""
     kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
     if len(kept) < 2:
         raise ValueError(f"{run.path}: fewer than two 3D field files in the first {SECTION_END_MS:g} ms")
     planes = []
-    for _, path in kept:
-        corner, h, values = read_field(path)
+    for t, path in kept:
+        corner, h, values = read(t, path)
         # y = 0 is a cell face, so average the two rows beside it where both hold gas.
         a, b = values[3, :, (values.shape[2] - 1) // 2], values[3, :, values.shape[2] // 2]
         planes.append(np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2)))
@@ -160,10 +229,10 @@ def pressure_section(plane: dict, shift: float) -> dict:
             "p": packed(np.clip(np.round(code), -127, 127).astype(np.int8).tobytes())}
 
 
-def gas_paths(run: Run, fields: list, seeds: int = SEEDS) -> dict:
+def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path: read_field(path)) -> dict:
     """Follow gas through the changing 3D flow. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, y in 0.01 mm."""
     kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
-    t, read = np.array([f[0] for f in kept]), [read_field(path) for _, path in kept]
+    t, read = np.array([f[0] for f in kept]), [reader(t, path) for t, path in kept]
     corner, h = read[0][:2]
     first = np.asarray(corner) + h / 2
     # [component, time, x, y, z]
@@ -274,10 +343,11 @@ def flow_data(run: Run) -> tuple[dict, dict | None]:
     barrel = triangles(run.path / "geometry/barrel.stl", shift)
     can = triangles(run.can_stl, shift) if run.can_stl else None
     radius = float(np.hypot(can[..., 0], can[..., 1]).max()) / 1e3 if can is not None else None
-    plane = mid_plane(run, fields)
+    read = flow_reader(run, fields)
+    plane = mid_plane(run, fields, read)
     data = {
-        "vol": volume(run, fields, radius), "sec": pressure_section(plane, run.shift),
-        "paths": gas_paths(run, fields),
+        "vol": volume(run, fields, radius, read), "sec": pressure_section(plane, run.shift),
+        "paths": gas_paths(run, fields, reader=read),
         "loops": {"can": section(can) if can is not None else [], "barrel": section(barrel)},
         "barrel": packed(stl_bytes(barrel)),
     }

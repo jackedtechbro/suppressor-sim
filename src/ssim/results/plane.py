@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ssim.results.flow import VOLUME_END_MS, packed
+from ssim.results.flow import BARREL_FROM_MM, VOLUME_END_MS, packed
 from ssim.results.run import Run, read_field, read_slice
 
 # Name: scale and top. None takes the largest value in the run.
@@ -57,7 +57,10 @@ def coded(values: np.ndarray, scale: str, high: float | None) -> dict:
 
 
 def plane_data(run: Run) -> dict | None:
-    """Every saved mid-plane from the start of the clock to VOLUME_END_MS, over the same box as the 3D fields."""
+    """Every saved mid-plane from the start of the clock to VOLUME_END_MS, over the same box as the 3D fields.
+
+    With a bullet the box reaches back to where the bullet starts, which older 3D fields did not.
+    """
     slices, fields = run.files("slice"), run.files("field")
     last = min((abs(t * 1e3 - VOLUME_END_MS), t) for t, _ in slices)[1] if slices else 0
     kept = [f for f in slices if f[0] <= 1e-9][-1:] + [f for f in slices if 1e-9 < f[0] <= last]
@@ -66,7 +69,9 @@ def plane_data(run: Run) -> dict | None:
     corner, wide, box = read_field(fields[0][1])
     h = min(b["dx"] for b in read_slice(kept[0][1])[1])
     nx, nz = (round(n * wide / h) for n in (box.shape[3], box.shape[1]))
-    x, z = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(nz) + 0.5)
+    back = max(0, int((corner[2] + run.shift - BARREL_FROM_MM / 1e3) / h)) if run.mode == "bullet" else 0
+    x, z = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(-back, nz) + 0.5)
+    nz += back
     out = np.full((len(FIELDS), len(kept), nx, nz), np.nan, np.float32)
     for n, (_, path) in enumerate(kept):
         for b in sorted(read_slice(path)[1], key=lambda b: b["level"]):

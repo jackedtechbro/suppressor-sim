@@ -15,7 +15,7 @@ import pytest
 import trimesh
 
 from ssim.results import commands
-from ssim.results.flow import section, solid_grid, triangles
+from ssim.results.flow import flow_reader, section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
 from ssim.results.run import Run, read_slice
 
@@ -158,12 +158,54 @@ def test_flow_passes_the_app_rules(packed):
         assert bool(flow["loops"]["can"]) == (run == "can")
 
 
+def test_fills_in_the_barrel_behind_the_bullet(tmp_path):
+    run = make_run(tmp_path / "run", True, 1e3, "bullet")
+    handoff = json.loads((run / "handoff/handoff.json").read_text())
+    handoff["bullet"]["length_m"] = 0.015
+    (run / "handoff/handoff.json").write_text(json.dumps(handoff))
+    rear, dx, nx, nz = MUZZLE - 0.00825, 0.0015, 16, 80
+    z, breech = -0.09 + dx * (np.arange(nz) + 0.5), MUZZLE - 0.4064
+    for path in (run / "out").glob("slice_*.bin"):
+        t = struct.unpack("<d", path.read_bytes()[:8])[0]
+        values = np.ones((7, nz, nx), "<f4")
+        # Even up to when the bullet leaves, then steeper.
+        change = 400 / (rear - breech) if t < 1.1e-3 else 2000
+        values[4] = values[5] = (400 + change * (z - rear))[:, None]
+        path.write_bytes(struct.pack("<2d5i3d", t, 0, 0, 0, nx - 1, 0, nz - 1, -nx * dx / 2, -0.09, dx) + values.tobytes())
+    run = Run(run)
+    fields = run.files("field")
+    read = flow_reader(run, fields)
+
+    def bore(i):
+        corner, h, values = read(*fields[i])
+        return corner[2] + h * (np.arange(values.shape[1]) + 0.5), values[2, :, 6, 6], values[2, :, 6, 0]
+
+    # As the bullet leaves, the gas still speeds up evenly from the breech.
+    at, along, metal = bore(4)
+    assert at[0] == pytest.approx(-0.048, abs=0.0015) and np.isnan(metal[at < rear - dx]).all()
+    gone = at < rear - dx / 2
+    assert np.allclose(along[gone], 400 * (at[gone] - breech) / (rear - breech), rtol=0.01)
+    # Later the change along the bore comes from the slices.
+    at, along, _ = bore(8)
+    assert np.allclose(along[gone], 400 + 2000 * (at[gone] - rear), rtol=0.01)
+    # With the bullet 25 mm behind the muzzle, the gas behind it moves with it.
+    run.diag["bullet_base_m"] = run.diag["bullet_base_m"] + 0.05
+    read = flow_reader(run, fields)
+    at, along, _ = bore(3)
+    base = np.interp(fields[3][0], run.diag["t_s"] - run.exit_time, run.diag["bullet_base_m"])
+    behind = at < base
+    assert behind.any() and np.allclose(along[behind], 300 * (at[behind] - breech) / (base - breech), rtol=0.02)
+    assert np.isnan(along[(at > base) & (at < base + 0.015)]).all()
+
+
 def test_mid_plane_fields(packed):
     _, m, z, mode = packed
     for run in ("can", "bare"):
         plane = json.loads(z.read(m["results"]["flow"][run]))["plane"]
         shape = len(plane["times"]), plane["nx"], plane["nz"]
         assert 0 <= plane["times"][1] <= 0.25 and plane["times"][-1] == pytest.approx(5) and plane["h"] == 1.5
+        if mode == "bullet":
+            assert plane["z0"] == pytest.approx(-48, abs=1.5)
 
         def values(name):
             f = plane["fields"][name]
