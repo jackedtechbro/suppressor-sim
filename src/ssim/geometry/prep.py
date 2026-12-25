@@ -9,9 +9,11 @@ from pathlib import Path
 import manifold3d as m3
 import numpy as np
 
+from ssim.ballistics.bullet import Bullet
 from ssim.ballistics.data import Cartridge, load_cartridge
 from ssim.geometry import mesh as meshes
-from ssim.geometry.library import DATA_DIR, Mount, Thread, find_thread, load_mount, load_threads
+from ssim.geometry.clearance import Runout, add_worst_case, barrel_joint, mount_joints
+from ssim.geometry.library import DATA_DIR, Mount, Thread, find_thread, generic_mount, load_mount, load_threads
 from ssim.geometry.mesh import GeometryError, Mesh, Profile
 from ssim.geometry.solids import SEAL_OVERLAP, barrel_solid, mount_solid, tube
 
@@ -215,9 +217,27 @@ def _stack(mounts: list[Mount], barrel_thread: Thread, barrel_length: float) -> 
     return seats, issues
 
 
-def bullet_radius_mm(cartridge: Cartridge, load_id: str | None = None) -> float:
+def bullets_of(cartridge: Cartridge, load_id: str | None = None) -> list[Bullet]:
     loads = [cartridge.load(load_id)] if load_id else list(cartridge.loads.values())
-    return max(load.bullet.diameter_m for load in loads) * 500
+    return list({load.bullet.id: load.bullet for load in loads}.values())
+
+
+def _worst_case_issue(summary: dict | None) -> list[Issue]:
+    if summary is None or summary["verdict"] == "pass" or summary["centered_gap_per_side_mm"] <= 0:
+        return []
+    gap, at = summary["worst_gap_per_side_mm"], f"{summary['worst_at']} (z = {summary['worst_z_mm']:.1f} mm)"
+    causes = f"{summary['yaw_deg']:g} degrees of bullet tilt and {summary['runout_at_front_mm']:.2f} mm of runout at the front"
+    if summary["verdict"] == "fail":
+        return [Issue("warning", "worst_case_contact", f"the bullet could touch {at} with {causes}: {-gap:.2f} mm too little room")]
+    return [Issue("warning", "worst_case_tight", f"only {gap:.2f} mm is left at {at} with {causes}")]
+
+
+def _centered(spots: list[dict], bullet_radius: float) -> None:
+    """The gap for a bullet dead on the axis."""
+    for spot in spots:
+        gap = spot["diameter_mm"] / 2 - bullet_radius
+        spot["clearance_per_side_mm"] = round(gap, 3)
+        spot["status"] = "contact" if gap <= 0 else "tight" if gap < CLEARANCE_WARN_MM - 5e-4 else "ok"
 
 
 def check_bores(solid: Mesh, muzzle_z: float, bullet_radius: float, mounts: list[tuple[Mount, float]],
@@ -242,12 +262,11 @@ def check_bores(solid: Mesh, muzzle_z: float, bullet_radius: float, mounts: list
             continue
         baffle += 1
         spots.append({"where": f"bore {baffle}", "z_mm": round(spot["z_mm"], 2), "diameter_mm": round(2 * spot["radius"], 3)})
+    _centered(spots, bullet_radius)
     for spot in spots:
-        gap = spot["diameter_mm"] / 2 - bullet_radius
-        spot["clearance_per_side_mm"] = round(gap, 3)
-        spot["status"] = "contact" if gap <= 0 else "tight" if gap < CLEARANCE_WARN_MM - 5e-4 else "ok"
+        gap = spot["clearance_per_side_mm"]
         at = f"{spot['where']} (z = {spot['z_mm']:.1f} mm, {spot['diameter_mm']:.2f} mm wide)"
-        if gap <= 0:
+        if spot["status"] == "contact":
             issues.append(Issue("error", "bullet_contact", f"the {2 * bullet_radius:.2f} mm bullet hits {at}"))
         elif spot["status"] == "tight":
             issues.append(Issue("warning", "tight_bore", f"only {gap:.2f} mm per side at {at}; aim for {CLEARANCE_WARN_MM} mm"))
@@ -257,8 +276,12 @@ def check_bores(solid: Mesh, muzzle_z: float, bullet_radius: float, mounts: list
 def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | None = None, mounts: list | None = None,
             barrel_thread: str | dict | None = None, thread_length_mm: float | None = None, load_id: str | None = None,
             units: str = "auto", axis=None, mount_end: str = "auto", seat_z: float | None = None, muzzle_z: float | None = None,
-            barrel_od_mm: float = BARREL_BODY_OD_MM, data_dir: Path = DATA_DIR) -> Prepared:
-    """`mounts` run from the barrel to the can. With none, the barrel screws straight into the can."""
+            barrel_od_mm: float = BARREL_BODY_OD_MM, runout_mm: float | None = None, yaw_deg: float | None = None,
+            data_dir: Path = DATA_DIR) -> Prepared:
+    """`mounts` run from the barrel to the can. With none, the barrel screws straight into the can.
+
+    `runout_mm` is how far off centre the front of the can sits, per side.
+    """
     threads = load_threads(data_dir)
     cartridge = load_cartridge(cartridge_id, data_dir)
     length = barrel_length_mm or cartridge.default_barrel * 1000
@@ -330,9 +353,24 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
     solid = _union(parts, can, issues)
     front = can.length if can is not None else muzzle
     rear = min(0.0, float(solid.vertices[:, 2].min())) if solid is not None else None
-    radius = bullet_radius_mm(cartridge, load_id)
+    bullets = bullets_of(cartridge, load_id)
+    radius = max(b.diameter_m for b in bullets) * 500
     spots, bore_issues = check_bores(solid, muzzle, radius, placed, None if parts else can.profile) if solid is not None else ([], [])
     issues += bore_issues
+    first = chosen[0] if chosen else None
+    joints = [barrel_joint(thread, shoulder, min(barrel_od_mm, first.flange_od_mm) if first else barrel_od_mm,
+                           on_muzzle=first is not None and first.registers_on == "muzzle")]
+    joints_before = {}
+    for mount, at in placed:
+        added = mount_joints(mount, at)
+        # The device screws to the barrel itself, so its bore sits behind the lock.
+        joints_before[mount.id] = len(joints)
+        joints += added
+    clearance = add_worst_case(spots, bullets, Runout(tuple(joints)), yaw_deg, runout_mm, front, joints_before)
+    issues += _worst_case_issue(clearance)
+    if clearance:
+        estimated += ["bullet yaw"] if yaw_deg is None else []
+        estimated += ["mount runout"] if runout_mm is None else []
     if can is not None and not spots:
         issues.append(Issue("error", "no_bore", "found no bore ahead of the muzzle"))
     barrel = meshes.from_solid(barrel_solid(shoulder, muzzle, length, bore, thread.major_mm, barrel_od_mm))
@@ -356,7 +394,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
                 "bore_mm": r3(m.device["bore_mm"] if m.device else m.bore_mm), "estimated": m.estimated,
             } for m, z in placed],
         },
-        "bore_clearance": spots,
+        "bore_clearance": spots, "clearance": clearance,
         "estimated": estimated,
         "files": {"can": "can.stl" if solid is not None else None, "barrel": "barrel.stl"},
     }
@@ -370,8 +408,12 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
     return Prepared(geometry, solid, barrel, issues)
 
 
-def inspect(can_path: Path, units: str = "auto", axis=None, mount_end: str = "auto", data_dir: Path = DATA_DIR) -> dict:
-    """What the file is, before a cartridge or mount is chosen."""
+def inspect(can_path: Path, units: str = "auto", axis=None, mount_end: str = "auto", cartridge_id: str | None = None,
+            load_id: str | None = None, runout_mm: float | None = None, yaw_deg: float | None = None,
+            data_dir: Path = DATA_DIR) -> dict:
+    """What the file is, before a mount is chosen. A cartridge adds the bullet clearance, for a typical mount of the suggested kind."""
+    if cartridge_id is None and (load_id or runout_mm is not None or yaw_deg is not None):
+        raise ValueError("a load, runout or yaw needs a cartridge")
     can = open_can(can_path, units, axis, mount_end)
     threads = load_threads(data_dir)
     seats = {}
@@ -386,12 +428,30 @@ def inspect(can_path: Path, units: str = "auto", axis=None, mount_end: str = "au
     start = min((s["seat_z_mm"] for s in seats.values()), default=0.0)
     hub = "1-3/8x24" in seats.get("hub", {}).get("threads", ())
     direct = any(threads[t].major_mm < 20 for t in seats.get("barrel", {}).get("threads", ()))
+    bores = meshes.tight_spots(can.profile, start)
+    spots, clearance = None, None
+    if cartridge_id is not None:
+        seat = seats.get("hub" if hub else "barrel", {}).get("seat_z_mm", 0.0)
+        # The first run of tight bore at the seat is the threaded hole itself.
+        ahead = [s for s in bores if s["from_mm"] > seat + 1]
+        spots = [{"where": f"bore {i}", "z_mm": round(s["z_mm"], 2), "diameter_mm": round(2 * s["radius"], 3)} for i, s in enumerate(ahead, 1)]
+        bullets = bullets_of(load_cartridge(cartridge_id, data_dir), load_id)
+        _centered(spots, max(b.diameter_m for b in bullets) * 500)
+        if hub:
+            mount = generic_mount(threads["1/2x28"], threads["1-3/8x24"])
+            at = seat - mount.seat_offset_mm
+            joints = [barrel_joint(mount.barrel_thread, at, BARREL_BODY_OD_MM), *mount_joints(mount, at)]
+        else:
+            fits = [threads[t] for t in seats.get("barrel", {}).get("threads", ()) if threads[t].major_mm < 20]
+            joints = [barrel_joint(fits[0] if fits else threads["1/2x28"], seat, BARREL_BODY_OD_MM)]
+        clearance = add_worst_case(spots, bullets, Runout(tuple(joints)), yaw_deg, runout_mm, can.length)
     return {
         "file": Path(can_path).name, "units": can.units, "units_sure": can.units_sure, "exit_direction": can.source_axis,
         "mount_end_sure": can.mount_end_sure, "length_mm": round(can.length, 2), "od_mm": round(can.od, 2),
         "rear_hole_mm": round(can.rear_hole_mm, 2), "front_hole_mm": round(can.front_hole_mm, 2), "mount_candidates": seats,
         "suggested_mount": "hub" if hub else "direct" if direct else None,
         "bores": [{"z_mm": round(s["z_mm"], 2), "diameter_mm": round(2 * s["radius"], 2)}
-                  for s in meshes.tight_spots(can.profile, start)],
+                  for s in bores],
+        "bore_clearance": spots, "clearance": clearance,
         "mesh_check": meshes.mesh_check(can.mesh), "notes": [i.message for i in can.issues],
     }

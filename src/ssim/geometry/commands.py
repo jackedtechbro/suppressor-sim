@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ssim.ballistics.data import cartridge_ids
 from ssim.geometry import mesh as meshes
+from ssim.geometry.clearance import DEFAULT_YAW_DEG
 from ssim.geometry.library import (
     DATA_DIR, GENERIC_ADAPTERS, build_mount, form_schema, generic_mount, load_mount, load_threads, read_entries,
 )
@@ -18,12 +19,15 @@ def register(subparsers) -> None:
     commands = geometry.add_subparsers(dest="geometry_command", required=True)
     p = _command(commands, "inspect", _inspect, "Show what a can STL holds: units, bore, mount end, bores and faults.")
     p.add_argument("can", type=Path)
+    p.add_argument("--cartridge", choices=cartridge_ids(), help="also check that this cartridge's bullets clear the bores")
+    p.add_argument("--load", help="check this load's bullet; default: the cartridge's worst")
     _can_arguments(p)
+    _clearance_arguments(p)
 
     p = _command(commands, "prep", _prep, "Write can.stl, barrel.stl and geometry.json. Exits 1 without writing on an error.")
     p.add_argument("can", type=Path, nargs="?", help="leave out for a bare muzzle")
     p.add_argument("--cartridge", required=True, choices=cartridge_ids())
-    p.add_argument("--load", help="check clearance for this load's bullet; default: the cartridge's widest")
+    p.add_argument("--load", help="check clearance for this load's bullet; default: the cartridge's worst")
     p.add_argument("--barrel-length", type=float, metavar="MM", help="breech face to muzzle; default: the cartridge's")
     p.add_argument("--barrel-thread", help="e.g. 1/2x28; default: the mount's")
     p.add_argument("--thread-length", type=float, metavar="MM", help="barrel shoulder to muzzle; default: typical for the thread")
@@ -34,6 +38,7 @@ def register(subparsers) -> None:
     p.add_argument("--seat-z", type=float, metavar="MM", help="where the mount rests on the can, from its rear face")
     p.add_argument("--muzzle-z", type=float, metavar="MM", help="put the muzzle here instead of where the stack does")
     _can_arguments(p)
+    _clearance_arguments(p)
     p.add_argument("--out", type=Path, required=True)
 
     mounts = subparsers.add_parser("mounts", help="threads, adapters and mounts")
@@ -62,13 +67,28 @@ def _can_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
 
 
+def _clearance_arguments(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--runout", type=float, metavar="MM",
+                   help="how far off centre the front of the can sits, per side; default: typical for the mount")
+    p.add_argument("--yaw", type=float, metavar="DEG", help=f"bullet tilt as it leaves the muzzle; default: {DEFAULT_YAW_DEG}")
+
+
+def _print_clearance(spots: list[dict], clearance: dict | None) -> None:
+    for spot in spots:
+        print(f"  {spot['where']:<24} z = {spot['z_mm']:7.2f}  {spot['diameter_mm']:6.2f} mm  centered "
+              f"{spot['clearance_per_side_mm']:+.2f}, worst case {spot['worst_gap_per_side_mm']:+.2f} mm per side  {spot['verdict']}")
+    if clearance:
+        print(f"  worst case: {clearance['verdict']}, with {clearance['yaw_deg']:g} deg of tilt on {clearance['bullet']} "
+              f"and {clearance['runout_at_front_mm']:.2f} mm of runout at the front")
+
+
 def _mount_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("mount")
     p.add_argument("--barrel-thread", help="needed when the mount comes in several")
 
 
 def _inspect(args) -> int:
-    report = inspect(args.can, args.units, args.axis, args.mount_end)
+    report = inspect(args.can, args.units, args.axis, args.mount_end, args.cartridge, args.load, args.runout, args.yaw)
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
@@ -81,6 +101,7 @@ def _inspect(args) -> int:
         print(f"  {name + ' seat':<16} z = {seat['seat_z_mm']} mm, hole {seat['hole_mm']} mm, fits {', '.join(seat['threads']) or 'no known thread'}")
     for bore in report["bores"]:
         print(f"  bore             z = {bore['z_mm']} mm, {bore['diameter_mm']} mm")
+    _print_clearance(report["bore_clearance"] or [], report["clearance"])
     for note in report["notes"]:
         print(f"  note: {note}")
     return 0
@@ -89,7 +110,8 @@ def _inspect(args) -> int:
 def _prep(args) -> int:
     result = prepare(
         args.can, args.cartridge, args.barrel_length, args.mount, args.barrel_thread, args.thread_length, args.load,
-        args.units, args.axis, args.mount_end, args.seat_z, args.muzzle_z, args.barrel_od)
+        args.units, args.axis, args.mount_end, args.seat_z, args.muzzle_z, args.barrel_od,
+        args.runout, args.yaw)
     checks = result.write(args.out) if result.ok else None
     if args.json:
         print(json.dumps({"ok": result.ok, "issues": [vars(i) for i in result.issues], "geometry": result.geometry}, indent=2))
@@ -98,9 +120,7 @@ def _prep(args) -> int:
     print(f"muzzle z = {g['muzzle_z_mm']} mm, barrel shoulder z = {g['barrel_shoulder_z_mm']} mm, front z = {g['front_z_mm']} mm")
     for part in g["mount"]["stack"]:
         print(f"  {part['id']}: {part['barrel_thread']} to {part['can_thread']}, z = {part['barrel_seat_z_mm']} to {part['front_z_mm']} mm")
-    for spot in g["bore_clearance"]:
-        print(f"  {spot['where']:<24} z = {spot['z_mm']:7.2f}  {spot['diameter_mm']:6.2f} mm  "
-              f"{spot['clearance_per_side_mm']:+.2f} mm per side  {spot['status']}")
+    _print_clearance(g["bore_clearance"], g["clearance"])
     if g["estimated"]:
         print(f"  estimated: {', '.join(g['estimated'])}")
     for issue in result.issues:

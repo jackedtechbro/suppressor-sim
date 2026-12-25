@@ -20,7 +20,7 @@ uv run ssim mounts show dead-air-keymo-hub --barrel-thread 5/8x24
 4. **Finds the mount end.** The end whose hole fits the mount thread wins, otherwise the end with the bigger hole. `--mount-end` overrides it.
 5. **Stacks the parts:** barrel shoulder, then each mount, then the can. This sets the muzzle position.
 6. **Joins the mounts to the can** as one watertight body, and makes the barrel: closed breech, open muzzle.
-7. **Checks every bore** the bullet passes after the muzzle. Contact is an error, and less than 0.5 mm per side is a warning.
+7. **Checks every bore** the bullet passes after the muzzle, first with everything centered, then for the [worst case](#bullet-clearance).
 
 z = 0 stays at the **can's** rear face. A mount flange sticks out behind it, so `rear_z_mm` is negative with a HUB mount, and the muzzle can be negative too.
 
@@ -32,6 +32,54 @@ z = 0 stays at the **can's** rear face. A mount flange sticks out behind it, so 
 - **A can with its mount already in the STL** needs no `--mount`. Give the barrel thread only.
 - **Threads are modelled as sealed.** The male thread is a cylinder at its major diameter in a hole at the minor one, so they overlap. If the can's hole is drawn at clearance size, the gap is filled and you get a warning.
 - **The barrel bore** is the circle with the cartridge's bore and groove area, the same area the barrel model pushes on.
+
+## Bullet clearance
+
+Each bore gets two figures.
+
+- **Centered:** `clearance_per_side_mm` and `status`. The bullet flies dead straight down the middle. Contact is an error and stops the export. Less than 0.5 mm per side is a warning.
+- **Worst case:** `worst_gap_per_side_mm` and `verdict`. This takes off two allowances, bullet tilt and runout. `tight` and `fail` are warnings, because they mean the bullet *could* touch, not that it will.
+
+`worst gap = bore radius - swept radius of the tilted bullet - runout at that bore`
+
+The solver still flies the bullet centered and straight. This check doesn't change the flow.
+
+### Bullet tilt
+
+The bullet's real outline is turned about its center of mass, and the swept radius is the furthest any point gets from the axis. A long bullet needs more room than a short one at the same tilt. The center of mass assumes even density. Without `--load`, the cartridge's worst bullet is used.
+
+The default is **1.5 degrees**, an estimate. [Applied Ballistics](https://www.appliedballisticsllc.com/wp-content/uploads/2021/06/BC-Testing.pdf) says rifle bullets typically leave the muzzle with less than 1 degree, and a [published M193 example](http://ffden-2.phys.uaf.edu/212fall2001_web_projects/isaac%20rowland/ballistics/bulletflight/shortr.htm) stays under 2. `--yaw` overrides it. An unstable bullet tilts far more, and this check doesn't cover it.
+
+### Runout
+
+Every joint shifts the parts ahead of it and tips them, so runout grows toward the front. Joints vary independently, so they add as a root sum of squares. That makes the result a likely worst case, not the absolute limit.
+
+| Joint | Shift | Tip | Source |
+|---|---|---|---|
+| Barrel thread (direct thread, and the first joint of any stack) | 0.089 mm | 0.0254 mm across the shoulder | SAAMI Z299.6 limits: thread position .007 in diameter, shoulder square to .0010 in. Estimated for threads SAAMI doesn't cover |
+| Thread adapter to can | 0.089 mm | 0.0254 mm across its flange | Estimate: SAAMI's limits assumed |
+| HUB thread to can | 0.089 mm | 0.0254 mm across its flange | Estimate: no HUB tolerance is published |
+| Quick-detach lock | 0.089 mm | 0.0254 mm across the device | Estimate: no maker publishes repeatability |
+
+These are limits for good machined parts, not averages. The can itself is assumed to have its bores in line with its thread. **A 3D-printed can or a captured insert can be worse**, so measure it.
+
+`--runout` takes a measurement: how far off center the front of the can sits, **per side**, for example with an alignment rod. The default shape is then scaled to match. A dial indicator's total reading is twice this.
+
+As a check, one [gunsmithing guide](https://gunsmithzr.com/knowledge/suppressor-mount-alignment-and-baffle-strike-prevention) allows .010 in total at the can's exit, or 0.13 mm per side. The default for a 178 mm direct-thread can is 0.33 mm, so it is the more cautious of the two.
+
+### Pass, tight or fail
+
+| `verdict` | Worst gap per side |
+|---|---|
+| `pass` | 0.15 mm or more |
+| `tight` | above 0, below 0.15 mm |
+| `fail` | 0 or less |
+
+The 0.15 mm covers what the allowances leave out: a bore cut .005 in small, SAAMI's default tolerance, takes 0.06 mm per side, and fouling or another half degree of tilt takes most of the rest.
+
+It also agrees with common practice. For a 9mm bullet in a 178 mm direct-thread can, a bore .060 in over the bullet, a [usual guideline](https://customsilencercompany.com/SilencerDesignGuide.pdf), passes. One .050 in over, the bottom of the [usual range](https://libertycans.net/suppressor-bore-size), comes out tight.
+
+`ssim geometry inspect --cartridge 9mm-luger` runs the same check before a mount is chosen. It assumes a typical mount of the suggested kind. It numbers bores from the can's seat, while `prep` numbers them from the muzzle, so match them by `z_mm`.
 
 ## Library
 
@@ -80,7 +128,8 @@ All are optional for the solver.
 | `barrel_shoulder_z_mm`, `barrel_body_od_mm` | Where the barrel steps up, and its diameter behind that |
 | `cartridge` | `id`, `bullet_diameter_mm`, and `load` if one was chosen |
 | `mount` | `barrel_thread`, `barrel_thread_length_mm`, `can_seat_z_mm`, and the `stack` from the barrel to the can |
-| `bore_clearance` | For each bore: `where`, `z_mm`, `diameter_mm`, `clearance_per_side_mm`, and `status` (`ok`, `tight` or `contact`) |
+| `bore_clearance` | For each bore: `where`, `z_mm`, `diameter_mm`, `clearance_per_side_mm`, `status` (`ok`, `tight` or `contact`), `runout_mm`, `worst_gap_per_side_mm`, and `verdict` (`pass`, `tight` or `fail`) |
+| `clearance` | The worst bore: `verdict`, `worst_gap_per_side_mm`, `worst_at`, `worst_z_mm`, `centered_gap_per_side_mm`, `tight_below_mm`. What it assumed: `bullet`, `bullet_length_mm`, `yaw_deg`, `yaw_source`, `swept_radius_mm`, `runout_at_front_mm`, `runout_source`, `joints`. The two sources are `default` or `user`. `null` when bare |
 | `estimated` | Inputs that are not exact |
 | `source` | The uploaded file's name and hash, and the units, exit direction and mount end that were found |
 | `warnings` | Messages from prep |

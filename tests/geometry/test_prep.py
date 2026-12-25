@@ -41,7 +41,7 @@ def test_stated_seat_is_exact():
 
 def test_adapter_and_hub_can(hub_can, tmp_path):
     result = prepare(hub_can, "9mm-luger", 406.4, [HUB], "1/2x28", 12.7)
-    assert result.ok and not result.geometry["warnings"]
+    assert result.ok and codes(result) <= {"worst_case_tight", "worst_case_contact"}
     g = result.geometry
     # The barrel shoulder rests on the back of the 5.08 mm flange, and the flange on the can at z = 0.
     assert g["barrel_shoulder_z_mm"] == pytest.approx(-5.08) and g["muzzle_z_mm"] == pytest.approx(-5.08 + 12.7)
@@ -76,7 +76,7 @@ def test_bullet_clearance(hub_can, tmp_path):
     assert not small.ok and "bullet_contact" in codes(small)
     fine = prepare(hub_can, "223-rem", 406.4, ["dead-air-keymo-hub"], "1/2x28")
     # Its long flash hider reaches the first baffle of this short can.
-    assert fine.ok and codes(fine) == {"mount_overlap"}
+    assert fine.ok and codes(fine) - {"worst_case_tight", "worst_case_contact"} == {"mount_overlap"}
     measured = {"base": "dead-air-keymo-hub", "device": {"bore_mm": 9.6}}
     tight = prepare(hub_can, "9mm-luger", 406.4, [measured], "1/2x28")
     assert tight.ok and "tight_bore" in codes(tight)
