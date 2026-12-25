@@ -17,7 +17,7 @@ import trimesh
 from ssim.results import commands
 from ssim.results.flow import section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
-from ssim.results.run import Run
+from ssim.results.run import Run, read_slice
 
 AMBIENT = 101325.0
 MUZZLE, FRONT = 0.012, 0.030
@@ -174,6 +174,54 @@ def test_mid_plane_fields(packed):
         assert np.nanmean(values("mach")) == pytest.approx((2 / (1.4 * AMBIENT)) ** 0.5, rel=0.01)
         assert np.nanmean(values("speed")) == pytest.approx(2**0.5, rel=0.01) and np.nanmean(values("density")) == pytest.approx(1, rel=0.01)
         assert np.nanmax(values("schlieren")) == 0 and np.nanmax(values("pressure")) == pytest.approx(0, abs=1e-3) and np.nanmin(values("gas")) == 1
+
+
+def test_readouts_sound_and_heat(tmp_path):
+    can, bare = make_run(tmp_path / "can", True, 1e3, "bullet"), make_run(tmp_path / "bare", False, 1e4, "bullet")
+    _, m = pack(Run(can), Run(bare))
+    assert not {"live", "sound"} & set(m["results"]) and "heat" not in m["results"]["can"]
+
+    g = json.loads((can / "geometry/geometry.json").read_text()) | {"rear_z_mm": -2.0}
+    (can / "geometry/geometry.json").write_text(json.dumps(g))
+    t = np.linspace(0, 7e-3, 4000)
+
+    def table(name, header, *columns):
+        np.savetxt(can / f"out/{name}.csv", np.column_stack([t, *columns]), delimiter=",", header=f"t_s,{header}", comments="", fmt="%.9g")
+
+    on = np.ones_like(t)
+    table("live", "can_p_max_Pa,can_gas_kg", AMBIENT + 3e6 * on, 1.5e-4 * on)
+    table("chambers", "p_BC,p_B1", AMBIENT + 2e5 * (t > 2e-3), AMBIENT * on)
+    table("exit", "mdot_kg_s,gas_mdot_kg_s", on, np.clip(t - 1.5e-3, 0, None))
+    (can / "out/chambers.json").write_text(json.dumps({"chambers": [{"name": "BC", "z0_m": 0.012, "z1_m": 0.02}, {"name": "B1", "z0_m": 0.02, "z1_m": 0.03}]}))
+    sound = {"spl_1m_dB": 150.1, "spl_1m_dBA": 140.2, "spl_ear_dB": None, "spl_ear_dBA": None, "reaches_1m_ms": 2.9, "crack_1m_dBA": None,
+             "spectrum": {"hz": [500, 630], "dB": [100, 101]}, "traces": {"m1": {"t0_ms": 0, "dt_ms": 0.01, "Pa": [0, 1]}}}
+    for run in (can, bare):
+        (run / "post").mkdir()
+        (run / "post/sound.json").write_text(json.dumps(sound))
+        (run / "post/heat.json").write_text(json.dumps({"total_J": 900, "parts": [{"name": "BC", "J": 900}]}))
+    data, m = pack(Run(can), Run(bare))
+    z, r = zipfile.ZipFile(io.BytesIO(data)), m["results"]
+    live = json.loads(z.read(r["live"]["can"]))
+    assert len(live["t_ms"]) == 1500 and live["t_ms"][0] == -1 and set(live) == {"t_ms", "chambers", "peak_kPa", "gas_g"}
+    assert live["peak_kPa"][5] == pytest.approx(3000) and live["gas_g"][5] == pytest.approx(0.15)
+    first, second = live["chambers"]
+    assert (first["name"], first["z0"], first["z1"], second["z1"]) == ("BC", 14, 22, 32)
+    at = int(np.searchsorted(live["t_ms"], 1.01))
+    assert first["kPa"][at - 10] == pytest.approx(0, abs=1e-6) and first["kPa"][at] == pytest.approx(200)
+    assert r["can"]["gas_exit_ms"] == pytest.approx(0.555, abs=0.003) and "gas_exit_ms" not in r["bare"]
+    assert r["can"]["spl_1m_dBA"] == 140.2 and r["bare"]["spl_ear_dBA"] is None and r["can"]["heat"]["total_J"] == 900 and "heat" not in r["bare"]
+    assert set(r["can"]["sound"]) == {"reaches_1m_ms", "crack_1m_dBA", "spectrum"}
+    assert json.loads(z.read(r["sound"]))["bare"]["m1"]["Pa"] == [0, 1] and {r["sound"], r["live"]["can"]} <= set(m["files"])
+
+
+def test_reads_slices_with_and_without_swirl(tmp_path):
+    for count in (7, 8):
+        box = struct.pack("<5i3d", 5, 2, 9, 0, 11, -0.008, 0.0, 0.001) + np.repeat(np.arange(count, dtype="<f4"), 96).tobytes()
+        path = tmp_path / f"{count}.bin"
+        path.write_bytes(struct.pack("<2d", 1e-3, 0) + box * 7)
+        t, boxes = read_slice(path)
+        assert t == 1e-3 and len(boxes) == 7 and boxes[6]["Y"].shape == (12, 8) and boxes[6]["Y"][0, 0] == 6
+        assert ("v" in boxes[0]) == (count == 8)
 
 
 def test_traces_and_figures(packed):

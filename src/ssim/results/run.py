@@ -9,22 +9,36 @@ from pathlib import Path
 
 import numpy as np
 
-SLICE_FIELDS = ("V", "p", "T", "rho", "u", "w", "Y")
+# Runs with wall friction have the last one.
+SLICE_FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v")
 MODES = ("kit", "bullet")
 
 
 def read_slice(path: Path) -> tuple[float, list[dict]]:
     """Time in s and the mid-plane boxes of every level, arrays as [z, x]."""
     data = Path(path).read_bytes()
+    for count in (8, 7):
+        boxes = _boxes(data, count)
+        if boxes is not None:
+            return float(np.frombuffer(data, "<f8", 1)[0]), boxes
+    raise ValueError(f"{path}: not a mid-plane file")
+
+
+def _boxes(data: bytes, count: int) -> list[dict] | None:
+    """The boxes if each cell holds `count` values, else None. The file doesn't say how many there are."""
     offset, boxes = 16, []
     while offset < len(data):
+        if offset + 44 > len(data):
+            return None
         level, i0, i1, k0, k1 = (int(v) for v in np.frombuffer(data, "<i4", 5, offset))
         x_lo, z_lo, dx = np.frombuffer(data, "<f8", 3, offset + 20)
         ni, nk = i1 - i0 + 1, k1 - k0 + 1
-        values = np.frombuffer(data, "<f4", 7 * ni * nk, offset + 44).reshape(7, nk, ni)
+        if not (0 <= level < 20 and 0 < ni < 1e5 and 0 < nk < 1e5 and 0 < dx < 10) or offset + 44 + 4 * count * ni * nk > len(data):
+            return None
+        values = np.frombuffer(data, "<f4", count * ni * nk, offset + 44).reshape(count, nk, ni)
         offset += 44 + values.nbytes
         boxes.append({"level": level, "x0": x_lo + i0 * dx, "z0": z_lo + k0 * dx, "dx": dx, **dict(zip(SLICE_FIELDS, values))})
-    return float(np.frombuffer(data, "<f8", 1)[0]), boxes
+    return boxes
 
 
 def read_time(path: Path) -> float:

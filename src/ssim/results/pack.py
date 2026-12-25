@@ -11,6 +11,7 @@ import numpy as np
 
 from ssim.geometry.library import load_threads
 from ssim.results.flow import flow_data, triangles
+from ssim.results.live import after_run, gas_exit_ms, live_data
 from ssim.results.plane import plane_data
 from ssim.results.run import Run, check_pair, read_slice
 
@@ -239,6 +240,23 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731
     files = {can_file: stl, "results/flow-can.json": dump(can_flow), "results/flow-bare.json": dump(bare_flow),
              "results/pressure.json": dump(pressure)}
+    extra: dict = {}
+    live = live_data(can)
+    if live:
+        files["results/live-can.json"] = dump(live)
+        extra["live"] = {"can": "results/live-can.json"}
+    leaves = gas_exit_ms(can)
+    if leaves is not None:
+        a["gas_exit_ms"] = leaves
+    traces = {}
+    for key, sample, run in (("can", a, can), ("bare", b, bare)):
+        figures, trace_of = after_run(run)
+        sample |= figures
+        if trace_of:
+            traces[key] = trace_of
+    if traces:
+        files["results/sound.json"] = dump(traces)
+        extra["sound"] = "results/sound.json"
     mount = can.geometry.get("mount")
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
@@ -254,7 +272,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,
         "results": {"same_shape": True, "can": a, "bare": b, "pressure": "results/pressure.json",
-                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}},
+                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}, **extra},
         "solver": solver,
         "files": {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()},
     }

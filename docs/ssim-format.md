@@ -17,6 +17,11 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 | `results.can.side_dB` | The same for the spot 300 mm to the side of the muzzle |
 | `results.can.gpu`, `wall_s`, `cost_usd` | What this run ran on, how long it took, and its cost in dollars at Modal's list prices, before credits |
 | `results.bare.gpu`, `wall_s`, `cost_usd` | The same for the bare run. Several files can share one bare run, so don't add it up across files |
+| `results.can.spl_1m_dB`, `spl_1m_dBA`, `spl_ear_dB`, `spl_ear_dBA` | Peak level 1 m from the muzzle (MIL-STD-1474E) and at the shooter's ear, as numbers. The same four are in `results.bare`. `null` when there is no valid figure |
+| `results.can.sound` | The rest of the [sound figures](#sound). Also in `results.bare` |
+| `results.can.heat` | [Heat into the can](#heat) |
+| `results.can.gas_exit_ms` | When propellant gas first leaves the can: its flow through the exit reaches 1% of its highest |
+| `results.live.can`, `results.sound` | Paths of the files below, when the run has them |
 | `solver.can`, `solver.bare` | The same again with run ID, name, start, end and solver commit |
 | `solver.front_probe` | The probe behind the `front` pressure trace. `r150_a0` is on the bullet's path |
 | `solver.notes` | Anything a reader should know about the figures |
@@ -65,7 +70,7 @@ On y = 0, at the solver's finest cells and over the same box as `vol`. Missing w
 | `temperature` | K | linear |
 | `density` | kg/m³ | log |
 | `mach` | Speed over the local speed of sound | linear |
-| `speed` | m/s, without the part across the cut | linear |
+| `speed` | m/s. Runs without wall friction leave out the part across the cut | linear |
 | `gas` | Share of propellant gas, 0 to 1 | linear |
 | `schlieren` | How sharply density changes, 0 to 1: `1 − exp(−g / 0.15)`, where g is the relative change per mm | linear |
 
@@ -76,6 +81,52 @@ Code 0 is solid. Otherwise `x = (c − 1) / 254`, and the value is `lo + (hi −
 - `sec`: gauge pressure on y = 0 as packed int8 `[time][nx][nz]`, `kPa = 2501^(|c| / 127) − 1` with the sign of c
 - `loops`: outlines of the can and barrel cut near y = 0, as `[x, z, x, z, …]`
 - `barrel`, `can`: packed STL
+
+## Sound
+
+`results.can.sound` and `results.bare.sound`:
+
+| Field | What it is |
+|---|---|
+| `reaches_1m_ms` | When the sound gets to the 1 m spot |
+| `spectrum` | `{ "hz": [500, … 16000], "dB": […] }`, third-octave bands at 1 m |
+| `crack_1m_dBA`, `jet_1m_dBA` | Bullet crack and jet noise at 1 m. `null` when there is none, such as the crack of a subsonic bullet |
+
+`results/sound.json` holds the pressure over time, by run (`can`, `bare`) and spot (`m1`, `ear`): `t0_ms`, `dt_ms` and `Pa`, sound pressure on an even clock.
+
+## Heat
+
+`results.can.heat`:
+
+| Field | What it is |
+|---|---|
+| `total_J` | Heat into the can from one shot |
+| `parts` | `[{ "name": "B1", "J": 210 }]` |
+| `string` | `{ "material": "Inconel 718", "limit_K": 980, "rounds_per_min": 60, "shots": [0, 1, …], "K": [293, …] }`, the hottest part after each shot |
+
+## `results/live-can.json`
+
+The can over time. Any of the four series can be missing.
+
+| Field | What it is |
+|---|---|
+| `t_ms` | One time per sample, rising, not evenly spaced. It starts before 0 in bullet runs |
+| `peak_kPa` | Highest pressure anywhere in the can, above the outside air |
+| `gas_g` | Propellant gas held in the can |
+| `front_K` | Temperature of the gas flowing out at the front cap. The outside air's while nothing flows out |
+| `force_N` | Force on the can, plus toward the target |
+| `chambers` | `[{ "name": "BC", "z0": 14, "z1": 44, "kPa": […] }]` from the back: `BC`, then `B1` … `Bn`. Average pressure above the outside air, one value per time |
+
+Bullet travel is in `solver.bullet`.
+
+## Files the pack reads
+
+Besides what the solver writes to `out/`, sound and heat come from two optional files in the run folder, written after the run:
+
+- `post/sound.json`: the four `spl_…` figures and the fields of `sound`, all at the top level, plus `traces`: `{ "m1": { "t0_ms", "dt_ms", "Pa" }, "ear": { … } }`
+- `post/heat.json`: the fields of `heat`
+
+Their times are already in ms after the bullet leaves the barrel.
 
 ## `results/pressure.json`
 

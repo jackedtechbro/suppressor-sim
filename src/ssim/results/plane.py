@@ -19,6 +19,11 @@ FIELDS = {
 SCHLIEREN_PER_MM = 0.15
 
 
+def speed(box: dict) -> np.ndarray:
+    """With the part across the cut, for runs that save it."""
+    return np.sqrt(box["u"] ** 2 + box["w"] ** 2 + box.get("v", 0) ** 2)
+
+
 def mach(run: Run, box: dict) -> np.ndarray:
     """Speed over the local speed of sound, in the solver's mix of air and Noble-Abel propellant gas."""
     def constant(name: str, side: str, key: str, usual: float) -> float:
@@ -31,7 +36,7 @@ def mach(run: Run, box: dict) -> np.ndarray:
     heat = (1 - y) * air[1] / (air[0] - 1) + y * gas[1] / (gas[0] - 1)
     gamma = 1 + ((1 - y) * air[1] + y * gas[1]) / heat
     free = 1 - y * constant("b_gas", "gas", "covolume_m3_per_kg", 0) * rho
-    return np.hypot(box["u"], box["w"]) / np.sqrt(gamma * np.maximum(box["p"], 1) / (rho * free))
+    return speed(box) / np.sqrt(gamma * np.maximum(box["p"], 1) / (rho * free))
 
 
 def schlieren(box: dict) -> np.ndarray:
@@ -70,7 +75,7 @@ def plane_data(run: Run) -> dict | None:
             if not len(rows) or not len(columns):
                 continue
             found = {"pressure": (b["p"] - run.ambient_Pa) / 1e3, "temperature": b["T"], "density": b["rho"], "mach": mach(run, b),
-                     "speed": np.hypot(b["u"], b["w"]), "gas": b["Y"], "schlieren": schlieren(b)}
+                     "speed": speed(b), "gas": b["Y"], "schlieren": schlieren(b)}
             here, solid = np.ix_(k[rows], i[columns]), b["V"] <= 0
             for m, name in enumerate(FIELDS):
                 out[m, n][np.ix_(columns, rows)] = np.where(solid, np.nan, found[name])[here].T
