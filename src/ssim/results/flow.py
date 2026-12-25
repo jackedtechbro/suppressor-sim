@@ -92,10 +92,16 @@ def solid_grid(tris: np.ndarray, low: np.ndarray, high: np.ndarray, cell: float)
     return np.cumsum(turns[:, :, :-1], 2) > 0
 
 
+def lead_in(run: Run, fields: list) -> list:
+    """The frames up to the start of the clock: all of them with a bullet, which is still in the barrel then, else the last."""
+    before = [f for f in fields if f[0] <= 1e-9]
+    return before if run.mode == "bullet" else before[-1:]
+
+
 def volume(run: Run, fields: list, can_radius: float | None) -> dict:
-    """Velocity on the solver's own grid at every saved frame from the start of the clock to VOLUME_END_MS."""
+    """Velocity on the solver's own grid at every saved frame up to VOLUME_END_MS, with the bullet's last stretch of barrel."""
     last = min(fields, key=lambda f: abs(f[0] * 1e3 - VOLUME_END_MS))[0]
-    chosen = [f for f in fields if -1e-9 <= f[0] <= last]
+    chosen = [f for f in fields if (run.mode == "bullet" or f[0] >= -1e-9) and f[0] <= last]
     if len(chosen) > MAX_FRAMES:
         chosen = [chosen[i] for i in np.linspace(0, len(chosen) - 1, MAX_FRAMES).round().astype(int)]
     frames = []
@@ -122,8 +128,7 @@ def volume(run: Run, fields: list, can_radius: float | None) -> dict:
 
 def mid_plane(run: Run, fields: list) -> dict:
     """Gauge pressure as [time, x, z] on y = 0, up to the end of the section view."""
-    before = [f for f in fields if f[0] <= 1e-9][-1:]
-    kept = before + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
+    kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
     if len(kept) < 2:
         raise ValueError(f"{run.path}: fewer than two 3D field files in the first {SECTION_END_MS:g} ms")
     planes = []
@@ -157,7 +162,7 @@ def pressure_section(plane: dict, shift: float) -> dict:
 
 def gas_paths(run: Run, fields: list, seeds: int = SEEDS) -> dict:
     """Follow gas through the changing 3D flow. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, y in 0.01 mm."""
-    kept = [f for f in fields if f[0] <= 1e-9][-1:] + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
+    kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
     t, read = np.array([f[0] for f in kept]), [read_field(path) for _, path in kept]
     corner, h = read[0][:2]
     first = np.asarray(corner) + h / 2
@@ -214,11 +219,11 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS) -> dict:
     n = seeds // 2
     r, turn = 0.93 * run.geometry["barrel_bore_mm"] / 2e3 * np.sqrt(rng.random(n)), 2 * np.pi * rng.random(n)
     at = np.stack([r * np.cos(turn), r * np.sin(turn), np.full(n, first[2] + h)])
-    start = np.sort(rng.random(n) ** 1.35 * end * 0.92)
+    start = np.sort(t[0] + rng.random(n) ** 1.35 * (end * 0.92 - t[0]))
     i = (rng.random(400 * n) ** 1.3 * size[0] * 0.95).astype(int)
     spots = np.stack([rng.integers(0, m, len(i)) for m in size[1:]])
     speed = np.linalg.norm(flow[(slice(None), i, *spots)], axis=0) * ~in_wall(first[:, None] + h * spots)
-    moving = np.flatnonzero((t[i] >= 0) & (rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1)))[:seeds - n]
+    moving = np.flatnonzero((rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1)))[:seeds - n]
     at = np.hstack([at, first[:, None] + h * spots[:, moving]])
     start = np.r_[start, t[i[moving]]]
     life = np.where(np.arange(len(start)) < n, 0.0011, 0.0005)

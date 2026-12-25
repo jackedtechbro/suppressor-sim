@@ -135,18 +135,20 @@ def test_flow_passes_the_app_rules(packed):
     for run in ("can", "bare"):
         flow = json.loads(z.read(m["results"]["flow"][run]))
         v, s, paths = flow["vol"], flow["sec"], flow["paths"]
-        assert np.allclose(v["times"], np.arange(0, 5.01, 0.25)) and len(v["u"]) == 21
+        # With a bullet, the flow starts while it is still in the barrel.
+        first = -1 if mode == "bullet" else 0
+        assert np.allclose(v["times"], np.arange(first, 5.01, 0.25)) and len(v["u"]) == len(v["times"])
         for text in v["u"]:
             u = unpacked(text).reshape(3, v["nz"], v["n"], v["n"])
             speed = (u[2][u[2] != -128] / 127) ** 2 * v["max"]
             assert np.allclose(speed, 400, rtol=0.02)
         p = unpacked(s["p"]).reshape(len(s["times"]), s["nx"], s["nz"])
-        assert s["times"][0] == 0 and s["times"][-1] == 3
-        middle = 2501 ** (p[0, s["nx"] // 2, 2] / 127) - 1
+        assert s["times"][0] == first and s["times"][-1] == 3
+        middle = 2501 ** (p[s["times"].index(0), s["nx"] // 2, 2] / 127) - 1
         assert middle == pytest.approx(500 * (np.exp(-1) if mode == "bullet" else 1), rel=0.05)
         rows = unpacked(paths["d"], "<i2").reshape(-1, 5)
         assert len(rows) == sum(paths["n"]) > 0 and min(paths["n"]) >= 6
-        assert rows[:, 2].min() >= 0 and rows[:, 2].max() <= 30000
+        assert rows[:, 2].min() >= first * 1e4 and rows[:, 2].max() <= 30000
         assert np.allclose(rows[:, 3] / 20, 400, atol=1)
         # The gas fills the round bore, so paths spread as far in y as in x, and none is in the metal.
         assert np.ptp(rows[:, 4]) == pytest.approx(np.ptp(rows[:, 0]), rel=0.1) and np.ptp(rows[:, 4]) > 600

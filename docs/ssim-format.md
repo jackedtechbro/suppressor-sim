@@ -49,7 +49,7 @@ y comes last because files packed before it existed hold 0 there: their paths ar
 
 ### `vol`: velocity in 3D
 
-- `times`: one per frame, up to 100. Every saved frame from 0 to 5 ms, not evenly spaced: use the times
+- `times`: one per frame, up to 100. Every saved frame up to 5 ms, not evenly spaced. A run with a bullet starts below 0, with the bullet still in the barrel: use the times
 - `u`: one packed int8 array per frame, `[3][nz][n][n]` for x, y, z velocity, then z, y, x position. −128 is solid; otherwise the speed is `sign(c) · (c / 127)² · max` in m/s
 - `n`, `nz`, `h`: cells across, cells along, cell size
 - `R`, `z0`: x and y run from −R to R, and z starts at z0, at cell centres
@@ -61,7 +61,7 @@ Runs since 25 December 2026 save a frame every 0.05 ms for the first 3 ms, then 
 On y = 0, at the solver's finest cells and over the same box as `vol`. Missing when the run saved no mid-plane files.
 
 - `nx`, `nz`, `h`, `x0`, `z0`: cells across, cells along, cell size, and the centre of the first cell. The can and bare runs can have different cells
-- `times`: one per frame, not evenly spaced. The first can be just before 0
+- `times`: one per frame, not evenly spaced. A run with a bullet starts below 0, like `vol`; others can start just before 0
 - `fields`: each has `lo`, `hi`, `scale` and `d`, packed uint8 `[time][nx][nz]`
 
 | Field | What it is | Scale |
