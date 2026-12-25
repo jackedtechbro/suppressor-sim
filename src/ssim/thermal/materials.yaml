@@ -1,0 +1,109 @@
+# Conductivity and specific heat are [temperature in K, value] pairs; between them is a straight line, beyond them the last value.
+# limit_K is where to stop shooting. `estimated` lists the fields without a published source.
+ti64:
+  name: Titanium Ti-6Al-4V
+  density: 4420
+  conductivity: [[293, 6.6], [588, 10.6], [923, 17.5]]
+  specific_heat: [[293, 580], [698, 670], [1143, 930]]
+  emissivity: 0.6
+  limit_K: 700
+  limit_reason: A suppressor maker's service limit, 427 °C, above which particles erode it
+  estimated: [emissivity]
+  sources: [timet, cat]
+ti64_lpbf:
+  name: Titanium Ti64, printed
+  density: 4400
+  conductivity: [[293, 6.6], [588, 10.6], [923, 17.5]]
+  specific_heat: [[293, 580], [698, 670], [1143, 930]]
+  emissivity: 0.6
+  limit_K: 700
+  limit_reason: A maker's service limit for printed titanium suppressors, 427 °C
+  estimated: [emissivity, conductivity, specific_heat]
+  sources: [eos_ti64, timet, cat]
+ss174:
+  name: 17-4 PH stainless, H900
+  density: 7806
+  conductivity: [[422, 17.9], [533, 19.5], [733, 22.5], [755, 22.6]]
+  specific_heat: [[293, 460]]
+  emissivity: 0.6
+  limit_K: 755
+  limit_reason: Its own hardening temperature, 482 °C, above which it softens for good
+  estimated: [emissivity]
+  sources: [upm_174, cliffs_174]
+ss316:
+  name: 316 stainless
+  density: 7890
+  conductivity: [[293, 14.6]]
+  specific_heat: [[293, 450], [366, 485]]
+  emissivity: 0.6
+  limit_K: 922
+  limit_reason: Yield strength is down to about half at 649 °C, and falls fast beyond
+  estimated: [emissivity]
+  sources: [outokumpu_316, ati_316]
+ss316l_lpbf:
+  name: 316L stainless, printed
+  density: 7980
+  conductivity: [[293, 16.0]]
+  specific_heat: [[293, 450], [366, 485]]
+  emissivity: 0.6
+  limit_K: 922
+  limit_reason: As wrought 316L, which keeps about half its yield strength at 649 °C
+  estimated: [emissivity, specific_heat, limit_K]
+  sources: [eos_316l, renishaw_316l, ati_316]
+in718:
+  name: Inconel 718, aged
+  density: 8220
+  conductivity: [[294, 11.4], [366, 12.6], [477, 14.4], [600, 16.2], [710, 17.9], [811, 19.6], [922, 21.4], [1033, 23.2], [1144, 25.0]]
+  specific_heat: [[294, 435]]
+  emissivity: 0.65
+  limit_K: 867
+  limit_reason: A suppressor maker's service limit, 594 °C, above which it wears and oxidises
+  estimated: []
+  sources: [special_metals_718, greene_718, cat]
+in718_lpbf:
+  name: Inconel 718, printed and aged
+  density: 8220
+  conductivity: [[294, 11.4], [366, 12.6], [477, 14.4], [600, 16.2], [710, 17.9], [811, 19.6], [922, 21.4], [1033, 23.2], [1144, 25.0]]
+  specific_heat: [[294, 435]]
+  emissivity: 0.65
+  limit_K: 867
+  limit_reason: A maker's service limit for printed Inconel suppressors, 594 °C
+  estimated: [density, conductivity, specific_heat]
+  sources: [special_metals_718, greene_718, cat]
+al7075:
+  name: Aluminium 7075-T6
+  density: 2800
+  conductivity: [[293, 131]]
+  specific_heat: [[373, 962]]
+  emissivity: 0.8
+  limit_K: 422
+  limit_reason: Yield strength is down to about half after a long soak at 149 °C
+  estimated: [emissivity]
+  sources: [nasa_7075, naca_1419]
+pa6cf:
+  name: PA6-CF plastic, printed
+  density: 1110
+  conductivity: [[293, 0.5]]
+  specific_heat: [[293, 1500]]
+  emissivity: 0.9
+  limit_K: 446
+  limit_reason: Its heat deflection temperature under load, 173 °C
+  estimated: [conductivity, specific_heat, emissivity]
+  sources: [tinmorry, polymaker]
+
+sources:
+  timet: { title: TIMETAL 6-4 datasheet TMC-0150, table 2, url: "https://www.timet.com/documents/datasheets/alpha-and-beta-alloys/timetal-6-4.pdf" }
+  cat: { title: "Combat Application Technologies, ALLEYCAT 556 training manual, material warnings", url: "https://specterscat.com/wp-content/uploads/2026/07/ALLEYCAT_Training-Manual_556_QD.pdf" }
+  eos_ti64: { title: EOS Titanium Ti64 Grade 5 datasheet, density, url: "https://www.eos.info/var/assets/05-datasheet-images/Assets_MDS_Metal/EOS_Titanium_Ti64_Grade5/material_datasheet_eos_titanium_ti64_grade5_en_web.pdf" }
+  upm_174: { title: United Performance Metals 17-4 PH datasheet, url: "https://www.upmet.com/sites/default/files/products/datasheet/17-4-ph-datasheet.pdf" }
+  cliffs_174: { title: "ARMCO 17-4 PH datasheet, table 1 (hardening temperatures)", url: "https://www.aksteel.nl/files/downloads/clf_datasheet_armco_17-4_ph_pdb_euro_102022_89.pdf" }
+  outokumpu_316: { title: Outokumpu 316/316L datasheet 1087EN, url: "https://irp.cdn-website.com/3f9752a2/files/uploaded/316-OUT-Data-Sheet.pdf" }
+  ati_316: { title: "ATI 316/316L datasheet, conductivity, specific heat and elevated-temperature tables", url: "https://www.atimaterials.com/Products/Documents/datasheets/stainless-specialty-steel/austenitic/ati_316_316l_317_317l_tds_en1.pdf" }
+  eos_316l: { title: "EOS StainlessSteel 316L FlexLine datasheet, density", url: "https://www.eos.info/var/assets/03_system-related-assets/material-related-contents/metal-materials-and-examples/metal-material-datasheet/stainlesssteel/ss-316l_9011-0032_m100_material_data_sheet_flexline_06-22_en.pdf" }
+  renishaw_316l: { title: "Renishaw RenAM 500 316L datasheet, conductivity", url: "https://www.renishaw.com/resourcecentre/download/data-sheet-renam-500-series-stainless-steel-316l-14404-material-data-sheet--138902" }
+  special_metals_718: { title: "Special Metals INCONEL 718 bulletin SMC-045, tables 2 and 5", url: "https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf" }
+  greene_718: { title: "Greene & Finfrock, Brookhaven: emissivity 0.65 at 300 °C once oxidised at 1000 °C", url: "https://www.osti.gov/servlets/purl/750781" }
+  nasa_7075: { title: NASA Materials Data Handbook 7075, url: "https://ntrs.nasa.gov/api/citations/19720022809/downloads/19720022809.pdf" }
+  naca_1419: { title: "NACA TM 1419: 46 to 64 % of the original yield strength after 100 h at 300 °F", url: "https://ntrs.nasa.gov/api/citations/20040035594/downloads/20040035594.pdf" }
+  tinmorry: { title: TINMORRY PA6-CF datasheet, density, url: "https://github.com/TINMORRY/TDS" }
+  polymaker: { title: Polymaker FIBERON PA6-CF20 datasheet V1.1, heat deflection temperature, url: "https://fiberon.polymaker.com/wp-content/uploads/TDS_FIBERON-PA6-CF20_V1.1_EN.pdf" }

@@ -3,6 +3,7 @@ import sys
 from collections.abc import Sequence
 
 from ssim import __version__
+from ssim.acoustics import commands as acoustics
 from ssim.ballistics import commands as ballistics
 from ssim.cloud import commands as cloud
 from ssim.geometry import commands as geometry
@@ -20,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     geometry.register(subparsers)
     cloud.register(subparsers)
     results.register(subparsers)
+    acoustics.register(subparsers)
     return parser
 
 
