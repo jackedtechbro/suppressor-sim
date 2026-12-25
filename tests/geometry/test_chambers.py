@@ -46,6 +46,7 @@ def test_side_openings(tmp_path):
     wide = can(tube(39, 43, 3).translate([10, 0, 0]))
     g = prepare(write(wide, tmp_path / "wide.stl"), "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12, seat_z=0).geometry
     assert [c["open_to"] for c in g["chambers"]] == [["B1"], ["BC"], []]
+    assert g["chambers"][0]["openings"] == [{"to": "B1", "area_mm2": pytest.approx(area(3), rel=0.1)}]
     thin = can(tube(39, 43, 14.5, 12.5))
     # The gap cuts the middle of the washer loose, so spokes hold it.
     thin += tube(39.9, 42.1, 15.5, 5) ^ (tube(30, 50, 1.5).rotate([90, 0, 0]).translate([0, 50, 41]))
@@ -53,12 +54,17 @@ def test_side_openings(tmp_path):
     assert [c["open_to"] for c in g["chambers"]] == [[], [], []]
     assert g["chamber_passages"] and sum(p["volume_mm3"] for p in g["chamber_passages"]) < area(14.5, 12.5) * 2.5
     assert all(p["connects"] == ["BC", "B1"] for p in g["chamber_passages"])
+    # Two 3 mm spokes block part of the 2 mm gap.
+    for to in ("BC", "B1"):
+        total = sum(o["area_mm2"] for p in g["chamber_passages"] for o in p["openings"] if o["to"] == to)
+        assert total == pytest.approx(area(14.5, 12.5) - 2 * 3 * 2, rel=0.1)
 
 
 def test_vent_opens_to_the_outside(tmp_path):
     g = prepare(write(can(tube(90, 101, 3).translate([10, 0, 0])), tmp_path / "can.stl"), "9mm-luger", 406.4,
                 barrel_thread="1/2x28", thread_length_mm=12, seat_z=0).geometry
     assert [c["open_to"] for c in g["chambers"]] == [[], [], ["outside"]]
+    assert g["chambers"][2]["openings"] == [{"to": "outside", "area_mm2": pytest.approx(area(3), rel=0.1)}]
 
 
 def test_examples():
