@@ -57,6 +57,19 @@ Runs since 25 December 2026 save a frame every 0.05 ms for the first 3 ms, then 
 - `loops`: outlines of the can and barrel cut near y = 0, as `[x, z, x, z, …]`
 - `barrel`, `can`: packed STL
 
+## `results/plane-can.json` and `results/plane-bare.json`
+
+The gas on the cut through the bore (y = 0), at the solver's finest cells and over the same box as the 3D fields. `results.plane` in the manifest names the files. It is missing or empty when there are none.
+
+- `nx`, `nz`, `h`, `x0`, `z0`: cells across, cells along, cell size, and the centre of the first cell. The can and bare files can have different cells
+- `times`: one per frame, not evenly spaced. The first can be just before 0
+- `fields`: `p` (absolute, kPa), `T` (K), `rho` (kg/m³), `mach`, `u` and `w` (velocity across and along, m/s), `Y` (share of propellant gas, 0 to 1). Each has `unit`, `scale`, `min`, `max` and `d`, packed uint8 `[time][nx][nz]`
+
+Code 0 is solid. For the rest, with `a = (c - 1) / 254`:
+
+- `linear`: `min + a · (max - min)`
+- `log`: `min · (max / min)^a`
+
 ## `results/pressure.json`
 
 `can` and `bare`, each with `front`, `angle` and `side`: `peak` in kPa over the whole run and 420 samples `kPa` on a square-root clock over 5 ms.

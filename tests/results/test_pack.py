@@ -156,6 +156,25 @@ def test_flow_passes_the_app_rules(packed):
         assert bool(flow["loops"]["can"]) == (run == "can")
 
 
+def test_mid_plane_fields(packed):
+    _, m, z, mode = packed
+    for run in ("can", "bare"):
+        plane = json.loads(z.read(m["results"]["plane"][run]))
+        shape = len(plane["times"]), plane["nx"], plane["nz"]
+        assert 0 <= plane["times"][1] <= 0.25 and plane["times"][-1] == pytest.approx(5) and plane["h"] == 1.5
+
+        def values(name):
+            f = plane["fields"][name]
+            c = unpacked(f["d"], np.uint8).reshape(shape)
+            a = np.where(c == 0, np.nan, (c - 1.0) / 254)
+            return f["min"] * (f["max"] / f["min"]) ** a if f["scale"] == "log" else f["min"] + a * (f["max"] - f["min"])
+
+        # The made-up slices hold 1 for everything but pressure and temperature.
+        assert np.nanmean(values("p")) == pytest.approx(101.325, rel=0.03) and np.nanmax(values("T")) == pytest.approx(900 if mode == "kit" else 596, rel=0.01)
+        gamma, heat = 1.4, 2
+        assert np.nanmean(values("mach")) == pytest.approx((heat / (gamma * AMBIENT)) ** 0.5, rel=0.03)
+
+
 def test_traces_and_figures(packed):
     _, m, z, _ = packed
     pressure = json.loads(z.read(m["results"]["pressure"]))

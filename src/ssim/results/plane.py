@@ -1,0 +1,70 @@
+"""The gas on the cut through the bore, at the solver's finest cells. Lengths in mm, times in ms after the bullet leaves."""
+
+import numpy as np
+
+from ssim.results.flow import VOLUME_END_MS, packed
+from ssim.results.run import Run, read_field, read_slice
+
+# Name: unit, scale, and the range the scale covers. None takes the largest value in the run.
+FIELDS = {
+    "p": ("kPa", "log", 20, None),
+    "T": ("K", "linear", 0, None),
+    "rho": ("kg/m3", "log", 0.02, None),
+    "mach": ("", "linear", 0, None),
+    "u": ("m/s", "linear", None, None),
+    "w": ("m/s", "linear", None, None),
+    "Y": ("", "linear", 0, 1),
+}
+
+
+def mach(run: Run, box: dict) -> np.ndarray:
+    """Speed over the local speed of sound, in the solver's mix of air and Noble-Abel propellant gas."""
+    def constant(name: str, side: str, key: str, usual: float) -> float:
+        given = run.inputs.get(f"gas.{name}")
+        return float(given[0]) if given else run.handoff.get(side, {}).get(key, usual)
+
+    air = constant("gamma_air", "air", "gamma", 1.4), constant("R_air", "air", "R_J_per_kgK", 287.05)
+    gas = constant("gamma_gas", "gas", "gamma", 1.4), constant("R_gas", "gas", "R_J_per_kgK", 287.05)
+    y, rho = box["Y"], np.maximum(box["rho"], 1e-6)
+    heat = (1 - y) * air[1] / (air[0] - 1) + y * gas[1] / (gas[0] - 1)
+    gamma = 1 + ((1 - y) * air[1] + y * gas[1]) / heat
+    free = 1 - y * constant("b_gas", "gas", "covolume_m3_per_kg", 0) * rho
+    return np.hypot(box["u"], box["w"]) / np.sqrt(gamma * np.maximum(box["p"], 1) / (rho * free))
+
+
+def coded(values: np.ndarray, unit: str, scale: str, low: float | None, high: float | None) -> dict:
+    """uint8: 0 is solid, 1 to 255 run from low to high."""
+    if high is None:
+        high = float(f"{np.nanmax(np.abs(values)):.4g}") * 1.001
+    if low is None:
+        low = -high
+    at = np.log(np.maximum(values, low) / low) / np.log(high / low) if scale == "log" else (values - low) / (high - low)
+    code = np.where(np.isnan(values), 0, 1 + np.round(np.clip(np.nan_to_num(at), 0, 1) * 254)).astype(np.uint8)
+    return {"unit": unit, "scale": scale, "min": low, "max": round(high, 4), "d": packed(code.tobytes())}
+
+
+def plane_data(run: Run) -> dict | None:
+    """Every saved mid-plane from the start of the clock to VOLUME_END_MS, over the same box as the 3D fields."""
+    slices, fields = run.files("slice"), run.files("field")
+    last = min((abs(t * 1e3 - VOLUME_END_MS), t) for t, _ in slices)[1] if slices else 0
+    kept = [f for f in slices if f[0] <= 1e-9][-1:] + [f for f in slices if 1e-9 < f[0] <= last]
+    if not kept or not fields:
+        return None
+    corner, wide, box = read_field(fields[0][1])
+    h = min(b["dx"] for b in read_slice(kept[0][1])[1])
+    nx, nz = (round(n * wide / h) for n in (box.shape[3], box.shape[1]))
+    x, z = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(nz) + 0.5)
+    out = np.full((len(FIELDS), len(kept), nx, nz), np.nan, np.float32)
+    for n, (_, path) in enumerate(kept):
+        for b in sorted(read_slice(path)[1], key=lambda b: b["level"]):
+            k, i = (np.floor((at - b[start]) / b["dx"]).astype(int) for at, start in ((z, "z0"), (x, "x0")))
+            rows, columns = np.flatnonzero((k >= 0) & (k < b["p"].shape[0])), np.flatnonzero((i >= 0) & (i < b["p"].shape[1]))
+            if not len(rows) or not len(columns):
+                continue
+            cut = {name: b[name][np.ix_(k[rows], i[columns])].T for name in ("V", "p", "T", "rho", "u", "w", "Y")}
+            found = cut | {"p": cut["p"] / 1e3, "mach": mach(run, cut)}
+            for m, name in enumerate(FIELDS):
+                out[m, n][np.ix_(columns, rows)] = np.where(cut["V"] > 0, found[name], np.nan)
+    return {"nx": nx, "nz": nz, "x0": round(x[0] * 1e3, 4), "z0": round((z[0] + run.shift) * 1e3, 4), "h": round(h * 1e3, 5),
+            "times": [round(t * 1e3, 3) + 0.0 for t, _ in kept],
+            "fields": {name: coded(out[m], *how) for m, (name, how) in enumerate(FIELDS.items())}}

@@ -11,6 +11,7 @@ import numpy as np
 
 from ssim.geometry.library import load_threads
 from ssim.results.flow import flow_data, triangles
+from ssim.results.plane import plane_data
 from ssim.results.run import Run, check_pair, read_slice
 
 MIME, FORMAT = "application/x-ssim", "ssim/1"
@@ -234,6 +235,12 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731
     files = {can_file: stl, "results/flow-can.json": dump(can_flow), "results/flow-bare.json": dump(bare_flow),
              "results/pressure.json": dump(pressure)}
+    planes = {}
+    for k, run in (("can", can), ("bare", bare)):
+        plane = plane_data(run)
+        if plane:
+            planes[k] = f"results/plane-{k}.json"
+            files[planes[k]] = dump(plane)
     mount = can.geometry.get("mount")
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
@@ -249,7 +256,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
                 "read_thread": setup["thread"] if named else None, "built_in": True},
         "setup": setup,
         "results": {"same_shape": True, "can": a, "bare": b, "pressure": "results/pressure.json",
-                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}},
+                    "flow": {"can": "results/flow-can.json", "bare": "results/flow-bare.json"}, "plane": planes},
         "solver": solver,
         "files": {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()},
     }
