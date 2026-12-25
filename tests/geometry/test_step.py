@@ -1,5 +1,6 @@
 import json
 
+import manifold3d as m3
 import numpy as np
 import pytest
 from OCP.BRep import BRep_Builder
@@ -82,6 +83,16 @@ def test_loose_surfaces_are_sewn(tmp_path):
 def test_separate_pieces_are_reported(tmp_path):
     path = write(tmp_path / "two.step", [tube(0, 150, 18, 5), tube(60, 70, 30, 25)])
     assert any("don't touch" in n for n in inspect(path)["notes"])
+
+
+def test_pieces_with_cavities_are_counted():
+    def hollow(x):
+        ball = meshes.from_solid(m3.Manifold.sphere(10, 32).translate([x, 0, 0]))
+        void = meshes.from_solid(m3.Manifold.sphere(5, 32).translate([x, 0, 0]))
+        return [ball.triangles, void.triangles[:, ::-1]]
+    triangles = np.concatenate(hollow(0) + hollow(50))
+    mesh = meshes.repair(meshes.Mesh(triangles.reshape(-1, 3), np.arange(3 * len(triangles)).reshape(-1, 3)))
+    assert meshes.outer_pieces(mesh) == 2
 
 
 def test_versions_of_one_part_are_reported(tmp_path):

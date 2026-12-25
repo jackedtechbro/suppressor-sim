@@ -11,6 +11,7 @@ from ssim.geometry.library import (
     DATA_DIR, GENERIC_ADAPTERS, build_mount, form_schema, generic_mount, load_mount, load_threads, read_entries,
 )
 from ssim.geometry.prep import BARREL_BODY_OD_MM, inspect, prepare
+from ssim.geometry.section import AXES, EXITS, read_section
 from ssim.geometry.solids import mount_solid
 
 
@@ -39,6 +40,16 @@ def register(subparsers) -> None:
     p.add_argument("--muzzle-z", type=float, metavar="MM", help="put the muzzle here instead of where the stack does")
     _can_arguments(p)
     _clearance_arguments(p)
+    p.add_argument("--out", type=Path, required=True)
+
+    p = _command(commands, "section", _section, "Turn a half-section drawing (PNG, JPG or SVG) into section.stl and section.json.")
+    p.add_argument("drawing", type=Path)
+    p.add_argument("--length", type=float, metavar="MM", help="the can's overall length; sets the scale")
+    p.add_argument("--od", type=float, metavar="MM", help="the can's outside diameter; sets the scale, or finds the axis when the length is given too")
+    p.add_argument("--axis", default="auto", help=f"where the bore's center line is, with the exit to the right: {', '.join(AXES)} or a pixel row")
+    p.add_argument("--exit", choices=EXITS, default="right", help="which side of the drawing the bullet leaves by")
+    p.add_argument("--invert", action="store_true", help="the metal is lighter than the background")
+    p.add_argument("--json", action="store_true")
     p.add_argument("--out", type=Path, required=True)
 
     mounts = subparsers.add_parser("mounts", help="threads, adapters and mounts")
@@ -137,6 +148,20 @@ def _prep(args) -> int:
     if checks:
         print(f"wrote {args.out}: " + ", ".join(f"{k}.stl {c['triangles']} triangles, {c['open_edges']} open edges" for k, c in checks.items()))
     return 0 if result.ok else 1
+
+
+def _section(args) -> int:
+    section = read_section(args.drawing, args.length, args.od, args.axis, args.exit, args.invert)
+    check = section.write(args.out)
+    if args.json:
+        print((args.out / "section.json").read_text(), end="")
+        return 0
+    print(f"{args.drawing.name}: {section.length_mm:.2f} mm long, {section.od_mm:.2f} mm wide, {section.bore_mm:.2f} mm bore, "
+          f"{section.mm_per_pixel:.3f} mm per pixel")
+    for note in section.notes:
+        print(f"warning: {note}")
+    print(f"wrote {args.out}: section.stl {check['triangles']} triangles, {check['open_edges']} open edges, and section.json")
+    return 0
 
 
 def _rows() -> list[dict]:

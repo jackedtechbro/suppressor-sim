@@ -36,6 +36,44 @@ z = 0 stays at the **can's** rear face. A mount flange sticks out behind it, so 
 
 The reader is OpenCascade, through `cadquery-ocp-novtk`. It is the kernel most open CAD tools use, joins solids exactly and knows the file's units. gmsh reads STEP with the same kernel but is GPL, and `cascadio` only converts, without joining. Full CadQuery adds a modelling layer that isn't needed here.
 
+## Section drawings
+
+`ssim geometry section` turns a drawing of a can cut in half lengthwise into a revolved solid. It is meant for the quick 2D mode, and `prep` takes the STL like any other can.
+
+```sh
+uv run ssim geometry section drawing.png --length 178 --od 38 --out runs/job/section
+uv run ssim geometry prep runs/job/section/section.stl --cartridge 9mm-luger --barrel-thread 1/2x28 --out runs/job/geometry
+```
+
+### Rules for the drawing
+
+- **PNG, JPG or SVG.** An SVG is drawn 3000 pixels wide. Bigger images are reduced to 6000 pixels.
+- **Fill the cut metal with one solid dark color** on a light, plain background. Hatching, outlines without a fill, gradients and photos don't work. `--invert` is for light metal on a dark background.
+- **Draw only the can.** Remove dimensions, labels, the barrel and the bullet. A thin line along the axis is fine and is left out, but nothing else may touch the axis.
+- **The axis runs straight along the image** and the drawing has the same scale both ways.
+- **The exit is on the right,** or name its side with `--exit`. An `up` or `down` drawing is turned so that the exit points right, and `--axis` then counts in the turned drawing.
+- **Use enough pixels.** Edges are found to a fraction of a pixel, but aim for 0.1 mm per pixel or finer, which is 1800 pixels for a 180 mm can. You get a warning above 0.2 mm.
+
+### Scale and axis
+
+Give the overall `--length`, the outside diameter `--od`, or both. They measure the metal, not the image.
+
+| `--axis` | Where the axis is |
+|---|---|
+| `auto` | The center, if the two halves match. Otherwise it follows from the length and the diameter, if both are given. Otherwise the bottom edge |
+| `bottom`, `top` | That edge of the image, so crop a half section exactly at the axis |
+| `center` | The middle of a full section. The upper half is used |
+| a number | That pixel row from the top |
+
+**Give both sizes for a half section** when you can. Then the crop doesn't matter. If the axis is given another way, the two sizes check each other: more than 1 % apart is a warning, and more than 5 % is an error.
+
+### Output
+
+- **`section.stl`:** the revolved solid, with z = 0 at the rear and +Z toward the exit.
+- **`section.json`:** the same shape for a 2D solver. `outlines_zr_mm` is a list of closed loops of `[z, r]` points in mm, without repeating the first point. Metal loops run clockwise in (z, r), and holes run counterclockwise. It also has `length_mm`, `od_mm`, `bore_mm`, `mm_per_pixel`, `axis_px`, `source`, `mesh_check` and `warnings`.
+
+**A revolved section is round everywhere.** Ports, slots, ribs and side channels turn into rings, so a flow-through can won't come out right. Use its STL or STEP file instead.
+
 ## Stack-up
 
 - **The mount rests on the can** at the first place its flange can't pass. With no mount, the barrel's shoulder does the same. `--seat-z` overrides this.

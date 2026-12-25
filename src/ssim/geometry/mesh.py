@@ -62,6 +62,8 @@ def read_part(path: Path, units: str | None = None) -> Mesh:
     if Path(path).suffix.lower() in (".step", ".stp"):
         from ssim.geometry.step import read_step
         return read_step(path, units)
+    if Path(path).suffix.lower() in (".png", ".jpg", ".jpeg", ".svg"):
+        raise GeometryError(f"{Path(path).name}: a drawing needs `ssim geometry section` first, which turns it into an STL")
     return read_stl(path)
 
 
@@ -209,8 +211,9 @@ def outer_pieces(mesh: Mesh) -> int:
     """Bodies that don't touch each other. Overlapping bodies count as one."""
     if len(_shells(mesh)) == 1:
         return 1
-    solid = to_solid(mesh)
-    return sum(p.volume() > 0 for p in solid.decompose()) if solid is not None else 1
+    outward = [s for s in _shells(mesh) if Mesh(mesh.vertices, mesh.faces[s]).volume > 0]
+    solid = to_solid(Mesh(mesh.vertices, mesh.faces[np.concatenate(outward)]))
+    return len(solid.decompose()) if solid is not None else 1
 
 
 def from_solid(solid: m3.Manifold) -> Mesh:
