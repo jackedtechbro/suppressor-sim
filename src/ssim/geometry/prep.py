@@ -1,4 +1,4 @@
-"""Turn any can STL, a cartridge, a barrel and a mount stack into the solver's input folder."""
+"""Turn any can STL or STEP file, a cartridge, a barrel and a mount stack into the solver's input folder."""
 
 import hashlib
 import json
@@ -43,6 +43,7 @@ class Can:
     mount_end_sure: bool
     rear_hole_mm: float
     front_hole_mm: float
+    solids: int | None = None
     issues: list[Issue] = field(default_factory=list)
 
     @property
@@ -108,23 +109,31 @@ def open_can(path: Path, units: str = "auto", axis=None, mount_end: str = "auto"
     if mount_end not in ("auto", "rear", "front"):
         raise ValueError("mount end must be auto, rear (low end of the bore axis) or front")
     issues = []
-    raw = meshes.repair(meshes.read_stl(Path(path)))
+    part = meshes.read_part(Path(path), None if units == "auto" else units)
+    raw = meshes.repair(part)
     given = _parse_axis(axis)
     bore = meshes.find_axis(raw, given)
     rotation = meshes.frame(bore.direction)
     turned = raw.moved(rotation)
     size = turned.size
     guess, sure = meshes.find_units(size[2], bore.radius, float(size[:2].max()))
-    if units == "auto":
+    if part.units is not None:
+        units, sure = part.units, not sure or guess == "mm"
+        if not sure:
+            issues.append(Issue("warning", "units_unsure", f"the file says {units}, which makes the can {size[2]:.4g} mm long. Check --units"))
+    elif units == "auto":
         units = guess
         if not sure:
             issues.append(Issue("warning", "units_unsure",
                                 f"the units look like {units} ({size[2] * meshes.UNITS[units]:.0f} mm long), but check them"))
-    scale = meshes.UNITS[units]
+    scale = meshes.UNITS[units] if part.units is None else 1.0
     center = (rotation @ bore.point)[:2]
     can = turned.moved(np.eye(3), (-center[0] * scale, -center[1] * scale, -turned.vertices[:, 2].min() * scale), scale)
     for note in raw.notes:
-        issues.append(Issue("warning", "repaired", f"can STL: {note}"))
+        issues.append(Issue("warning", "repaired", f"can file: {note}"))
+    loose = meshes.outer_pieces(raw)
+    if loose > 1:
+        issues.append(Issue("warning", "separate_pieces", f"the can is {loose} pieces that don't touch. Check that they all belong to it"))
     profile = meshes.bore_profile(can)
     rear, front = _end_hole(profile, True), _end_hole(profile, False)
 
@@ -142,7 +151,7 @@ def open_can(path: Path, units: str = "auto", axis=None, mount_end: str = "auto"
         can = can.moved(np.diag([1.0, -1.0, -1.0]), (0, 0, can.vertices[:, 2].max()))
         profile = meshes.bore_profile(can)
         rear, front, direction = front, rear, -direction
-    return Can(can, profile, units, sure, [round(float(v) + 0.0, 6) for v in direction], end_sure, 2 * rear, 2 * front, issues)
+    return Can(can, profile, units, sure, [round(float(v) + 0.0, 6) for v in direction], end_sure, 2 * rear, 2 * front, part.solids, issues)
 
 
 def _seat_z(can: Can, flange_radius: float) -> float:
@@ -417,7 +426,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
         geometry["source"] = {
             "file": Path(can_path).name, "sha256": hashlib.sha256(Path(can_path).read_bytes()).hexdigest(),
             "units": can.units, "units_sure": can.units_sure, "exit_direction": can.source_axis,
-            "mount_end_sure": can.mount_end_sure,
+            "mount_end_sure": can.mount_end_sure, "solids": can.solids,
         }
     geometry["warnings"] = [i.message for i in issues if i.level == "warning"]
     return Prepared(geometry, solid, barrel, issues)
@@ -471,7 +480,7 @@ def inspect(can_path: Path, units: str = "auto", axis=None, mount_end: str = "au
         clearance = add_worst_case(spots, bullets, Runout(tuple(joints)), yaw_deg, runout_mm, can.length)
     return {
         "file": Path(can_path).name, "units": can.units, "units_sure": can.units_sure, "exit_direction": can.source_axis,
-        "mount_end_sure": can.mount_end_sure, "length_mm": round(can.length, 2), "od_mm": round(can.od, 2),
+        "mount_end_sure": can.mount_end_sure, "solids": can.solids, "length_mm": round(can.length, 2), "od_mm": round(can.od, 2),
         "rear_hole_mm": round(can.rear_hole_mm, 2), "front_hole_mm": round(can.front_hole_mm, 2), "mount_candidates": seats,
         "suggested_mount": "hub" if hub else "direct" if direct else None,
         "bores": [{"z_mm": round(s["z_mm"], 2), "diameter_mm": round(2 * s["radius"], 2)}

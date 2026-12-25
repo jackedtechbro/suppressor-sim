@@ -32,7 +32,7 @@ def mount_solid(m: Mount) -> m3.Manifold:
     """The mount in its own frame: the barrel shoulder rests at z = 0."""
     if m.stl is not None:
         from ssim.geometry.mesh import read_solid
-        return read_solid(m.stl, 25.4 if m.stl_units == "in" else 1.0)
+        return read_solid(m.stl, m.stl_units)
     cut = 1.0
     seat, thread_end = m.seat_offset_mm, m.seat_offset_mm + m.can_thread_length_mm
     body = tube(seat - 0.01, thread_end, m.can_thread.major_mm / 2)

@@ -95,7 +95,7 @@ class Mount:
     internal_steps: tuple[dict, ...] = ()
     device: dict | None = None
     stl: Path | None = None
-    stl_units: str = "mm"
+    stl_units: str | None = None
     provenance: dict = field(default_factory=dict)
     sources: dict = field(default_factory=dict)
     note: str = ""
@@ -242,7 +242,7 @@ def build_mount(doc: dict, threads: dict[str, Thread], barrel_thread: str | dict
     mount = Mount(
         id=doc["id"], name=doc["name"], kind=doc["kind"], barrel_thread=thread, can_thread=can_thread, dimensions=dims,
         brand=doc.get("brand"), part_number=doc.get("part_number"), internal_steps=steps, device=device, stl=stl,
-        stl_units=doc.get("stl_units", "mm"), provenance=provenance, sources=doc.get("sources", {}), note=doc.get("note", ""),
+        stl_units=doc.get("stl_units"), provenance=provenance, sources=doc.get("sources", {}), note=doc.get("note", ""),
         registers_on=doc.get("registers_on", "shoulder"),
     )
     if stl is None:
@@ -411,8 +411,8 @@ def form_schema(data_dir: Path = DATA_DIR) -> dict:
                     "from_mm": {"type": "number"}, "to_mm": {"type": "number"},
                     "diameter_mm": {"type": "number"},
                     "end_diameter_mm": {"type": "number", "description": "Different from diameter_mm for a taper"}}}},
-            "stl": {"type": "string", "description": "Use this solid instead of the generated one. "
+            "stl": {"type": "string", "description": "An STL or STEP file to use instead of the generated solid. "
                     "Bore on Z, +Z toward the exit, z = 0 on the face the barrel shoulder rests on"},
-            "stl_units": {"enum": ["mm", "in"], "default": "mm"},
+            "stl_units": {"enum": ["mm", "in"], "description": "Default: mm for an STL, and what the file states for STEP"},
         },
     }

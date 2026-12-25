@@ -1,6 +1,6 @@
 # Geometry: any can, any mount
 
-`ssim geometry prep` turns a can STL, a cartridge, a barrel and a mount into the solver's input folder: `can.stl`, `barrel.stl` and `geometry.json`. The format is in [architecture.md](architecture.md#geometry).
+`ssim geometry prep` turns a can STL or STEP file, a cartridge, a barrel and a mount into the solver's input folder: `can.stl`, `barrel.stl` and `geometry.json`. The format is in [architecture.md](architecture.md#geometry).
 
 ```sh
 uv run ssim geometry inspect can.stl
@@ -14,7 +14,7 @@ uv run ssim mounts show dead-air-keymo-hub --barrel-thread 5/8x24
 
 ## What prep does
 
-1. **Reads and repairs the STL.** It welds corners, fills holes, and turns inward-facing triangles and shells around. A mesh it can't close is an error. Every repair becomes a warning.
+1. **Reads and repairs the file.** [STEP files](#step-files) are meshed first. It welds corners, fills holes, and turns inward-facing triangles and shells around. A mesh it can't close is an error. Every repair becomes a warning.
 2. **Finds the bore.** The axis can point anywhere. It comes from the surface the can was turned on, then moves to the widest clear line of sight. `--axis` overrides it.
 3. **Finds the units.** It picks the unit (mm, cm, in or m) that gives a believable length, width and bore. `--units` overrides it.
 4. **Finds the mount end.** The end whose hole fits the mount thread wins, otherwise the end with the bigger hole. `--mount-end` overrides it.
@@ -23,6 +23,18 @@ uv run ssim mounts show dead-air-keymo-hub --barrel-thread 5/8x24
 7. **Checks every bore** the bullet passes after the muzzle, first with everything centered, then for the [worst case](#bullet-clearance).
 
 z = 0 stays at the **can's** rear face. A mount flange sticks out behind it, so `rear_z_mm` is negative with a HUB mount, and the muzzle can be negative too.
+
+## STEP files
+
+`.step` and `.stp` files work everywhere an STL does: for the can, and as a mount's `stl`. After meshing they go through the same repair, units, bore and clearance checks.
+
+- **Meshing:** facets stay within 0.02 mm of the true surface and turn at most 0.1 rad (about 64 sides to a circle).
+- **Units come from the file.** You get a warning if they make an unlikely size for a can. `--units` then replaces the unit the file states, without converting twice.
+- **Several solids are joined into one** exactly, before meshing, so parts that touch face to face leave no gap. A warning gives the count (`solids` in the report). Leave barrels, bullets and jigs out of the export, because they would become part of the can.
+- **Pieces that don't touch** get a warning, and so do solids that mostly overlap, which are often versions of the same part.
+- **Loose surfaces** are sewn together, and the usual repair closes what is left.
+
+The reader is OpenCascade, through `cadquery-ocp-novtk`. It is the kernel most open CAD tools use, joins solids exactly and knows the file's units. gmsh reads STEP with the same kernel but is GPL, and `cascadio` only converts, without joining. Full CadQuery adds a modelling layer that isn't needed here.
 
 ## Stack-up
 
@@ -138,7 +150,7 @@ s = 0 is the face the barrel shoulder rests on, and +s points toward the exit.
 
 - **A new mount:** all the fields above. Custom threads are `{ major_mm, pitch_mm, hand }`.
 - **A library mount you measured:** only what changes. `{ "base": "dead-air-keymo-hub", "device": { "bore_mm": 10.5 } }`
-- **An odd shape:** add `stl` and `stl_units`. The bore is on Z, +Z points toward the exit, and z = 0 is the face the barrel shoulder rests on. The dimensions are still needed for the stack-up.
+- **An odd shape:** add `stl`, an STL or STEP file. Set `stl_units` if an STL isn't in mm. The bore is on Z, +Z points toward the exit, and z = 0 is the face the barrel shoulder rests on. The dimensions are still needed for the stack-up.
 
 Repeat `--mount` from the barrel to the can to stack an adapter and a mount.
 
@@ -156,7 +168,7 @@ All are optional for the solver.
 | `clearance` | The worst bore: `verdict`, `worst_gap_per_side_mm`, `worst_at`, `worst_z_mm`, `centered_gap_per_side_mm`, `tight_below_mm`. What it assumed: `bullet`, `bullet_length_mm`, `yaw_deg`, `yaw_source`, `swept_radius_mm`, `runout_at_front_mm`, `runout_source`, `joints`. The two sources are `default` or `user`. `null` when bare |
 | `chambers`, `chamber_passages` | [Gas volumes](#chambers) ahead of the muzzle |
 | `estimated` | Inputs that are not exact |
-| `source` | The uploaded file's name and hash, and the units, exit direction and mount end that were found |
+| `source` | The uploaded file's name and hash, the units, exit direction and mount end that were found, and the number of `solids` in a STEP file |
 | `warnings` | Messages from prep |
 
 ## Limits

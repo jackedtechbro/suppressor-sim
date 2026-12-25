@@ -68,7 +68,7 @@ def test_unusable_files(tmp_path):
     with pytest.raises(GeometryError):
         meshes.read_stl(tmp_path / "text.stl")
     with pytest.raises(GeometryError, match="only STL"):
-        meshes.read_stl(tmp_path / "can.step")
+        meshes.read_part(tmp_path / "can.obj")
     solid_rod = write(meshes.from_solid(tube(0, 150, 20)), tmp_path / "rod.stl")
     with pytest.raises(GeometryError, match="no straight bore"):
         open_can(solid_rod)

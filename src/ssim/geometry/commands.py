@@ -15,9 +15,9 @@ from ssim.geometry.solids import mount_solid
 
 
 def register(subparsers) -> None:
-    geometry = subparsers.add_parser("geometry", help="turn a can STL into the solver's input")
+    geometry = subparsers.add_parser("geometry", help="turn a can file (STL or STEP) into the solver's input")
     commands = geometry.add_subparsers(dest="geometry_command", required=True)
-    p = _command(commands, "inspect", _inspect, "Show what a can STL holds: units, bore, mount end, bores and faults.")
+    p = _command(commands, "inspect", _inspect, "Show what a can file (STL or STEP) holds: units, bore, mount end, bores and faults.")
     p.add_argument("can", type=Path)
     p.add_argument("--cartridge", choices=cartridge_ids(), help="also check that this cartridge's bullets clear the bores")
     p.add_argument("--load", help="check this load's bullet; default: the cartridge's worst")

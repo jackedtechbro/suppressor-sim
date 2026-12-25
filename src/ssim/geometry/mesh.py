@@ -1,4 +1,4 @@
-"""Work on an arbitrary STL: read, repair, find units, bore axis and mount end, and measure the bore."""
+"""Work on an arbitrary STL or STEP file: read, repair, find units, bore axis and mount end, and measure the bore."""
 
 import math
 from collections import Counter
@@ -13,7 +13,7 @@ UNITS = {"mm": 1.0, "in": 25.4, "cm": 10.0, "m": 1000.0}
 
 
 class GeometryError(ValueError):
-    """The STL can't be used as it is. The message says what to do."""
+    """The file can't be used as it is. The message says what to do."""
 
 
 @dataclass
@@ -21,6 +21,8 @@ class Mesh:
     vertices: np.ndarray
     faces: np.ndarray
     notes: list[str] = field(default_factory=list)
+    units: str | None = None  # what the file states, with the vertices already in mm; an STL states nothing
+    solids: int | None = None
 
     @property
     def triangles(self) -> np.ndarray:
@@ -41,7 +43,7 @@ class Mesh:
 
 def read_stl(path: Path) -> Mesh:
     if Path(path).suffix.lower() != ".stl":
-        raise GeometryError(f"{Path(path).name}: only STL files are supported")
+        raise GeometryError(f"{Path(path).name}: only STL and STEP files are supported")
     try:
         loaded = trimesh.load(path, process=False, force="mesh")
         triangles = np.asarray(loaded.triangles, dtype=float)
@@ -53,6 +55,14 @@ def read_stl(path: Path) -> Mesh:
     if len(triangles) < 4:
         raise GeometryError(f"{Path(path).name}: no triangles in it")
     return Mesh(triangles.reshape(-1, 3), np.arange(3 * len(triangles)).reshape(-1, 3))
+
+
+def read_part(path: Path, units: str | None = None) -> Mesh:
+    """`units` replaces what a STEP file states. For an STL, the caller scales."""
+    if Path(path).suffix.lower() in (".step", ".stp"):
+        from ssim.geometry.step import read_step
+        return read_step(path, units)
+    return read_stl(path)
 
 
 # --- repair -----------------------------------------------------------------------------------------------------------
@@ -195,13 +205,24 @@ def to_solid(mesh: Mesh) -> m3.Manifold | None:
     return m3.Manifold.batch_boolean([b for b, _ in bodies], m3.OpType.Add)
 
 
+def outer_pieces(mesh: Mesh) -> int:
+    """Bodies that don't touch each other. Overlapping bodies count as one."""
+    if len(_shells(mesh)) == 1:
+        return 1
+    solid = to_solid(mesh)
+    return sum(p.volume() > 0 for p in solid.decompose()) if solid is not None else 1
+
+
 def from_solid(solid: m3.Manifold) -> Mesh:
     raw = solid.to_mesh64()
     return Mesh(np.asarray(raw.vert_properties)[:, :3].astype(float), np.asarray(raw.tri_verts).astype(np.int64))
 
 
-def read_solid(path: Path, scale: float = 1.0) -> m3.Manifold:
-    mesh = repair(read_stl(path))
+def read_solid(path: Path, units: str | None = None) -> m3.Manifold:
+    """In mm. An STL without `units` is taken as mm, and a STEP file as what it states."""
+    part = read_part(path, units)
+    scale = UNITS[units or "mm"] if part.units is None else 1.0
+    mesh = repair(part)
     solid = to_solid(Mesh(mesh.vertices * scale, mesh.faces))
     if solid is None:
         raise GeometryError(f"{Path(path).name}: not a clean solid")
