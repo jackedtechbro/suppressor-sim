@@ -8,7 +8,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-from slices import axis_line, read_slice  # noqa: E402
+from slices import axis_line, read_field, read_slice  # noqa: E402
 
 EXE = HERE.parent / "build" / "ssim_solver"
 OUT = HERE.parent / "runs" / "tests"
@@ -185,6 +185,56 @@ def test_restart():
     check("Restart reproduces an unbroken run exactly", same, "%d steps, stopped at 60, %d slices before the stop" % (d["step"][-1], len(keep)))
 
 
+def table(path):
+    with open(path) as f:
+        rows = list(csv.DictReader(line for line in f if line[0] != "#"))
+    return {k: np.array([r[k] if k == "part" else float(r[k]) for r in rows]) for k in rows[0]}
+
+
+def test_records():
+    """Hot gas in a short tube in a closed box: the recorded heat, chambers and sound surface agree with the rest, also after a restart."""
+    args = dict(amr__n_cell=[32, 32, 48], amr__max_level=1, geometry__prob_lo=[-0.032, -0.032, 0], geometry__prob_hi=[0.032, 0.032, 0.096],
+                geometry__is_periodic=[0, 0, 0], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, refine__zones="z", refine__z__cyl=[0.017, 0.02, 0.076],
+                refine__z__level=1, solid__tubes="t", solid__t=[0.0113, 0.0147, 0.024, 0.072], init__regions="a", init__a__cyl=[0.0112, 0.03, 0.06],
+                init__a__p=1.5e6, init__a__T=1500, init__a__Y=1, turb__model="ke", wall__friction=1, wall__temperature=300,
+                bullet__outline_s=[0, 0, 0.01, 0.01], bullet__outline_r=[0, 0.0045, 0.0045, 0], bullet__t=[0, 1], bullet__z=[0.03, 200.03],
+                bullet__v=[200, 200], bullet__spin_rad_per_s=8000, run__plane_z=0.072, run__diag_int=1, run__stop_time=8e-5,
+                record__on=1, record__dt=2e-6, record__rear=0.024, record__radius=0.013, record__chambers=["one", "two"], record__edges=[0.024, 0.048, 0.072],
+                record__one__at=[0.008, 1e-4, 0.036], record__two__at=[0.008, 1e-4, 0.060], surface__radius=0.024, surface__z0=0.012, surface__z1=0.088,
+                surface__spacing=0.004, surface__dt=2e-6, probe__names=["one", "two", "side"], probe__one=[0.008, 1e-4, 0.036],
+                probe__two=[0.008, 1e-4, 0.060], probe__side=[0.0239, 0.0021, 0.05])
+    whole, d = run("records_whole", **args)
+    run("records_parts", **args, run__max_step=100)
+    parts, _ = run("records_parts", **args, run__restart=1)
+    files = ["surface.bin", "exit.csv", "live.csv", "chambers.csv", "heat.csv"]
+    differ = [f for f in files if (whole / f).read_bytes() != (parts / f).read_bytes()]
+    bins, again = table(whole / "wall_heat.csv"), table(parts / "wall_heat.csv")
+    heat = bins["energy_J"].sum()
+    dt = np.diff(d["t_s"], prepend=0)
+    seen = float(np.sum(d["wall_heat_W"] * dt))
+    lost = d["energy_J"][0] - d["energy_J"][-1]
+    area = 2 * np.pi * ((0.0113 + 0.0147) * 0.048 + 0.0147**2 - 0.0113**2)
+    probes, rooms, q = table(whole / "probes.csv"), table(whole / "chambers.csv"), table(whole / "heat.csv")
+    late = probes["t_s"] > 2e-5
+    column = lambda n: next(v for k, v in probes.items() if k.startswith(n) or k.endswith(n))
+    room = max(np.abs(np.interp(probes["t_s"], rooms["t_s"], rooms["p_" + n]) / column(n) - 1)[late].mean() for n in ("one", "two"))
+    raw = (whole / "surface.bin").read_bytes()
+    n = int(np.frombuffer(raw, "<i4", 1, 8)[0])
+    points = np.frombuffer(raw, "<f4", 7 * n, 12).reshape(n, 7)
+    frames = np.frombuffer(raw, np.dtype([("t", "<f8"), ("v", "<f2", (n, 4))]), offset=12 + 28 * n)
+    near = np.argmin(np.hypot(np.hypot(points[:, 0] - 0.0239, points[:, 1] - 0.0021), points[:, 2] - 0.05))
+    heard, felt = 10.0 * frames["v"][:, near, 0], np.interp(frames["t"], probes["t_s"], column("side")) - 101325
+    # The probe reads one cell and the surface blends eight, so a sharp front differs for a moment.
+    sound = np.abs(heard - felt).mean() / np.abs(felt).max()
+    size = points[:, 6].sum() / (2 * np.pi * 0.024 * (0.076 + 0.024)) - 1
+    ok = (not differ and np.allclose(bins["energy_J"], again["energy_J"], rtol=1e-6, atol=1e-9) and abs(heat / seen - 1) < 0.02
+          and abs(bins["area_m2"].sum() / area - 1) < 0.03 and room < 0.05 and sound < 0.05 and abs(size) < 1e-4)
+    check("Recorded tables and sound surface agree with the flow", ok,
+          "wall heat %.3f J in bins, %.3f J from the log, gas lost %.3f J (with the bullet's work); wall area %+.1f%%; chambers off the probes %.1f%%; "
+          "surface off the probe by %.1f%% of the peak on average, area %+.4f%%; different after a restart: %s; peak heat %.0f W" % (
+              heat, seen, lost, 100 * (bins["area_m2"].sum() / area - 1), 100 * room, 100 * sound, 100 * size, differ or "nothing", q["q_one"].max()))
+
+
 def test_nose_crossing():
     """The bullet's flat nose and base cross into a finer level and out again without upsetting the last slivers of gas."""
     parts, ok = [], True
@@ -315,11 +365,88 @@ def test_piston_shock():
           abs(r[0]) < 0.01 and abs(r[1]) < 0.015 and abs(r[2]) < 0.05, detail)
 
 
-def gap_flow(level):
+def test_couette():
+    """A cylinder spinning in a fixed tube drags the gas round; at low Reynolds number the steady flow is known exactly."""
+    r1, r2, surface, mu, rows = 0.004, 0.008, 100.0, 0.12, []
+    for n in (32, 64):
+        _, d = run(f"couette_{n}", amr__n_cell=[n, n, 8], geometry__prob_lo=[-0.0096, -0.0096, 0], geometry__prob_hi=[0.0096, 0.0096, 0.1536 / n],
+                   geometry__is_periodic=[0, 0, 1], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, solid__tubes="t", solid__t=[r2, 9, -1, 9],
+                   bullet__outline_s=[0, 0, 2, 2], bullet__outline_r=[0, r1, r1, 0], bullet__t=[0, 1], bullet__z=[-1, -1], bullet__v=[0, 0],
+                   bullet__spin_rad_per_s=surface / r1, wall__friction=1, wall__viscosity=mu, run__stop_time=1.2e-4, run__diag_int=50,
+                   field__box=[-0.0096, -0.0096, 0, 0.0096, 0.0096, 0.1536 / n], field__level=0, field__dt=6e-5)
+        out = OUT / f"couette_{n}"
+        _, _, (x0, y0, _), dx, f = read_field(sorted(out.glob("field_*.bin"))[-1])
+        y, x = np.meshgrid(y0 + dx * np.arange(f["u"].shape[1]), x0 + dx * np.arange(f["u"].shape[2]), indexing="ij")
+        x, y = x - round((x.min() + x.max()) / 2, 6), y - round((y.min() + y.max()) / 2, 6)
+        r = np.hypot(x, y)
+        swirl = (x * f["v"][2] - y * f["u"][2]) / r
+        inside = (r > r1 + dx) & (r < r2 - dx) & np.isfinite(swirl)
+        exact = surface / r1 * r1**2 / (r2**2 - r1**2) * (r2**2 / r - r)
+        torque = 4 * np.pi * mu * surface / r1 * r1**2 * r2**2 / (r2**2 - r1**2) * 0.1536 / n
+        t = -d["bullet_torque_Nm"]
+        # The last step is cut short, which skews its reading.
+        rows.append((np.abs(swirl - exact)[inside].max() / surface, t[-2] / torque - 1, t[-2] / t[len(t) // 2] - 1))
+    check("Spinning cylinder in a tube against the exact laminar flow (7/13 cells across the gap)",
+          rows[1][0] < 0.07 and abs(rows[1][1]) < 0.05 and abs(rows[1][1]) < abs(rows[0][1]) and abs(rows[1][2]) < 0.02,
+          "; ".join("swirl off by at most %.1f%% of the surface speed, torque %+.1f%% (still changing %+.1f%%)" % tuple(100 * v for v in q) for q in rows))
+
+
+def test_pipe():
+    """Gas coasting through an endless smooth pipe slows down as Colebrook's friction factor says."""
+    rows, D, L = [], 0.009, 0.0045
+    for n, p in ((16, 101325), (32, 101325), (16, 2e6)):
+        m, dx = n + 8, D / n
+        nz = 8 * round(L / dx / 8)
+        _, d = run(f"pipe_{n}_{p:.0f}", amr__n_cell=[m, m, nz], geometry__prob_lo=[-m * dx / 2] * 2 + [0], geometry__prob_hi=[m * dx / 2] * 2 + [nz * dx],
+                   geometry__is_periodic=[0, 0, 1], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, solid__tubes="t", solid__t=[D / 2, 9, -1, 9],
+                   init__regions="a", init__a__box=[-1, -1, -1, 1, 1, 1], init__a__p=p, init__a__T=300, init__a__w=100, turb__model="ke",
+                   wall__friction=1, run__stop_time=2.5e-3, run__diag_int=500)
+        area, length = np.pi * D**2 / 4, nz * dx
+        rho, u = d["mass_kg"][-1] / area / length, d["mz_Ns"][-1] / d["mass_kg"][-1]
+        got = 8 * d["wall_friction_N"][-1] / (np.pi * D * length) / (rho * u**2)
+        T = p / rho / R
+        re = rho * u * D / (1.458e-6 * T**1.5 / (T + 110.4))
+        f = 0.02
+        for _ in range(30):
+            f = (-2 * np.log10(2.51 / re / np.sqrt(f))) ** -2
+        lost = (d["mz_Ns"][-2] - d["mz_Ns"][-1]) / (d["t_s"][-1] - d["t_s"][-2]) / np.mean(d["wall_friction_N"][-2:])
+        rows.append((n, re, got, f, got / f - 1, lost))
+    check("Smooth pipe friction against Colebrook", all(abs(r[4]) < 0.15 and abs(r[5] - 1) < 0.01 for r in rows),
+          "; ".join("%d cells, Re %.0f: %.4f, not %.4f (%+.1f%%)" % (*r[:4], 100 * r[4]) for r in rows))
+
+
+def test_pipe_heat():
+    """Hot gas coasting through a cold smooth pipe loses heat as Gnielinski's correlation says, with his factor for a short pipe."""
+    rows, D, L = [], 0.009, 0.0045
+    for n, p, T0 in ((16, 101325, 360), (16, 2e6, 1000), (32, 2e6, 1000)):
+        m, dx = n + 8, D / n
+        nz = 8 * round(L / dx / 8)
+        _, d = run(f"heat_{n}_{T0}", amr__n_cell=[m, m, nz], geometry__prob_lo=[-m * dx / 2] * 2 + [0], geometry__prob_hi=[m * dx / 2] * 2 + [nz * dx],
+                   geometry__is_periodic=[0, 0, 1], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, solid__tubes="t", solid__t=[D / 2, 9, -1, 9],
+                   init__regions="a", init__a__box=[-1, -1, -1, 1, 1, 1], init__a__p=p, init__a__T=T0, init__a__w=200 if T0 > 500 else 100,
+                   turb__model="ke", wall__friction=1, wall__temperature=300, run__stop_time=1.5e-3, run__diag_int=250)
+        area, length = np.pi * D**2 / 4, nz * dx
+        mass, u = d["mass_kg"][-2], d["mz_Ns"][-2] / d["mass_kg"][-2]
+        cp = 3.5 * R
+        T = (d["energy_J"][-2] / mass - u**2 / 2) / (2.5 * R)
+        mu = 1.458e-6 * T**1.5 / (T + 110.4)
+        re = mass / area / length * u * D / mu
+        f = (0.79 * np.log(re) - 1.64) ** -2 / 8
+        nu = f * (re - 1000) * 0.7 / (1 + 12.7 * np.sqrt(f) * (0.7 ** (2 / 3) - 1))
+        gone = np.sum(d["mz_Ns"][1:-1] / d["mass_kg"][1:-1] * np.diff(d["t_s"][:-1]))
+        nu *= 1 + (D / gone) ** (2 / 3)
+        want = nu * mu * cp / 0.7 / D * (T + 0.445 * u**2 / cp - 300) * np.pi * D * length
+        lost = (d["energy_J"][-3] - d["energy_J"][-2]) / (d["t_s"][-2] - d["t_s"][-3]) / np.mean(d["wall_heat_W"][-3:-1])
+        rows.append((n, re, T, d["wall_heat_W"][-2], want, d["wall_heat_W"][-2] / want - 1, lost))
+    check("Smooth pipe heat loss against Gnielinski", all(abs(r[5]) < 0.25 and abs(r[6] - 1) < 0.01 for r in rows),
+          "; ".join("%d cells, Re %.0f, gas %.0f K: %.1f W, not %.1f (%+.1f%%), energy lost / heat %.4f" % (*r[:5], 100 * r[5], r[6]) for r in rows))
+
+
+def gap_flow(level, name="gap", **more):
     """Quarter model: mass flow over the ideal choked flow, with 2^level cells across the annulus."""
     p0, T0 = 1e6, 600.0
     ideal = np.pi * (0.0051**2 - 0.0046**2) * p0 * np.sqrt(G / R / T0) * (2 / (G + 1)) ** ((G + 1) / 2 / (G - 1))
-    _, d = run(f"gap_{2**level}", amr__n_cell=[16, 16, 48], amr__max_level=level, amr__max_grid_size=16,
+    _, d = run(f"{name}_{2**level}", amr__n_cell=[16, 16, 48], amr__max_level=level, amr__max_grid_size=16,
                amr__n_error_buf=0, amr__grid_eff=0.95, geometry__prob_lo=[0, 0, 0], geometry__prob_hi=[0.008, 0.008, 0.024],
                geometry__is_periodic=[0, 0, 0], bc__lo=["wall", "wall", "ambient"], bc__hi=["wall", "wall", "outflow"],
                gas__p_ambient=p0, gas__T_ambient=T0, init__regions="lo", init__lo__box=[-1, -1, 0.014, 1, 1, 1],
@@ -327,7 +454,7 @@ def gap_flow(level):
                bullet__outline_s=[0, 0, 0.010, 0.010], bullet__outline_r=[0, 0.0046, 0.0046, 0],
                bullet__t=[0, 1], bullet__z=[0.005, 0.005], bullet__v=[0, 0], refine__zones="ring",
                refine__ring__cyl=[0.0056, 0.0095, 0.0155, 0.0043], refine__ring__level=level,
-               run__stop_time=4e-5, run__plane_z=0.012, run__diag_int=5)
+               run__stop_time=4e-5, run__plane_z=0.012, run__diag_int=5, **more)
     t, flow = d["t_s"], d["plane_flow_kg_per_s"] * 4 / ideal
     return [flow[(t > a) & (t <= b)].mean() for a, b in ((2e-5, 3e-5), (3e-5, 4.1e-5))]
 
@@ -340,6 +467,16 @@ def test_gap():
           0.6 < min(cd) and max(cd) < 1.02 and steady < 0.02 and abs(cd[1] / cd[2] - 1) < abs(cd[0] / cd[2] - 1),
           "%.4f %.4f %.4f (vs 8 cells: %+.1f%%, %+.1f%%); change over the last 10 us: " % (*cd, 100 * (cd[0] / cd[2] - 1), 100 * (cd[1] / cd[2] - 1))
           + " ".join("%+.2f%%" % (100 * (b / a - 1)) for a, b in flows))
+
+
+def test_gap_friction():
+    """Friction has to lower the flow through the same annulus."""
+    parts, ok = [], True
+    for level in (1, 2):
+        free, rubbed = gap_flow(level, "gap_free")[1], gap_flow(level, "gap_rub", wall__friction=1, turb__model="ke")[1]
+        ok = ok and 0.5 < rubbed < free
+        parts.append("%d cells %.3f, without friction %.3f" % (2**level, rubbed, free))
+    check("Friction lowers the flow through a 0.5 mm annulus", ok, "; ".join(parts))
 
 
 if __name__ == "__main__":

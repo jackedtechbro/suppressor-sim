@@ -8,7 +8,8 @@ dimensions:
   bore_diameter_in: 0.219
   groove_diameter_in: 0.224
   bore_groove_area_in2: 0.0388
-  twist_in: 12
+  twist_in: 7
+  twist_direction: right
   test_barrel_in: 24.0
   default_barrel_in: 16.0
 
@@ -29,7 +30,8 @@ provenance:
   bore_diameter_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
   groove_diameter_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
   bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
-  twist_in: { kind: published, source: saami, note: "PDF page 84, minimum barrel" }
+  twist_in: { kind: published, source: army_m4, note: "PDF page 33, table 5: M4, M4A1, M16A2 and M16A4. The SAAMI test barrel is 12 in" }
+  twist_direction: { kind: published, source: army_m4, note: "PDF page 33, table 5: M4, M4A1, M16A2 and M16A4. The SAAMI test barrel is 12 in" }
   test_barrel_in: { kind: published, source: saami, note: "SAAMI pages 242 and 284; the manual doesn't state its barrel, so the SAAMI test barrel is assumed" }
   default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
   start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
@@ -41,6 +43,9 @@ provenance:
   burn_rate_multiplier: { kind: estimated, note: "Multiplier on the powder burn rate in this case" }
 
 sources:
+  army_m4:
+    title: TM 9-1005-319-10, operator manual for the M4 and M16 series
+    url: https://www.gpo.gov/docs/default-source/contracts/tm-9-1005-319-10-rev.pdf
   saami:
     title: SAAMI Z299.4-2025, centerfire rifle
     url: https://saami.org/wp-content/uploads/2026/04/SAAMI-Z299.4-CFR-2025-Centerfire-Rifle-Approved-2-10-2025-2026-04-27.pdf

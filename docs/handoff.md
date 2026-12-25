@@ -5,7 +5,7 @@ The barrel model writes two files, and the solver reads them. This page is the *
 - `handoff.json`: everything the solver needs to start and to move the bullet
 - `history.csv`: the full in-bore time history, for plots and checks
 
-Schema version: **1**. Coupling: **one-way**. The solver moves the bullet along the prescribed path and never changes it.
+Schema version: **2**. Version 2 added the rifling twist. The solver still reads version 1, but can't spin its bullet. Coupling: **one-way**. The solver moves the bullet along the prescribed path and never changes it.
 
 ## Conventions
 
@@ -28,7 +28,7 @@ Schema version: **1**. Coupling: **one-way**. The solver moves the bullet along 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | int | `1` |
+| `schema_version` | int | `2` |
 | `source` | object | What produced the file |
 | `barrel` | object | Bore geometry |
 | `bullet` | object | Shape and mass |
@@ -56,6 +56,8 @@ Schema version: **1**. Coupling: **one-way**. The solver moves the bullet along 
 | `barrel_length_m` | Breech face to muzzle |
 | `bore_diameter_m`, `groove_diameter_m` | From the cartridge file |
 | `bore_area_m2` | Effective area the model uses to push the bullet |
+| `twist_m_per_turn` | Barrel length for one full turn of the rifling, positive |
+| `twist_direction` | `"right"` or `"left"`. A right-hand twist turns the bullet clockwise seen from the breech, which is positive rotation about `x` |
 
 ### `bullet`
 
@@ -141,6 +143,8 @@ If the nose is already at or past the muzzle at the hand-off, all of these array
 
 Between samples, use a cubic Hermite interpolation of `x_base_m` with `v_m_per_s` as its slope. After the last sample the bullet keeps the **last velocity, constant**.
 
+The bullet's spin follows from the twist, in rad/s: `2 * pi * v / twist_m_per_turn`, negative for a left-hand twist. After the muzzle it stays constant, because air slows it far too little to matter within a few milliseconds.
+
 ## `history.csv`
 
 Comma-separated, with one header row. It covers ignition to the base reaching the muzzle, with at least one row at the hand-off instant.
@@ -165,7 +169,7 @@ Shape only. The numbers are placeholders, not model output, and the arrays are s
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "source": {
     "ssim_version": "0.1.0",
     "cartridge_id": "example",
@@ -179,7 +183,9 @@ Shape only. The numbers are placeholders, not model output, and the arrays are s
     "barrel_length_m": 0.4,
     "bore_diameter_m": 0.009,
     "groove_diameter_m": 0.009,
-    "bore_area_m2": 6.36e-5
+    "bore_area_m2": 6.36e-5,
+    "twist_m_per_turn": 0.254,
+    "twist_direction": "right"
   },
   "bullet": {
     "mass_kg": 0.01,

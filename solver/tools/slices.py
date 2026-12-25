@@ -3,19 +3,34 @@ from pathlib import Path
 
 import numpy as np
 
-FIELDS = ("V", "p", "T", "rho", "u", "w", "Y")
+# v, the swirl through the plane, is there when the run had wall friction.
+FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v")
+
+
+def _columns(data):
+    """7 or 8 values per cell, whichever makes the boxes end exactly at the end of the file."""
+    for nv in (8, 7):
+        off = 16
+        while off + 20 <= len(data):
+            _, i0, i1, k0, k1 = (int(v) for v in np.frombuffer(data, "<i4", 5, off))
+            if i1 < i0 or k1 < k0:
+                break
+            off += 44 + 4 * nv * (i1 - i0 + 1) * (k1 - k0 + 1)
+        if off == len(data):
+            return nv
+    raise ValueError("not a slice file")
 
 
 def read_slice(path):
     data = Path(path).read_bytes()
     t, base = np.frombuffer(data, "<f8", 2)
-    off, boxes = 16, []
+    off, boxes, nv = 16, [], _columns(data)
     while off < len(data):
         lev, i0, i1, k0, k1 = np.frombuffer(data, "<i4", 5, off)
         xlo, zlo, dx = np.frombuffer(data, "<f8", 3, off + 20)
         off += 44
         ni, nk = i1 - i0 + 1, k1 - k0 + 1
-        arr = np.frombuffer(data, "<f4", 7 * ni * nk, off).reshape(7, nk, ni)
+        arr = np.frombuffer(data, "<f4", nv * ni * nk, off).reshape(nv, nk, ni)
         off += arr.size * 4
         boxes.append({"lev": lev, "i0": i0, "k0": k0, "x0": xlo + i0 * dx, "z0": zlo + k0 * dx,
                       "dx": dx, **dict(zip(FIELDS, arr))})
@@ -30,7 +45,7 @@ def axis_line(path, x=0.0):
         i = int(np.floor((x + 1e-9 - b["x0"]) / b["dx"]))
         if 0 <= i < b["V"].shape[1]:
             z = b["z0"] + (np.arange(b["V"].shape[0]) + 0.5) * b["dx"]
-            rows.append(np.column_stack([z] + [b[f][:, i] for f in FIELDS]))
+            rows.append(np.column_stack([z] + [b[f][:, i] for f in FIELDS if f in b]))
     a = np.vstack(rows)
     a = a[np.argsort(a[:, 0])]
     return t, base, dict(zip(("z",) + FIELDS, a.T))

@@ -67,9 +67,21 @@ def main():
     ap.add_argument("--field-dt-late", type=float, default=2.5e-4)
     ap.add_argument("--field-switch", type=float, default=1e-3, help="s after which the late interval applies")
     ap.add_argument("--field-level", type=int, default=4)
+    ap.add_argument("--slice-dt-late", type=float, help="default: the same as --slice-dt")
+    ap.add_argument("--slice-switch", type=float, default=3e-3, help="s after which the late interval applies")
+    yes_no = argparse.BooleanOptionalAction
+    ap.add_argument("--friction", action=yes_no, help="wall friction; on in bullet mode")
+    ap.add_argument("--spin", action=yes_no, help="turn the bullet as the rifling did; on with friction in bullet mode")
+    ap.add_argument("--wall-K", type=float, default=300, help="wall temperature, with friction; 0 means walls take no heat")
+    ap.add_argument("--record", action=yes_no, help="sound surface, chambers, wall heat and live values; on in bullet mode")
     ap.add_argument("--max-wall", type=float, default=6 * 3600, help="s")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra input line")
     a = ap.parse_args()
+    a.friction = a.mode == "bullet" if a.friction is None else a.friction
+    a.record = a.mode == "bullet" and a.friction if a.record is None else a.record
+    a.spin = a.mode == "bullet" and a.friction if a.spin is None else a.spin
+    if (a.spin or a.record) and not a.friction:
+        raise SystemExit("--spin and --record need --friction")
 
     g = json.loads((a.geometry / "geometry.json").read_text())
     missing = [k for k in ("muzzle_z_mm", "front_z_mm", "barrel_length_mm", "barrel_bore_mm") if g.get(k) is None]
@@ -97,10 +109,12 @@ def main():
         # Its edge falls inside the barrel wall, where nothing flows.
         "bore": ("cyl", [g["barrel_bore_mm"] / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
     }
+    # The sound surface: outside the jet, and as far out as the 4 mm cells reach.
+    sound = {"radius": 0.24, "z0": min(rear, muzzle - 0.02) - 0.01, "z1": exit_z + 0.2}
     if a.far_level > 1:
         # Tighter than the box, and stretched back to the probe beside the muzzle.
         zones["blast"] = ("sphere", [0, 0, exit_z, 0.32], a.far_level)
-        zones["side"] = ("cyl", [0.32, muzzle - 0.02, exit_z], a.far_level)
+        zones["side"] = ("cyl", [0.32, min(muzzle - 0.02, sound["z0"] - 0.008 if a.record else muzzle), exit_z], a.far_level)
     if has_can:
         can_r, can_z = radii(a.geometry / "can.stl")
         zones["can"] = ("cyl", [max(can_r) + 0.001, rear, exit_z + 0.002], a.fine_level)
@@ -157,6 +171,23 @@ def main():
         r = zones["can"][1][0] if has_can else 0.025
         p |= {"field.box": [-r, -r, min(rear, muzzle - 0.02), r, r, exit_z + 0.03], "field.level": a.field_level,
               "field.dt": a.field_dt, "field.dt_late": a.field_dt_late, "field.switch_time": a.field_switch}
+    if a.slice_dt_late:
+        p |= {"run.slice_dt_late": a.slice_dt_late, "run.slice_switch": a.slice_switch}
+    if a.friction:
+        p |= {"wall.friction": 1, "wall.temperature": float(a.wall_K)}
+    if a.record:
+        p |= {f"surface.{k}": v for k, v in sound.items()} | {"record.on": 1}
+        if has_can:
+            p |= {"record.rear": rear + 0.002, "record.radius": g["od_mm"] / 2e3 - 0.0005}
+            chambers = g.get("chambers") or []
+            if chambers:
+                p["record.chambers"] = [c["id"] for c in chambers]
+                p["record.edges"] = [chambers[0]["z_from_mm"] / 1e3] + [c["z_to_mm"] / 1e3 for c in chambers]
+                for c in chambers:
+                    middle = [c["bore_mm"] / 2 + 1, 0, (c["z_from_mm"] + c["z_to_mm"]) / 2]
+                    p[f"record.{c['id']}.at"] = [v / 1e3 for v in c["probe_mm"] or middle]
+            else:
+                print("no chambers in geometry.json: run `ssim geometry prep` again to record them")
     if a.mode == "kit":
         m = json.loads((ROOT / "reference/openfoam-kit/summary.json").read_text())["bare"]["muzzle_state"]
         p |= {"gas.gamma_air": KIT_GAS["gamma"], "gas.R_air": KIT_GAS["R"], "gas.gamma_gas": KIT_GAS["gamma"],
@@ -166,7 +197,7 @@ def main():
               # The solver ignores these. They tell `ssim pack` what the kit's starting gas is from.
               "case.cartridge": "9mm-luger", "case.load": "147-kit"}
     else:
-        p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle}
+        p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle, "bullet.spin": int(a.spin)}
     p["probe.names"] = list(probes)
     p |= {f"probe.{k}": v for k, v in probes.items()}
 

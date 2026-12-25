@@ -1,8 +1,8 @@
 #pragma once
 #include "Kernels.H"
 
-// k-epsilon model for free-shear mixing, with Sarkar's compressibility correction. Walls are slip walls,
-// so they produce no turbulence. The total energy includes k, which keeps energy exactly conserved.
+// k-epsilon model for free-shear mixing, with Sarkar's compressibility correction. Walls produce turbulence
+// only when friction is on. The total energy includes k, which keeps energy exactly conserved.
 struct Turb {
     bool on = false;
     amrex::Real c_mu = 0.09, c1 = 1.44, c2 = 1.92, sigma_k = 1.0, sigma_e = 1.3;
@@ -10,6 +10,8 @@ struct Turb {
     // Ambient turbulence, then the intensity and length scale given to gas that starts or enters moving.
     amrex::Real k0 = 0.1, nut0 = 1e-5, intensity = 0.05, length = 6e-4;
     amrex::Real k_min = 1e-8, eps_min = 1e-8;
+    // The largest eddy, in m. Without a limit, still gas whose eps hits zero beside a sliver gets an endless viscosity.
+    amrex::Real widest = 0.05;
     // Shear stress limit over k, and the strength of the hot-jet correction (0 turns it off).
     amrex::Real a1 = 0.31, hot = 1;
 
@@ -37,7 +39,7 @@ struct Turb {
     // Eddy viscosity over density; the second bound limits the shear stress in fast strain.
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     amrex::Real nut (amrex::Real k, amrex::Real eps, amrex::Real strain, amrex::Real ct) const noexcept {
-        const amrex::Real n = ct * c_mu * k * k / amrex::max(eps, eps_min);
+        const amrex::Real n = ct * amrex::min(c_mu * k * k / amrex::max(eps, eps_min), amrex::Real(0.5477) * std::sqrt(k) * widest);
         const amrex::Real top = a1 * std::sqrt(ct) * k;
         return strain * n > top ? top / strain : n;
     }
@@ -50,6 +52,13 @@ struct Turb {
         const amrex::Real kn = (k + dt * p) / (1 + dt * w * (1 + sarkar * 2 * k / c2s));
         const amrex::Real en = (eps + dt * c1 * w * p) / (1 + dt * c2 * w);
         k = amrex::max(kn, k_min);
-        eps = amrex::max(en, eps_min);
+        eps = amrex::max(en, std::pow(c_mu, amrex::Real(0.75)) * k * std::sqrt(k) / widest, eps_min);
+    }
+    // The same beside a wall: friction sets the production, and the distance y sets the size of the eddies.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    void react_wall (amrex::Real& k, amrex::Real& eps, amrex::Real production, amrex::Real y, amrex::Real dt) const noexcept {
+        const amrex::Real f = std::pow(c_mu, amrex::Real(0.75)) / (amrex::Real(0.41) * y);
+        k = amrex::max((k + dt * production) / (1 + dt * f * std::sqrt(k)), k_min);
+        eps = amrex::max(f * k * std::sqrt(k), eps_min);
     }
 };

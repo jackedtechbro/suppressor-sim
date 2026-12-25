@@ -1,11 +1,11 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "source": {
   "ssim_version": "0.1.0",
   "cartridge_id": "9mm-luger",
   "load_id": "124-xtp-ultimate-max",
   "powder_id": "sw-ultimate-pistol",
-  "cartridge_sha256": "7f2055b15f261415797f45feb1f09f8e2dc18ca951b8cb978a581aee291704bb",
+  "cartridge_sha256": "adbb06d7bfa15d71891ab2edc8cf11d7b51fadc5df0eda83b3d8d5e811f2f169",
   "powder_sha256": "633562b018208aa6d34efcba22b05e6db3bbdbbbc70b44e2844a13d3bfb993df",
   "gradient_model": "lagrange"
  },
@@ -13,7 +13,9 @@
   "barrel_length_m": 0.4064,
   "bore_diameter_m": 0.008788399999999998,
   "groove_diameter_m": 0.009016999999999999,
-  "bore_area_m2": 6.245148799999999e-05
+  "bore_area_m2": 6.245148799999999e-05,
+  "twist_m_per_turn": 0.254,
+  "twist_direction": "right"
  },
  "bullet": {
   "mass_kg": 0.00803506484,

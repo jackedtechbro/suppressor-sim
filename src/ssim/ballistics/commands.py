@@ -42,6 +42,7 @@ def register(subparsers) -> None:
     p.add_argument("--distance-mm", type=float, default=handoff.DEFAULT_DISTANCE * 1000,
                    help="bullet base to muzzle at the hand-off")
     p.add_argument("--ahead", choices=handoff.AHEAD_MODELS, default=handoff.AHEAD_MODELS[0])
+    p.add_argument("--twist-in", type=float, help="inches per turn of the rifling; default: the cartridge's")
     p.add_argument("--out", type=Path, required=True)
 
 
@@ -174,6 +175,7 @@ def _handoff(args) -> int:
     cartridge, load, powder, barrel = _open(args)
     document, result = handoff.build(
         cartridge, load, powder, barrel, args.distance_mm / 1000, args.ahead, args.gradient,
+        args.twist_in and args.twist_in * INCH,
     )
     path = handoff.write(args.out, document, result)
     print(f"{path}: {result.muzzle_velocity:.1f} m/s at the muzzle")

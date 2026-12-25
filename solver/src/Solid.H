@@ -25,10 +25,12 @@ public:
     struct Spans {
         int n = 0;
         double z0[MAX_SPANS], z1[MAX_SPANS];
+        // Which part each span belongs to: 0 for the first mesh, the barrel, and 1 for the rest.
+        signed char part[MAX_SPANS], now = 1;
         AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
         bool add (double a, double b) noexcept {
             if (n == MAX_SPANS) { return false; }
-            z0[n] = a; z1[n] = b; ++n;
+            z0[n] = a; z1[n] = b; part[n] = now; ++n;
             return true;
         }
     };
@@ -117,6 +119,7 @@ AMREX_GPU_HOST_DEVICE inline
 void Solid::View::column (double x, double y, Spans& out, int& asked, int& bad) const noexcept
 {
     out.n = 0;
+    out.now = 1;
     asked = bad = 0;
     for (int s = 0; s < nsphere; ++s) {
         auto const& c = sphere[s];
@@ -131,6 +134,7 @@ void Solid::View::column (double x, double y, Spans& out, int& asked, int& bad) 
         Mesh const& m = mesh[k];
         if (x < m.x0 || x > m.x1 || y < m.y0 || y > m.y1) { continue; }
         asked |= 1 << k;
+        out.now = k == 0 ? 0 : 1;
         const int before = out.n;
         bool ok = false;
         // Round coordinates often hit vertices and edges, so lines are nudged, and nudged again if the count is off.

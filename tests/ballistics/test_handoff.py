@@ -92,3 +92,11 @@ def test_cli_writes_a_strict_json_file_and_history(tmp_path):
         rows = list(csv.DictReader(file))
     assert float(rows[0]["t_s"]) == 0 and float(rows[-1]["x_base_m"]) == 0
     assert any(float(row["t_s"]) == document["handoff"]["t_s"] for row in rows)
+
+
+def test_twist_comes_from_the_cartridge_unless_given():
+    barrel = build(*open_load(), BARREL, distance=0.2)[0]["barrel"]
+    assert barrel["twist_m_per_turn"] == pytest.approx(0.254) and barrel["twist_direction"] == "right"
+    assert build(*open_load(), BARREL, distance=0.2, twist=0.2)[0]["barrel"]["twist_m_per_turn"] == 0.2
+    with pytest.raises(ValueError, match="twist"):
+        build(*open_load(), BARREL, distance=0.2, twist=-1.0)

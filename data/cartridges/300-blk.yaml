@@ -9,6 +9,7 @@ dimensions:
   groove_diameter_in: 0.308
   bore_groove_area_in2: 0.0737
   twist_in: 8
+  twist_direction: right
   test_barrel_in: 16.0
   default_barrel_in: 16.0
 
@@ -30,6 +31,7 @@ provenance:
   groove_diameter_in: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
   bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
   twist_in: { kind: published, source: saami, note: "PDF page 115, minimum barrel" }
+  twist_direction: { kind: published, source: saami, note: "PDF page 115, minimum barrel; SAAMI allows either direction" }
   test_barrel_in: { kind: published, source: saami, note: "SAAMI pages 242 and 315; the manual names a 16 in barrel for this powder's 150 gr load, p. 12" }
   default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
   start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }

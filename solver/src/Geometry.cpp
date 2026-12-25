@@ -1,4 +1,5 @@
 #include "Solver.H"
+#include "Wall.H"
 #include <AMReX_MultiFabUtil.H>
 #include <cmath>
 
@@ -6,19 +7,6 @@ using namespace amrex;
 
 // Named, because CUDA kernels can't capture types from an unnamed namespace.
 namespace cutcell {
-constexpr int NS = 8;
-constexpr std::uint64_t COL0 = 0x0101010101010101ULL, COL7 = COL0 << 7;
-
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-int popcount (std::uint64_t w) noexcept
-{
-#if AMREX_DEVICE_COMPILE && defined(AMREX_USE_CUDA)
-    return __popcll(w);
-#else
-    return __builtin_popcountll(w);
-#endif
-}
-
 // The bullet's axial span over each sub-column near the axis.
 struct SpanTable {
     GpuArray<double, 2> const* data;
@@ -139,6 +127,9 @@ void Solver::build_static_geometry (int lev)
             IArrayBox counts(base, 2 * std::max(solid.nmesh, 1));
             Elixir hold = counts.elixir();
             auto const& c = counts.array();
+            const bool sort = m_rec.on;
+            auto const who = sort ? L.who[mfi].array() : Array4<int>{};
+            const Box named = sort ? L.who[mfi].box() : Box();
             ParallelFor(base, [=] AMREX_GPU_DEVICE (int i, int j, int) {
                 for (int m = 0; m < 2 * solid.nmesh; ++m) { c(i,j,0,m) = 0; }
                 Solid::Spans iv;
@@ -160,6 +151,7 @@ void Solver::build_static_geometry (int lev)
                         for (long q = a; q < e; ++q) {
                             const long k = q >= 0 ? q / NS : -((-q + NS - 1) / NS);
                             b(i, j, int(k), int(q - k * NS)) &= ~bit;
+                            if (sort && named.contains(IntVect(i, j, int(k)))) { who(i,j,int(k)) += iv.part[s] ? -1 : 1; }
                         }
                     }
                 }}

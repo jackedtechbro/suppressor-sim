@@ -4,12 +4,14 @@
 
 ## Method
 
-- **Equations:** compressible flow with a turbulence model for jet mixing. No wall friction and no heat loss to walls. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction.
+- **Equations:** compressible flow with a turbulence model for jet mixing. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction.
 - **Scheme:** HLLC, MUSCL-Hancock with van Leer or minmod slopes. `run.scheme=rk2` uses SSP-RK2 instead, for static geometry only. A cell drops to first order where an edge state would approach vacuum.
 - **Turbulence:** `turb.model=ke` is a k-epsilon model with Sarkar's compressibility correction. `none` solves plain Euler. `make_case.py` uses `ke`.
 - **Walls:** each cell holds 8 x 8 x 8 sub-cells. They give its open volume and the open area of each face. Wall area comes from the difference between opposite faces, so a gas at rest stays at rest. Only the largest connected pocket in a cell is kept, so a wall thinner than a cell doesn't leak.
 - **Small cells:** state redistribution with their best-connected neighbours. It conserves mass, momentum and energy.
 - **Bullet:** a body of revolution. Its axial position is exact, and axial face areas are averaged over the step, so volume change equals swept volume. A cell the bullet uncovers starts from the gas behind it. What a covered cell still holds moves on to the cell ahead.
+- **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
+- **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
 - **Refinement:** fixed zones and one time step for all levels. Fluxes and areas at a level boundary come from the fine side.
 - **Outer boundary:** `ambient` uses still outside air as the neighbour state, which absorbs outgoing waves.
 
@@ -38,7 +40,7 @@ python3 solver/tools/make_case.py examples/geometry/bare solver/runs/kit-bare.in
 python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
-`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
+`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin and recording on. `--no-friction`, `--no-spin`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
@@ -52,13 +54,21 @@ Results go to the folder in `run.out`:
 |---|---|
 | `probes.csv` | Pressure and temperature at each probe, every step |
 | `diag.csv` | Mass, energy, extremes, bullet position, flow through `run.plane_z` |
-| `slice_*.bin` | Mid-plane fields |
+| `slice_*.bin` | Mid-plane fields at full resolution: 7 values per cell, or 8 with friction on (the 8th is swirl, m/s) |
 | `field_*.bin` | Velocity and pressure in 3D over the can region, 16-bit |
+| `surface.bin` | Pressure and velocity on a closed cylinder around the can, every 5 us, for working out sound farther away. Layout: top of `src/Surface.cpp` |
+| `live.csv` | Every 5 us: peak pressure and propellant mass in the can, gas temperature at the exit, force on the can, heat into it, bullet position |
+| `exit.csv` | Mass, momentum and energy flow through the exit |
+| `chambers.csv`, `heat.csv` | Pressure in each chamber (average within 2 mm of its probe point) and heat flow into its walls |
+| `wall_heat.csv` | Heat taken by each 1 mm ring of wall, in J, so far |
+| `chambers.json` | Chamber limits, probe points and wall area |
 
-`tools/slices.py` reads both binary formats. `field.dt`, `field.switch_time` and `field.dt_late` set how often 3D fields are written.
+The last five need `record.on=1`. The chambers come from `ssim geometry prep`. Heat is split between chambers at the middle of each bore, so with coned baffles both faces of a cone count partly toward the neighbour.
+
+`tools/slices.py` reads the slice and field formats. `run.slice_dt_late` and `run.slice_switch` write slices less often later in the run. `field.dt`, `field.switch_time` and `field.dt_late` set how often 3D fields are written.
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `piston_mass`, `piston_shock` and `gap`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat` and `records`.
 
 `python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `python3 solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

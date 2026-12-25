@@ -10,6 +10,7 @@ from ssim.ballistics.bullet import Bullet
 from ssim.ballistics.model import HeatLoss, Powder, Resistance, Shot
 from ssim.ballistics.units import FOOT, GRAIN, INCH, MPA, PSI, WATER_DENSITY, circle_area
 
+TWIST_DIRECTIONS = ("right", "left")
 PROVENANCE_KINDS = ("published", "estimated", "fitted")
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 
@@ -49,6 +50,8 @@ class Cartridge:
     bore_diameter: float
     groove_diameter: float
     bore_area: float
+    twist: float
+    twist_direction: str
     default_barrel: float
     resistance: Resistance
     primer_gas: float
@@ -153,6 +156,8 @@ def load_cartridge(cartridge_id: str, data_dir: Path = DATA_DIR) -> Cartridge:
     doc, digest = _read(path)
     sources, dims, model = doc["sources"], doc["dimensions"], doc["model"]
     _check_provenance(path.name, dims | model, doc["provenance"], sources)
+    if dims["twist_in"] <= 0 or dims["twist_direction"] not in TWIST_DIRECTIONS:
+        raise ValueError(f"{path.name}: twist_in must be positive and twist_direction one of {TWIST_DIRECTIONS}")
     bullets = {}
     for key, value in doc["bullets"].items():
         if value.get("length_kind") not in PROVENANCE_KINDS:
@@ -187,6 +192,7 @@ def load_cartridge(cartridge_id: str, data_dir: Path = DATA_DIR) -> Cartridge:
         bore_diameter=dims["bore_diameter_in"] * INCH,
         groove_diameter=dims["groove_diameter_in"] * INCH,
         bore_area=dims["bore_groove_area_in2"] * INCH**2,
+        twist=dims["twist_in"] * INCH, twist_direction=dims["twist_direction"],
         default_barrel=dims["default_barrel_in"] * INCH,
         resistance=Resistance(
             start=model["start_pressure_MPa"] * MPA,

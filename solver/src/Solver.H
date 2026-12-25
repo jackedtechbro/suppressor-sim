@@ -4,9 +4,11 @@
 #include "Json.H"
 #include "Solid.H"
 #include "Turbulence.H"
+#include "Wall.H"
 #include <AMReX_AmrMesh.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_iMultiFab.H>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -51,6 +53,9 @@ public:
         amrex::Array<amrex::MultiFab, 3> ap, flux;
         amrex::iMultiFab mask, nb;
         std::unique_ptr<amrex::FabArray<BitFab>> bits;
+        // For the recorder: heat the walls took so far and the coefficient behind it, and solid sub-cells of the barrel minus the can's.
+        amrex::MultiFab heat;
+        amrex::iMultiFab who;
         // cut: some cells aren't plain open cells; active: some cells aren't covered by a finer level.
         amrex::LayoutData<int> cut, active;
         amrex::Gpu::DeviceVector<amrex::GpuArray<double, 2>> span;
@@ -59,6 +64,8 @@ public:
     struct Probe { std::string name; amrex::RealVect x; int lev = -1, box = -1; amrex::IntVect iv; };
     struct ProbeCell { amrex::Array4<amrex::Real const> U, V; amrex::IntVect iv; };
     struct Zone { Shape shape; int level; bool until_exit; };
+    // A point of the recording surface, with its place inside the block of eight cells it reads from.
+    struct SurfacePoint { amrex::Array4<amrex::Real const> U, V; amrex::IntVect iv; amrex::GpuArray<amrex::Real, 3> w; };
     struct Region { Shape shape; amrex::Real p, rho, u, v, w0, w1, Y; };
 
     void ErrorEst (int lev, amrex::TagBoxArray& tags, amrex::Real time, int ngrow) override;
@@ -104,6 +111,17 @@ public:
     void locate_probes ();
     void write_probes ();
     void write_diag (amrex::Real dt);
+    WallCells wall_cells (int lev, amrex::MFIter const& mfi, amrex::Real dt) const;
+    // Friction on the bullet along z, its torque, friction on everything else along z, and heat into the bullet and into the rest.
+    std::array<double, 5> wall_loads (amrex::Real dt) const;
+    void build_surface ();
+    void locate_surface ();
+    void write_surface ();
+    void open_records ();
+    void write_records (amrex::Real dt);
+    // Moves the heat gathered per cell into the 1 mm bins, which outlive the grids.
+    void bank_heat ();
+    void write_heat ();
     void write_slice ();
     void write_field ();
     void write_checkpoint ();
@@ -112,6 +130,7 @@ public:
     std::vector<Level> m_lev;
     Eos m_eos;
     Turb m_turb;
+    Wall m_wall;
     Solid m_solid;
     Bullet m_bullet;
     std::vector<Probe> m_probes;
@@ -147,5 +166,26 @@ public:
     amrex::Real m_last_dt = 0;
     long m_fixes = 0;
     std::string m_out = "runs/out";
-    std::ofstream m_probe_file, m_diag_file;
+    std::ofstream m_probe_file, m_diag_file, m_surface_file;
+    // A closed cylinder that records the passing sound every m_surf_dt: radius, back, front and point spacing.
+    amrex::Real m_surf_r = 0, m_surf_z0 = 0, m_surf_z1 = 0, m_surf_h = 0.008, m_surf_dt = 5e-6;
+    double m_next_surf = 0;
+    std::vector<std::array<double, 7>> m_surf;
+    amrex::Gpu::DeviceVector<SurfacePoint> m_surf_cells;
+    // Live values every dt: chambers are z ranges ahead of the muzzle inside radius r; z0 is the can's rear face.
+    struct Record {
+        bool on = false, can = false;
+        amrex::Real dt = 5e-6, r = 0.025, z0 = 0;
+        std::vector<std::string> names;
+        std::vector<amrex::Real> edges;
+        // The roomiest point of each chamber; pressure is averaged over the 2 mm around it.
+        std::vector<amrex::GpuArray<amrex::Real, 3>> spots;
+    } m_rec;
+    static constexpr amrex::Real BIN = 1e-3;
+    int m_bin_r = 0, m_bin_z = 0;
+    // Energy, coefficient and area for each part, z and r bin.
+    std::vector<double> m_bins;
+    double m_next_rec = 0;
+    std::vector<std::pair<std::string, std::ofstream>> m_tables;
+    amrex::Real m_slice_late = -1, m_slice_switch = 1e30;
 };

@@ -13,7 +13,7 @@ from ssim.ballistics.data import Cartridge, Load, PowderFile
 from ssim.ballistics.model import AIR_GAMMA, AIR_R, AIR_T, Result, simulate
 from ssim.ballistics.units import P_AMBIENT
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_DISTANCE = 0.050
 MIN_BURNT = 0.99
 AHEAD_MODELS = ("piston_shock", "ambient")
@@ -82,11 +82,13 @@ def _plain(value):
 
 def build(cartridge: Cartridge, load: Load, powder: PowderFile, barrel_length: float,
           distance: float = DEFAULT_DISTANCE, ahead: str = "piston_shock",
-          gradient: str = "lagrange") -> tuple[dict, Result]:
+          gradient: str = "lagrange", twist: float | None = None) -> tuple[dict, Result]:
     if ahead not in AHEAD_MODELS:
         raise ValueError(f"unknown air model {ahead!r}, expected one of {AHEAD_MODELS}")
     if distance <= 0:
         raise ValueError("the hand-off distance must be positive")
+    if twist is not None and twist <= 0:
+        raise ValueError("the twist must be positive")
     shot = cartridge.shot(load, powder.powder, barrel_length=barrel_length, gradient=gradient)
     result = simulate(shot, stops=(distance,))
     i = int(np.argmin(np.abs(result.x_base + distance)))
@@ -109,6 +111,7 @@ def build(cartridge: Cartridge, load: Load, powder: PowderFile, barrel_length: f
             "barrel_length_m": barrel_length,
             "bore_diameter_m": cartridge.bore_diameter, "groove_diameter_m": cartridge.groove_diameter,
             "bore_area_m2": cartridge.bore_area,
+            "twist_m_per_turn": twist or cartridge.twist, "twist_direction": cartridge.twist_direction,
         },
         "bullet": {
             "mass_kg": bullet.mass_kg, "diameter_m": bullet.diameter_m, "length_m": bullet.length_m,

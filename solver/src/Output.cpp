@@ -59,6 +59,39 @@ double Solver::plane_flow () const
     return flow;
 }
 
+std::array<double, 5> Solver::wall_loads (Real dt) const
+{
+    if (dt <= 0) { dt = 1e-9; }
+    std::array<double, 5> out{};
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        auto const& L = m_lev[lev];
+        ReduceOps<ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum> ops;
+        ReduceData<Real, Real, Real, Real, Real> sum(ops);
+        for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
+            if (!L.cut[mfi] || !L.active[mfi]) { continue; }
+            const WallCells rub = wall_cells(lev, mfi, dt);
+            auto const& msk = L.mask[mfi].const_array();
+            ops.eval(mfi.validbox(), sum, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Real, Real, Real, Real, Real> {
+                if (!msk(i,j,k) || rub.v1(i,j,k) <= 0) { return {0, 0, 0, 0, 0}; }
+                Real u[NCONS], q[NPRIM];
+                for (int m = 0; m < NCONS; ++m) { u[m] = rub.U(i,j,k,m); }
+                cons_to_prim(u, q, rub.eos, rub.rmin, rub.pmin);
+                const Friction f = rub(i, j, k, q);
+                const Real x = rub.x0 + (i + Real(0.5)) * rub.h, y = rub.y0 + (j + Real(0.5)) * rub.h;
+                return {f.bullet[2], x * f.bullet[1] - y * f.bullet[0], f.still[2], -f.bullet_heat, -f.heat};
+            });
+        }
+        const auto s = sum.value(ops);
+        const double scale = -std::pow(geom[lev].CellSize(0), 3) / dt;
+        out[0] += scale * amrex::get<0>(s);
+        out[1] += scale * amrex::get<1>(s);
+        out[2] += scale * amrex::get<2>(s);
+        out[3] += scale * amrex::get<3>(s);
+        out[4] += scale * amrex::get<4>(s);
+    }
+    return out;
+}
+
 void Solver::locate_probes ()
 {
     for (auto& p : m_probes) {
@@ -137,11 +170,14 @@ void Solver::write_diag (Real dt)
     m_diag_file << m_step << ',' << m_time << ',' << dt << ',' << t.mass << ',' << t.energy << ',' << t.mz << ','
                 << t.gas << ',' << t.above << ',' << pmax << ',' << pmin << ',' << rmin << ',' << tmax << ',' << smax << ','
                 << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << m_fixes << ','
-                << plane_flow() << std::endl;
+                << plane_flow();
+    if (m_wall.on) { for (double v : wall_loads(dt)) { m_diag_file << ',' << v; } }
+    m_diag_file << std::endl;
     m_probe_file.flush();
 }
 
 // Mid-plane (y just above 0) of every level: int32 lev,ilo,ihi,klo,khi, then float32 V,p,T,rho,u,w,Y with i fastest.
+// With wall friction on there is an eighth value, v, the swirl through the plane.
 void Solver::write_slice ()
 {
     std::ostringstream name;
@@ -151,6 +187,7 @@ void Solver::write_slice ()
     f.write(reinterpret_cast<char const*>(head), sizeof(head));
     const Eos eos = m_eos;
     const Real rmin = m_rho_min, pmin = m_p_min;
+    const int nv = m_wall.on ? 8 : 7;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto const& L = m_lev[lev];
         const int j = geom[lev].CellIndex(RealVect(geom[lev].ProbLo(0), 1e-9, geom[lev].ProbLo(2)).begin())[1];
@@ -163,7 +200,7 @@ void Solver::write_slice ()
             f.write(reinterpret_cast<char const*>(g), sizeof(g));
             Box flat = b;
             flat.setRange(1, j);
-            BaseFab<float> out(flat, 7, The_Pinned_Arena());
+            BaseFab<float> out(flat, nv, The_Pinned_Arena());
             auto const& d = out.array();
             auto const& U = L.U[mfi].const_array();
             auto const& v = L.V1[mfi].const_array();
@@ -171,8 +208,8 @@ void Solver::write_slice ()
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,jj,k,m); }
                 cons_to_prim(u, q, eos, rmin, pmin);
-                const Real vals[7] = {v(i,jj,k), q[QP], eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY]};
-                for (int m = 0; m < 7; ++m) { d(i,jj,k,m) = float(vals[m]); }
+                const Real vals[8] = {v(i,jj,k), q[QP], eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY], q[QV]};
+                for (int m = 0; m < nv; ++m) { d(i,jj,k,m) = float(vals[m]); }
             });
             Gpu::streamSynchronize();
             f.write(reinterpret_cast<char const*>(out.dataPtr()), std::streamsize(out.size() * 4));

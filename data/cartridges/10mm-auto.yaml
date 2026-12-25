@@ -9,6 +9,7 @@ dimensions:
   groove_diameter_in: 0.4005
   bore_groove_area_in2: 0.1232
   twist_in: 16
+  twist_direction: left
   test_barrel_in: 5.0
   default_barrel_in: 16.0
 
@@ -30,6 +31,7 @@ provenance:
   groove_diameter_in: { kind: published, source: saami, note: "PDF page 36, minimum barrel" }
   bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 36, minimum barrel" }
   twist_in: { kind: published, source: saami, note: "PDF page 36, minimum barrel" }
+  twist_direction: { kind: published, source: saami, note: "PDF page 36, minimum barrel; SAAMI allows either direction" }
   test_barrel_in: { kind: published, source: saami, note: "SAAMI page 133; the manual doesn't state its barrel, so the SAAMI test barrel is assumed" }
   default_barrel_in: { kind: estimated, note: "A common length, not a measurement" }
   start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
