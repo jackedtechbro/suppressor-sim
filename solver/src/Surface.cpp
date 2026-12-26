@@ -8,7 +8,7 @@ using namespace amrex;
 
 namespace {
 // IEEE half precision, rounded to nearest: relative errors stay under 0.05 % and files are half the size.
-std::uint16_t half (float f)
+std::uint16_t to_half (float f)
 {
     std::uint32_t x;
     std::memcpy(&x, &f, 4);
@@ -125,7 +125,7 @@ void Solver::write_surface ()
     std::vector<Real> host(4 * std::size_t(n));
     Gpu::copy(Gpu::deviceToHost, found.begin(), found.end(), host.begin());
     std::vector<std::uint16_t> packed(host.size());
-    for (std::size_t m = 0; m < host.size(); ++m) { packed[m] = host[m] > 1e29 ? 0x7e00 : half(float(m % 4 ? host[m] : 0.1 * host[m])); }
+    for (std::size_t m = 0; m < host.size(); ++m) { packed[m] = host[m] > 1e29 ? 0x7e00 : to_half(float(m % 4 ? host[m] : 0.1 * host[m])); }
     const double t = m_time;
     m_surface_file.write(reinterpret_cast<char const*>(&t), 8);
     m_surface_file.write(reinterpret_cast<char const*>(packed.data()), std::streamsize(2 * packed.size()));
