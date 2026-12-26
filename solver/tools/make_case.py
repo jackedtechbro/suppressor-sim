@@ -73,6 +73,7 @@ def main():
     yes_no = argparse.BooleanOptionalAction
     ap.add_argument("--friction", action=yes_no, help="wall friction; on in bullet mode")
     ap.add_argument("--spin", action=yes_no, help="turn the bullet as the rifling did; on with friction in bullet mode")
+    ap.add_argument("--free-bullet", action=yes_no, help="let the gas change the bullet's speed after the muzzle; on in bullet mode")
     ap.add_argument("--rifling", action=yes_no, help="make the bore wall steer the gas along the grooves; on with spin")
     ap.add_argument("--wall-K", type=float, default=300, help="wall temperature, with friction; 0 means walls take no heat")
     ap.add_argument("--record", action=yes_no, help="sound surface, chambers, wall heat and live values; on in bullet mode")
@@ -207,7 +208,8 @@ def main():
               # The solver ignores these. They tell `ssim pack` what the kit's starting gas is from.
               "case.cartridge": "9mm-luger", "case.load": "147-kit"}
     else:
-        p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle, "bullet.spin": int(a.spin)}
+        p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle, "bullet.spin": int(a.spin),
+              "bullet.free": int(a.free_bullet is not False)}
         if a.rifling:
             p["rifling.on"] = 1
     p["probe.names"] = list(probes)

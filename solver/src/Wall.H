@@ -117,6 +117,19 @@ struct WallCells {
         for (int d = 0; d < 3; ++d) { A[d] = (n[2*d] - n[2*d+1]) / amrex::Real(64); }
     }
 
+    // Takes the bullet's share M out of a cell's wall area A.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    void split (int i, int j, int k, amrex::Real* A, amrex::Real* M) const noexcept {
+        using amrex::Real;
+        if (reach <= 0) { return; }
+        const Real zc = z0 + (k + Real(0.5)) * h;
+        if (zc > back && zc < front && std::hypot(x0 + (i + Real(0.5)) * h, y0 + (j + Real(0.5)) * h) < reach) {
+            Real S[3];
+            still_wall(i, j, k, S);
+            for (int d = 0; d < 3; ++d) { M[d] = A[d] - S[d]; A[d] = S[d]; }
+        }
+    }
+
     // One wall with outward area A (in cell faces) moving at vel. q is the cell's own state.
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void rub (int i, int j, int k, amrex::Real const* q, amrex::Real vol, amrex::Real total, amrex::Real const* A, bool moving,
@@ -189,14 +202,7 @@ struct WallCells {
         using amrex::Real;
         Friction out;
         Real A[3] = {ax(i,j,k) - ax(i+1,j,k), ay(i,j,k) - ay(i,j+1,k), az(i,j,k) - az(i,j,k+1)}, M[3] = {};
-        if (reach > 0) {
-            const Real zc = z0 + (k + Real(0.5)) * h;
-            if (zc > back && zc < front && std::hypot(x0 + (i + Real(0.5)) * h, y0 + (j + Real(0.5)) * h) < reach) {
-                Real S[3];
-                still_wall(i, j, k, S);
-                for (int d = 0; d < 3; ++d) { M[d] = A[d] - S[d]; A[d] = S[d]; }
-            }
-        }
+        split(i, j, k, A, M);
         for (int d = 0; d < 3; ++d) { out.area[d] = A[d]; }
         const Real total = std::sqrt(A[0]*A[0] + A[1]*A[1] + A[2]*A[2]) + std::sqrt(M[0]*M[0] + M[1]*M[1] + M[2]*M[2]);
         if (total < Real(1e-6)) { return out; }

@@ -10,6 +10,7 @@
 - **Walls:** each cell holds 8 x 8 x 8 sub-cells. They give its open volume and the open area of each face. Wall area comes from the difference between opposite faces, so a gas at rest stays at rest. Only the largest connected pocket in a cell is kept, so a wall thinner than a cell doesn't leak.
 - **Small cells:** state redistribution with their best-connected neighbours. It conserves mass, momentum and energy.
 - **Bullet:** a body of revolution. Its axial position is exact, and axial face areas are averaged over the step, so volume change equals swept volume. A cell the bullet uncovers starts from the gas behind it. What a covered cell still holds moves on to the cell ahead.
+- **Bullet speed:** the barrel model sets it up to the muzzle, because it knows the friction in the bore. After that, with `bullet.free=1`, gas pressure and friction on the bullet's surface change it each step. It only moves along the bore: no tilt, no sideways drift, no contact with a baffle. Far from the exit the cells are too coarse for the drag of the air, so read its speed near the exit. Once its nose leaves the grid its speed stays constant.
 - **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
 - **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
 - **Rifling:** `rifling.on=1` makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth. The grooves themselves are too shallow for the cells.
@@ -41,7 +42,7 @@ python3 solver/tools/make_case.py examples/geometry/bare solver/runs/kit-bare.in
 python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
-`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-rifling`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
+`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-free-bullet`, `--no-rifling`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
@@ -54,7 +55,7 @@ Results go to the folder in `run.out`:
 | File | Content |
 |---|---|
 | `probes.csv` | Pressure and temperature at each probe, every step |
-| `diag.csv` | Mass, energy, extremes, bullet position, flow through `run.plane_z` |
+| `diag.csv` | Mass, energy, extremes, bullet position, speed and push, flow through `run.plane_z` |
 | `slice_*.bin` | Mid-plane fields at full resolution: 7 values per cell, or 8 with friction on (the 8th is swirl, m/s) |
 | `field_*.bin` | Velocity and pressure in 3D over the can region, 16-bit |
 | `wide_*.bin` | The same at the same times, over a larger box with coarser cells, for the plume. Only with `field.wide_box` and `field.wide_level` |

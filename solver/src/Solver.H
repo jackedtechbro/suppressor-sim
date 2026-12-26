@@ -114,6 +114,8 @@ public:
     WallCells wall_cells (int lev, amrex::MFIter const& mfi, amrex::Real dt) const;
     // Friction on the bullet along z, its torque, friction on everything else along z, and heat into the bullet and into the rest.
     std::array<double, 5> wall_loads (amrex::Real dt) const;
+    // What the gas gives the bullet along z over the coming step, by pressure and friction.
+    double bullet_impulse (amrex::Real dt) const;
     void build_surface ();
     void locate_surface ();
     void write_surface ();
@@ -168,6 +170,7 @@ public:
     bool m_dropped = false;
     double m_next_slice = 0, m_next_field = 0;
     amrex::Real m_last_dt = 0;
+    double m_impulse = 0;
     // What set the last time step: the place, its cell size, and the step the gas alone would have allowed.
     struct Limit { amrex::Real x[3] = {}, h = 0, gas_dt = 0; } m_limit;
     long m_fixes = 0;

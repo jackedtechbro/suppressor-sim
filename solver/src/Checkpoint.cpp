@@ -41,6 +41,11 @@ void Solver::write_checkpoint ()
         f << '\n';
         if (!f) { amrex::Abort("could not write the checkpoint"); }
     }
+    if (m_bullet.free) {
+        std::ofstream f(tmp + "/bullet");
+        f << std::setprecision(17) << m_bullet.released << ' ' << m_bullet.t0 << ' ' << m_bullet.z0 << ' ' << m_bullet.v0 << '\n';
+        if (!f) { amrex::Abort("could not write the checkpoint"); }
+    }
     if (m_rec.on) {
         std::ofstream f(tmp + "/heat", std::ios::binary);
         f.write(reinterpret_cast<char const*>(m_bins.data()), std::streamsize(m_bins.size() * sizeof(double)));
@@ -100,6 +105,10 @@ void Solver::read_checkpoint ()
         }
         std::ifstream h(dir + "/heat", std::ios::binary);
         if (!h.read(reinterpret_cast<char*>(m_bins.data()), std::streamsize(m_bins.size() * sizeof(double)))) { amrex::Abort("restart: the checkpoint has no wall heat"); }
+    }
+    if (m_bullet.free) {
+        std::ifstream b(dir + "/bullet");
+        if (!(b >> m_bullet.released >> m_bullet.t0 >> m_bullet.z0 >> m_bullet.v0)) { amrex::Abort("restart: the checkpoint has no bullet speed"); }
     }
     if (m_surf_r > 0) {
         if (!f || surface_size == 0) { amrex::Abort("restart: the checkpoint has no recording surface"); }

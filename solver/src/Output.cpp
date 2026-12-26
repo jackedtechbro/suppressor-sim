@@ -92,6 +92,47 @@ std::array<double, 5> Solver::wall_loads (Real dt) const
     return out;
 }
 
+double Solver::bullet_impulse (Real dt) const
+{
+    // Outside the grid part of its surface is missing.
+    if (m_bullet.base(m_time + dt) + m_bullet.length > geom[0].ProbHi(2)) { return 0; }
+    double out = 0;
+    const Real p0 = m_p0;
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        auto const& L = m_lev[lev];
+        const Box tube = tube_box(lev, m_time, m_time + dt);
+        const Real face = geom[lev].CellSize(0) * geom[lev].CellSize(1), cell = face * geom[lev].CellSize(2);
+        ReduceOps<ReduceOpSum> ops;
+        ReduceData<Real> sum(ops);
+        for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
+            const Box bx = mfi.validbox() & tube;
+            if (bx.isEmpty() || !L.active[mfi]) { continue; }
+            const WallCells rub = wall_cells(lev, mfi, dt);
+            auto const& msk = L.mask[mfi].const_array();
+            ops.eval(bx, sum, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Real> {
+                const Real v0 = rub.v0(i,j,k), v1 = rub.v1(i,j,k);
+                if (!msk(i,j,k) || (v0 <= 0 && v1 <= 0)) { return {0}; }
+                Real A[3] = {rub.ax(i,j,k) - rub.ax(i+1,j,k), rub.ay(i,j,k) - rub.ay(i,j+1,k), rub.az(i,j,k) - rub.az(i,j,k+1)}, M[3] = {};
+                const Real area = std::sqrt(A[0]*A[0] + A[1]*A[1] + A[2]*A[2]);
+                if (area <= 0) { return {0}; }
+                // The same wall state as in update(), so the bullet gets what the gas loses.
+                const int kq = v0 <= 0 ? k - 1 : k;
+                Real u[NCONS], q[NPRIM];
+                for (int m = 0; m < NCONS; ++m) { u[m] = rub.U(i,j,kq,m); }
+                cons_to_prim(u, q, rub.eos, rub.rmin, rub.pmin);
+                const Real un = (q[QU] * A[0] + q[QV] * A[1] + q[QW] * A[2] - (v1 - v0) / rub.dtdx) / area;
+                rub.split(i, j, k, A, M);
+                Real J = (wall_pressure(q, un, rub.eos) - p0) * M[2] * face * dt;
+                if (rub.wall.on) { J -= rub(i, j, k, q).bullet[2] * cell; }
+                return {J};
+            });
+        }
+        out += amrex::get<0>(sum.value(ops));
+    }
+    // A GPU adds in any order; dropping the last digits keeps runs repeatable.
+    return float(out);
+}
+
 void Solver::locate_probes ()
 {
     for (auto& p : m_probes) {
@@ -170,7 +211,7 @@ void Solver::write_diag (Real dt)
     m_diag_file << m_step << ',' << m_time << ',' << dt << ',' << t.mass << ',' << t.energy << ',' << t.mz << ','
                 << t.gas << ',' << t.above << ',' << pmax << ',' << pmin << ',' << rmin << ',' << tmax << ',' << smax << ','
                 << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << m_fixes << ','
-                << plane_flow();
+                << plane_flow() << ',' << (m_bullet.active ? m_bullet.speed(m_time) : 0.0) << ',' << (dt > 0 ? m_impulse / dt : 0.0);
     if (m_wall.on) { for (double v : wall_loads(dt)) { m_diag_file << ',' << v; } }
     m_diag_file << std::endl;
     m_probe_file.flush();

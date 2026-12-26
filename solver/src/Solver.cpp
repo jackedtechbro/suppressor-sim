@@ -241,7 +241,10 @@ Solver::Solver ()
             m_bullet.set_outline(s, r);
             m_bullet.t = t; m_bullet.z = z; m_bullet.v = v;
             pp.query("spin_rad_per_s", m_bullet.extra_spin);
+            pp.query("mass", m_bullet.mass);
         }
+        pp.query("free", m_bullet.free);
+        if (m_bullet.free && !(m_bullet.active && m_bullet.mass > 0)) { amrex::Abort("bullet.free needs a bullet with a mass"); }
     }
     {
         ParmParse pp("turb");
@@ -348,6 +351,7 @@ void Solver::read_handoff (std::string const& path)
     const double rmax = *std::max_element(r.begin(), r.end());
     if (rmax < m_bore_r) { amrex::Abort("handoff.json: the bullet is smaller than the bore, so it cannot seal it"); }
     m_bullet.set_outline(s, r);
+    m_bullet.mass = h["bullet"]["mass_kg"].num();
     // The STL's smooth bore can be anything up to the bullet's own diameter.
     m_bore_r = rmax;
     const double t0 = h["handoff"]["t_s"].num();
@@ -498,6 +502,7 @@ void Solver::init ()
         amrex::Print() << "bullet spin: ";
         if (out == 0) { amrex::Print() << "off\n"; }
         else { amrex::Print() << std::abs(out) << " rad/s at the muzzle, " << (out > 0 ? "right" : "left") << "-hand\n"; }
+        amrex::Print() << "bullet after the muzzle: " << (m_bullet.free ? "moved by the gas" : "constant speed") << "\n";
     }
     if (m_debug) { list_stranded(); }
     if (!m_restart) { init_state(); }
@@ -513,7 +518,7 @@ void Solver::init ()
         for (auto const& p : m_probes) { m_probe_file << ",p_" << p.name << ",T_" << p.name; }
         m_probe_file << "\n";
         m_diag_file.open(m_out + "/diag.csv");
-        m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s"
+        m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s,bullet_speed_m_per_s,bullet_push_N"
                     << (m_wall.on ? ",bullet_friction_N,bullet_torque_Nm,wall_friction_N,bullet_heat_W,wall_heat_W\n" : "\n");
     }
 
@@ -883,7 +888,7 @@ WallCells Solver::wall_cells (int lev, MFIter const& mfi, Real dt) const
                 geom[lev].ProbLo(0), geom[lev].ProbLo(1), geom[lev].ProbLo(2), L.U[mfi].const_array(), L.V0[mfi].const_array(),
                 L.V1[mfi].const_array(), L.ap[0][mfi].const_array(), L.ap[1][mfi].const_array(), L.ap[2][mfi].const_array(), {}};
     w.rifling = m_rifling;
-    if (m_wall.on && m_bullet.active && L.cut[mfi]) {
+    if ((m_wall.on || m_bullet.free) && m_bullet.active && L.cut[mfi]) {
         const double base = m_bullet.base(m_time), time = m_time + 0.5 * dt;
         w.bits = (*L.bits)[mfi].const_array();
         w.reach = m_bullet.r_max + w.h;
@@ -1296,6 +1301,7 @@ void Solver::euler_step (Real dt, bool hancock)
             amrex::average_down_faces(m_lev[lev].flux[d], m_lev[lev-1].flux[d], refRatio(lev-1), geom[lev-1]);
         }
     }
+    m_impulse = m_bullet.released ? bullet_impulse(dt) : 0;
     for (int lev = 0; lev <= finest_level; ++lev) {
         update(lev, dt);
         if (m_turb.on) { react(lev, dt); }
@@ -1426,6 +1432,7 @@ void Solver::run ()
         const Real dt = std::min(next, m_stop - m_time);
         advance(dt);
         m_time += dt;
+        m_bullet.push(m_time, m_impulse);
         m_last_dt = dt;
         ++m_step;
         updates += double(cells);

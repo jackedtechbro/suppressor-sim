@@ -25,7 +25,7 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 | `results.can.gas_slowed` | How much less push (momentum plus pressure) the gas leaves the front with than from the bare muzzle, 0 to 1, over the time both runs cover |
 | `results.can.volume_used` | Share of the space inside that at some moment reaches half the blast chamber's highest pressure, 0 to 1. Half is our choice, so use it to compare designs |
 | `results.can.muzzle_K`, `results.can.end_cap_K` | Hottest gas at the muzzle once the bullet is out, and leaving the front cap |
-| `results.can.speed_m_s`, `results.bare.speed_m_s` | The bullet's speed once the gas has let go of it. Only when the gas moved it (`bullet.free`) |
+| `results.can.speed_m_s`, `results.bare.speed_m_s` | The bullet's speed when its base is 50 mm past the exit. Only when the gas moved it (`bullet.free`) |
 | `results.live.can`, `results.sound` | Paths of the files below, when the run has them |
 | `solver.can`, `solver.bare` | The same again with run ID, name, start, end and solver commit |
 | `solver.front_probe` | The probe behind the `front` pressure trace. `r150_a0` is on the bullet's path |

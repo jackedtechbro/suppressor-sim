@@ -365,6 +365,52 @@ def test_piston_shock():
           abs(r[0]) < 0.01 and abs(r[1]) < 0.015 and abs(r[2]) < 0.05, detail)
 
 
+def test_free_piston():
+    """High pressure drives a loose piston from rest: its speed against the exact simple waves, and its energy against the gas's."""
+    p1, T1, p0, T0, m = 1e6, 600.0, 101325.0, 300.0, 2e-5
+    c1, c0, rho0, area = np.sqrt(G * R * T1), np.sqrt(G * R * T0), p0 / R / T0, np.pi * 0.0045**2
+    rows = []
+    for n in (8, 16, 32):
+        dx = 0.0096 / n
+        nz = 8 * round(0.1152 / dx / 8)
+        out, d = run(f"free_piston_{n}", amr__n_cell=[2 * n if n < 8 else n + (-n) % 8] * 2 + [nz],
+                     geometry__prob_lo=[-dx * (n + (-n) % 8) / 2] * 2 + [0], geometry__prob_hi=[dx * (n + (-n) % 8) / 2] * 2 + [nz * dx],
+                     geometry__is_periodic=[0, 0, 0], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, solid__tubes="t", solid__t=[0.0045, 9, -1, 9],
+                     bullet__outline_s=[0, 0, 0.02, 0.02], bullet__outline_r=[0, 0.00451, 0.00451, 0], bullet__t=[-1, 0], bullet__z=[0.04, 0.04],
+                     bullet__v=[0, 0], bullet__free=1, bullet__mass=m, init__regions="a", init__a__cyl=[0.0046, -1, 0.05], init__a__p=p1, init__a__T=T1,
+                     gas__T_ambient=T0, run__stop_time=7e-5, run__diag_int=1, run__cfl=0.5)
+        t = np.linspace(0, d["t_s"][-1], 20001)
+        v = 0.0
+        for dt in np.diff(t):
+            k = (G + 1) / 4 * v
+            ahead = p0 + rho0 * v * (k + np.sqrt(k * k + c0 * c0))
+            v += dt * area / m * (p1 * (1 - (G - 1) / 2 * v / c1) ** (2 * G / (G - 1)) - ahead)
+        moving = 0.5 * m * d["bullet_speed_m_per_s"] ** 2
+        rows.append((d["bullet_speed_m_per_s"][-1] / v - 1, (d["energy_J"][0] - d["energy_J"][-1]) / moving[-1] - 1))
+    check("Loose piston driven by gas against the exact solution (8/16/32 cells)", abs(rows[-1][0]) < 0.01 and abs(rows[-1][1]) < 0.01,
+          "ends at %.1f m/s; " % v + "; ".join("speed %+.2f%%, energy the gas lost %+.2f%%" % tuple(100 * x for x in r) for r in rows))
+
+
+def test_free_restart():
+    """A loose bullet in a rubbing gas comes out of a stop and restart with the same speed, bit for bit, and without `free` nothing changes."""
+    args = dict(amr__n_cell=[16, 16, 48], amr__max_level=1, geometry__prob_lo=[-0.012, -0.012, 0], geometry__prob_hi=[0.012, 0.012, 0.072],
+                geometry__is_periodic=[0, 0, 0], refine__zones="z", refine__z__box=[-0.006, -0.006, 0.01, 0.006, 0.006, 0.05], refine__z__level=1,
+                solid__tubes="t", solid__t=[0.0051, 9, 0.04, 0.045], init__regions="a", init__a__cyl=[0.0045, -1, 0.02], init__a__p=3e6,
+                init__a__T=900, init__a__w=300, turb__model="ke", wall__friction=1, bullet__outline_s=[0, 0, 0.01, 0.01],
+                bullet__outline_r=[0, 0.0045, 0.0045, 0], bullet__t=[-1, 1e-5], bullet__z=[-299.9832, 0.0232], bullet__v=[300, 300],
+                bullet__mass=1e-4, run__diag_int=1, run__stop_time=5e-5)
+    whole, d = run("free_whole", **args, bullet__free=1)
+    run("free_parts", **args, bullet__free=1, run__max_step=60)
+    parts, _ = run("free_parts", **args, bullet__free=1, run__restart=1)
+    same = all((parts / f).read_bytes() == (whole / f).read_bytes() for f in ("probes.csv", "diag.csv")) and (
+        last_slice(parts).read_bytes() == last_slice(whole).read_bytes())
+    v, dt = d["bullet_speed_m_per_s"], np.diff(d["t_s"], prepend=0)
+    # The push in each row covers the step that ends there; the first step after the release only sets the speed.
+    summed = v[0] + np.sum(d["bullet_push_N"] * dt) / 1e-4
+    check("Loose bullet restarts exactly and gains what the gas pushes", same and abs(v[-1] - v[0]) > 1 and abs(summed / v[-1] - 1) < 1e-6 and len(v) > 61,
+          "%.2f to %.2f m/s over %d steps, stopped at 60, restart %s" % (v[0], v[-1], len(v) - 1, "the same" if same else "DIFFERENT"))
+
+
 def test_couette():
     """A cylinder spinning in a fixed tube drags the gas round; at low Reynolds number the steady flow is known exactly."""
     r1, r2, surface, mu, rows = 0.004, 0.008, 100.0, 0.12, []

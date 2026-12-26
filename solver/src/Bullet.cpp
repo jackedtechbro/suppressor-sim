@@ -9,8 +9,18 @@ void Bullet::set_outline (std::vector<double> const& s_, std::vector<double> con
     active = true;
 }
 
+void Bullet::push (double time, double impulse)
+{
+    if (!free || time < t.back()) { return; }
+    z0 = base(time);
+    v0 = released ? v0 + impulse / mass : v.back();
+    t0 = time;
+    released = true;
+}
+
 double Bullet::base (double time) const
 {
+    if (released) { return z0 + v0 * (time - t0); }
     if (time <= t.front()) { return z.front() + v.front() * (time - t.front()); }
     if (time >= t.back()) { return z.back() + v.back() * (time - t.back()); }
     const auto i = std::size_t(std::upper_bound(t.begin(), t.end(), time) - t.begin()) - 1;
@@ -21,6 +31,7 @@ double Bullet::base (double time) const
 
 double Bullet::speed (double time) const
 {
+    if (released) { return v0; }
     if (time <= t.front()) { return v.front(); }
     if (time >= t.back()) { return v.back(); }
     const auto i = std::size_t(std::upper_bound(t.begin(), t.end(), time) - t.begin()) - 1;

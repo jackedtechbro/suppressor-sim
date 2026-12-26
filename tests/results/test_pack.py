@@ -275,7 +275,7 @@ def test_gas_and_bullet_figures(tmp_path, monkeypatch):
         rows = np.column_stack([t, np.ones_like(t), push * (t > 1e-3), np.ones_like(t)])
         np.savetxt(run / "out/exit.csv", rows, delimiter=",", header="t_s,mdot_kg_s,momentum_N,gas_mdot_kg_s", comments="")
         log = (run / "out/diag.csv").read_text().splitlines()
-        (run / "out/diag.csv").write_text("\n".join([log[0] + ",bullet_speed_m_per_s"] + [f"{row},{300 if n < 30 else speed}" for n, row in enumerate(log[1:])]) + "\n")
+        (run / "out/diag.csv").write_text("\n".join([log[0] + ",bullet_speed_m_per_s"] + [f"{row},{300 if n < 9 else speed}" for n, row in enumerate(log[1:])]) + "\n")
     np.savetxt(can / "out/chambers.csv", np.column_stack([t, AMBIENT + 1.5e5 * (t > 1e-3)]), delimiter=",", header="t_s,p_BC", comments="")
 
     def halved(path):

@@ -5,7 +5,9 @@ The barrel model writes two files, and the solver reads them. This page is the *
 - `handoff.json`: everything the solver needs to start and to move the bullet
 - `history.csv`: the full in-bore time history, for plots and checks
 
-Schema version: **2**. Version 2 added the rifling twist. The solver still reads version 1, but can't spin its bullet. Coupling: **one-way**. The solver moves the bullet along the prescribed path and never changes it.
+Schema version: **2**. Version 2 added the rifling twist. The solver still reads version 1, but can't spin its bullet.
+
+Coupling: **one-way in the bore, two-way after it.** Up to the last `motion` sample the solver moves the bullet along the prescribed path. From there the solver's own gas pushes it, using `bullet.mass_kg` (`bullet.free=1`, on in `make_case.py`). `bullet.free=0` keeps the last velocity, as every run before this did. No field changed, so the version stays 2.
 
 ## Conventions
 
@@ -141,7 +143,7 @@ If the nose is already at or past the muzzle at the hand-off, all of these array
 | `x_base_m` | The first value is `handoff.x_base_m`, the last is `0` (base at the muzzle) |
 | `v_m_per_s` | Bullet velocity |
 
-Between samples, use a cubic Hermite interpolation of `x_base_m` with `v_m_per_s` as its slope. After the last sample the bullet keeps the **last velocity, constant**.
+Between samples, use a cubic Hermite interpolation of `x_base_m` with `v_m_per_s` as its slope. After the last sample the gas decides, or with `bullet.free=0` the bullet keeps the **last velocity, constant**.
 
 The bullet's spin follows from the twist, in rad/s: `2 * pi * v / twist_m_per_turn`, negative for a left-hand twist. After the muzzle it stays constant, because air slows it far too little to matter within a few milliseconds.
 

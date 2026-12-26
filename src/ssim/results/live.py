@@ -10,6 +10,8 @@ MAX_SAMPLES = 1500
 # Series the app draws: the solver's column, its scale, and whether to take off the outside pressure.
 SERIES = {"peak_kPa": ("can_p_max_Pa", 1e-3, True), "gas_g": ("can_gas_kg", 1e3, False), "front_K": ("cap_T_K", 1, False), "force_N": ("can_force_N", 1, False)}
 LEVELS = ("spl_1m_dB", "spl_1m_dBA", "spl_ear_dB", "spl_ear_dBA")
+# The gas has done its pushing by here, and farther out the cells are too coarse for the drag of the air.
+SPEED_AT_M = 0.05
 
 
 def rounded(values: np.ndarray) -> list[float]:
@@ -75,10 +77,11 @@ def gas_temperatures(run: Run) -> dict[str, float]:
 
 
 def bullet_speed(run: Run) -> float | None:
-    """The bullet's speed in m/s once the gas has let go of it. None for runs that held it at the barrel model's speed."""
+    """The bullet's speed in m/s when its base is SPEED_AT_M past the exit. None for runs that held it at the barrel model's speed."""
     if run.inputs.get("bullet.free", ["0"])[0] != "1" or "bullet_speed_m_per_s" not in run.diag:
         return None
-    return round(float(run.diag["bullet_speed_m_per_s"][-1]), 3)
+    base, at = run.diag["bullet_base_m"], run.exit_z + SPEED_AT_M
+    return round(float(np.interp(at, base, run.diag["bullet_speed_m_per_s"])), 3) if base[-1] >= at else None
 
 
 def after_run(run: Run) -> tuple[dict, dict | None]:
