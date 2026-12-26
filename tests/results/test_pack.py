@@ -17,7 +17,7 @@ import trimesh
 from ssim.results import commands
 from ssim.results.flow import flow_reader, section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
-from ssim.results.run import Run, read_slice
+from ssim.results.run import Run, read_field, read_slice
 
 AMBIENT = 101325.0
 MUZZLE, FRONT = 0.012, 0.030
@@ -387,6 +387,21 @@ def test_front_figure_uses_the_probe_beside_the_bullets_path(tmp_path):
     peak, solver, figures = front()
     assert peak == pytest.approx(2.501, rel=0.01) and solver["front_probe"] == "r150_front" and not any("front figure" in n for n in solver["notes"])
     assert figures["in_front_dB"] == "11.1 dB" and figures["in_front_note"] is None
+    # The peak at 2.33 ms now falls as the bullet goes by.
+    base = MUZZLE + 300 * (7e-3 / 3 - 1e-3)
+    handoff = json.loads((can / "handoff/handoff.json").read_text())
+    handoff["bullet"]["length_m"] = 0.015
+    (can / "handoff/handoff.json").write_text(json.dumps(handoff))
+    (can / "case.inputs").write_text(CASE + f"\nprobe.r150_front = 0.03 0 {base + 0.01}\n")
+    _, _, figures = front()
+    assert figures["in_front_dB"] is None and "bullet passing" in figures["in_front_note"]
+
+
+def test_drops_a_spare_cell_beside_the_box(tmp_path):
+    grid = lambda n: struct.pack("<2d3i4f4f", 0, 0, n, n, 2, -0.004, -0.004, 0, 0.002, 1, 1, 1, 1) + np.zeros((4, 2, n, n), "<i2").tobytes()  # noqa: E731
+    for n in (4, 5):
+        (tmp_path / "field.bin").write_bytes(grid(n))
+        assert read_field(tmp_path / "field.bin")[2].shape == (4, 2, 4, 4)
 
 
 @pytest.mark.parametrize("mode, words", [("kit", "the gas starts to leave the barrel"), ("bullet", "the bullet leaves the barrel")])

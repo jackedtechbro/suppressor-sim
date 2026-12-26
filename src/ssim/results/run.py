@@ -52,6 +52,9 @@ def read_field(path: Path) -> tuple[np.ndarray, float, np.ndarray]:
     nx, ny, nz = np.frombuffer(data, "<i4", 3, 16)
     grid, scale = np.frombuffer(data, "<f4", 4, 28).astype(float), np.frombuffer(data, "<f4", 4, 44)
     raw = np.frombuffer(data, "<i2", 4 * int(nx) * int(ny) * int(nz), 60).reshape(4, nz, ny, nx)
+    # A box edge on a cell face can round to one cell too many on the far side.
+    ny, nx = (n - 1 if n % 2 and abs(grid[c] + (n - 1) / 2 * grid[3]) < grid[3] / 100 else n for c, n in ((1, ny), (0, nx)))
+    raw = raw[:, :, :ny, :nx]
     return grid[:3], float(grid[3]), np.where(raw == -32768, np.float32(np.nan), raw * scale[:, None, None, None])
 
 

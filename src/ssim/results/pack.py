@@ -180,7 +180,19 @@ def in_front(can: Run, bare: Run) -> tuple[str | None, str | None]:
     probe = ui_probes(can, bare)["front"]
     if can.mode == "bullet" and probe in ON_AXIS:
         return None, "The bullet flew through this run's front probe, so the probe measured the bullet's own pressure wave, not the shot"
+    if any(run.mode == "bullet" and beside_bullet(run, probe) for run in (can, bare)):
+        return None, "The loudest moment in front was the bullet passing the probe, so it shows the bullet's own pressure wave, not the shot"
     return f"{quieter_dB(can, bare, [probe]):.1f} dB", None
+
+
+def beside_bullet(run: Run, probe: str) -> bool:
+    """Whether the probe peaks while the bullet goes by, from half a length before its nose arrives until its base is past."""
+    length, at = run.handoff["bullet"].get("length_m"), run.inputs.get(f"probe.{probe}")
+    if not length or not at:
+        return False
+    peak = run.probes["t_s"][np.nanargmax(run.gauge(probe))]
+    base = np.interp(peak, run.diag["t_s"], run.diag["bullet_base_m"])
+    return base <= float(at[2]) <= base + 1.5 * length
 
 
 def ui_probes(can: Run, bare: Run) -> dict[str, str]:

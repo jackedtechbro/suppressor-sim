@@ -172,8 +172,9 @@ def main():
         p |= {f"refine.{name}.until_exit": 1 for name in until_exit} | {"refine.drop_z": exit_z + 0.005}
     if a.field_dt > 0:
         # Room for the plume to spread and for the bullet's last stretch of barrel. A bare run reaches as far as a can would.
+        # Just short of the last cell face, which can round to one cell more.
         r = max(zones["can"][1][0] if has_can else 0, 0.04)
-        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.07), r, r, ref + 0.08], "field.level": a.field_level,
+        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.07), r - 1e-5, r - 1e-5, ref + 0.08], "field.level": a.field_level,
               "field.dt": a.field_dt, "field.dt_late": a.field_dt_late, "field.switch_time": a.field_switch}
     if a.slice_dt_late:
         p |= {"run.slice_dt_late": a.slice_dt_late, "run.slice_switch": a.slice_switch}
