@@ -164,6 +164,8 @@ public:
     bool m_dropped = false;
     double m_next_slice = 0, m_next_field = 0;
     amrex::Real m_last_dt = 0;
+    // What set the last time step: the place, its cell size, and the step the gas alone would have allowed.
+    struct Limit { amrex::Real x[3] = {}, h = 0, gas_dt = 0; } m_limit;
     long m_fixes = 0;
     std::string m_out = "runs/out";
     std::ofstream m_probe_file, m_diag_file, m_surface_file;

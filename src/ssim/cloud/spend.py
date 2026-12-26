@@ -7,17 +7,17 @@ from ssim.cloud.app import CPU_CORES, MEMORY_GIB, ROOT
 
 LEDGER = ROOT / "docs/modal-spend.md"
 # Never to be passed. The margin covers billing that runs ahead of the estimates.
-CAP_USD = 100.0
-START_LIMIT_USD = 90.0
+CAP_USD = 125.0
+START_LIMIT_USD = 115.0
 # The most --spend-limit can raise it to.
-TOP_LIMIT_USD = 99.0
+TOP_LIMIT_USD = 124.0
 BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
 # Dollars per hour, modal.com/pricing, 2026-12-24.
 GPU_RATE = {"h100": 4.291, "a100": 2.689, "cpu": 0.0}
 CORE_RATE, GIB_RATE = 0.0472, 0.00799
 HEADER = """# Modal spend
 
-Hard cap: $100 in total, never to be passed. Nothing starts if its worst case could take the total past $90. Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
+Hard cap: $125 in total, never to be passed. Nothing starts if its worst case could take the total past $115. Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
 
 | Date | Case | GPU | Wall time | Est. cost | Result |
 |---|---|---|---|---|---|

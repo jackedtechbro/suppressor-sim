@@ -248,6 +248,7 @@ Solver::Solver ()
         pp.query("nut0", m_turb.nut0);
         pp.query("intensity", m_turb.intensity);
         pp.query("length", m_turb.length);
+        pp.query("widest", m_turb.widest);
     }
     Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0, 0, 0};
     m_turb.seed(q);
@@ -1315,7 +1316,8 @@ void Solver::advance (Real dt)
 
 Real Solver::compute_dt ()
 {
-    Real fastest = 0;
+    Real fastest = 0, gas = 0;
+    using Place = ValLocPair<Real, Dim3>;
     const Eos eos = m_eos;
     const Turb turb = m_turb;
     const Wall wall = m_wall;
@@ -1324,8 +1326,8 @@ Real Solver::compute_dt ()
         auto& L = m_lev[lev];
         auto const dxi = geom[lev].InvCellSizeArray();
         const Real diff = 12 * m_cfl * dxi[0] * dxi[0];
-        ReduceOps<ReduceOpMax> ops;
-        ReduceData<Real> top(ops);
+        ReduceOps<ReduceOpMax, ReduceOpMax> ops;
+        ReduceData<Place, Real> top(ops);
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -1335,21 +1337,31 @@ Real Solver::compute_dt ()
             auto const& v = L.V1[mfi].const_array();
             auto const& msk = L.mask[mfi].const_array();
             auto const rate = turb.on ? L.rate[mfi].const_array() : Array4<Real const>{};
-            ops.eval(mfi.validbox(), top, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Real> {
-                if (v(i,j,k) <= 0 || !msk(i,j,k)) { return {Real(0)}; }
+            ops.eval(mfi.validbox(), top, [=] AMREX_GPU_DEVICE (int i, int j, int k) -> GpuTuple<Place, Real> {
+                if (v(i,j,k) <= 0 || !msk(i,j,k)) { return {Place{Real(0), Dim3{i, j, k}}, Real(0)}; }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
                 cons_to_prim(u, q, eos, rmin, pmin);
                 const Real c = std::sqrt(eos.sound2(q[QRHO], q[QP], q[QY]));
-                Real s = (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2];
+                const Real alone = (std::abs(q[QU]) + c) * dxi[0] + (std::abs(q[QV]) + c) * dxi[1] + (std::abs(q[QW]) + c) * dxi[2];
+                Real s = alone;
                 if (turb.on) { s += diff * turb.nut(q[QK], q[QEPS], rate(i,j,k,1), rate(i,j,k,2)); }
                 if (wall.on) { s += diff * wall.viscosity(eos.temperature(q[QRHO], q[QP], q[QY])) / q[QRHO]; }
-                return {s};
+                return {Place{s, Dim3{i, j, k}}, alone};
             });
         }
-        fastest = std::max(fastest, amrex::get<0>(top.value(ops)));
+        const auto most = top.value(ops);
+        gas = std::max(gas, amrex::get<1>(most));
+        if (amrex::get<0>(most).value > fastest) {
+            fastest = amrex::get<0>(most).value;
+            const Dim3 at = amrex::get<0>(most).index;
+            const int n[3] = {at.x, at.y, at.z};
+            m_limit.h = geom[lev].CellSize(0);
+            for (int d = 0; d < 3; ++d) { m_limit.x[d] = geom[lev].ProbLo(d) + (n[d] + 0.5) * geom[lev].CellSize(d); }
+        }
     }
     Real dt = m_cfl / fastest;
+    m_limit.gas_dt = m_cfl / gas;
     if (m_bullet.active) {
         const Real w = std::abs(m_bullet.speed(m_time));
         if (w > 0) { dt = std::min(dt, 0.4 * geom[finest_level].CellSize(2) / w); }
@@ -1398,7 +1410,9 @@ void Solver::run ()
         if (m_step % m_diag_int == 0 || last) {
             write_diag(dt);
             amrex::Print() << "step " << m_step << " t " << m_time * 1e3 << " ms dt " << dt << " wall " << wall
-                           << " s, " << updates / wall << " cell-steps/s, fixes " << m_fixes << std::endl;
+                           << " s, " << updates / wall << " cell-steps/s, fixes " << m_fixes << ", dt set at "
+                           << m_limit.x[0] * 1e3 << " " << m_limit.x[1] * 1e3 << " " << m_limit.x[2] * 1e3 << " mm by a " << m_limit.h * 1e3
+                           << " mm cell, " << m_limit.gas_dt << " without mixing" << std::endl;
         }
         const bool sound = !m_surf.empty() && m_time >= m_next_surf * (1 - 1e-12), record = m_rec.on && m_time >= m_next_rec * (1 - 1e-12);
         if (sound || record) { for (int lev = 0; lev <= finest_level; ++lev) { fill_ghosts(lev, m_lev[lev].U); } }

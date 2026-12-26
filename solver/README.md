@@ -65,6 +65,8 @@ Results go to the folder in `run.out`:
 
 The last five need `record.on=1`. The chambers come from `ssim geometry prep`. Heat is split between chambers at the middle of each bore, so with coned baffles both faces of a cone count partly toward the neighbour.
 
+The log says what set each time step: the place, its cell size, and the step the gas would have allowed without mixing and viscosity.
+
 `tools/slices.py` reads the slice and field formats. `run.slice_dt_late` and `run.slice_switch` write slices less often later in the run. `field.dt`, `field.switch_time` and `field.dt_late` set how often 3D fields are written.
 
 ## Tests

@@ -17,7 +17,7 @@ uv sync
 uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-xtp-ultimate-max
 ```
 
-**Run the 3D solver** on a rented GPU: see [docs/modal.md](docs/modal.md). This costs money. The commands stop starting runs near a $100 total.
+**Run the 3D solver** on a rented GPU: see [docs/modal.md](docs/modal.md). This costs money. The commands stop starting runs near a $125 total.
 
 ## Results so far
 

@@ -4,7 +4,7 @@
 
 - **Author:** cameronpsutcliff
 - **Source:** https://github.com/cameronpsutcliff/bad-idea-labs, commit `decebd0de5f2976c9090bae5590541816866dc1c`
-- **Permission:** the author shared the code with the maintainer for use in this project. The repository has no licence file, so there are no wider terms: ask the author before publishing or passing on the files below.
+- **Permission:** we work in the same group, and the maintainer confirmed on December 25, 2026 that we may use any of its code or ideas with credit. The repository has no licence file, so ask the author before publishing the files below or passing them on outside the group.
 
 | Ours | Adapted from |
 |---|---|
