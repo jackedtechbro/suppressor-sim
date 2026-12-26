@@ -198,6 +198,7 @@ def check_pair(can: Run, bare: Run) -> None:
     else:
         for key in ("load_id", "powder_id"):
             same[key.replace("_", " ")] = lambda r, key=key: r.handoff.get("source", {}).get(key)
+        same["bullet.free"] = lambda r: r.inputs.get("bullet.free", ["0"])
         same["hand-off position"] = lambda r: r.handoff.get("handoff", {}).get("x_base_m")
     for name, value in same.items():
         if value(can) != value(bare):

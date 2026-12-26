@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from ssim.results import commands
+from ssim.results import commands, flow
 from ssim.results.flow import flow_reader, section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
 from ssim.results.run import Run, read_field, read_slice
@@ -245,7 +245,7 @@ def test_readouts_sound_and_heat(tmp_path):
     on = np.ones_like(t)
     table("live", "can_p_max_Pa,can_gas_kg", AMBIENT + 3e6 * on, 1.5e-4 * on)
     table("chambers", "p_BC,p_B1", AMBIENT + 2e5 * (t > 2e-3), AMBIENT * on)
-    table("exit", "mdot_kg_s,gas_mdot_kg_s", on, np.clip(t - 1.5e-3, 0, None))
+    table("exit", "mdot_kg_s,momentum_N,gas_mdot_kg_s", on, on, np.clip(t - 1.5e-3, 0, None))
     (can / "out/chambers.json").write_text(json.dumps({"chambers": [{"name": "BC", "z0_m": 0.012, "z1_m": 0.02}, {"name": "B1", "z0_m": 0.02, "z1_m": 0.03}]}))
     sound = {"spl_1m_dB": 150.1, "spl_1m_dBA": 140.2, "spl_ear_dB": None, "spl_ear_dBA": None, "reaches_1m_ms": 2.9, "crack_1m_dBA": None,
              "spectrum": {"hz": [500, 630], "dB": [100, 101]}, "traces": {"m1": {"t0_ms": 0, "dt_ms": 0.01, "Pa": [0, 1]}}}
@@ -266,6 +266,37 @@ def test_readouts_sound_and_heat(tmp_path):
     assert r["can"]["spl_1m_dBA"] == 140.2 and r["bare"]["spl_ear_dBA"] is None and r["can"]["heat"]["total_J"] == 900 and "heat" not in r["bare"]
     assert set(r["can"]["sound"]) == {"reaches_1m_ms", "crack_1m_dBA", "spectrum"}
     assert json.loads(z.read(r["sound"]))["bare"]["m1"]["Pa"] == [0, 1] and {r["sound"], r["live"]["can"]} <= set(m["files"])
+
+
+def test_gas_and_bullet_figures(tmp_path, monkeypatch):
+    can, bare = make_run(tmp_path / "can", True, 1e3, "bullet"), make_run(tmp_path / "bare", False, 1e4, "bullet")
+    t = np.linspace(0, 7e-3, 1401)
+    for run, push, speed in ((can, 30.0, 301.5), (bare, 40.0, 303.0)):
+        rows = np.column_stack([t, np.ones_like(t), push * (t > 1e-3), np.ones_like(t)])
+        np.savetxt(run / "out/exit.csv", rows, delimiter=",", header="t_s,mdot_kg_s,momentum_N,gas_mdot_kg_s", comments="")
+        log = (run / "out/diag.csv").read_text().splitlines()
+        (run / "out/diag.csv").write_text("\n".join([log[0] + ",bullet_speed_m_per_s"] + [f"{row},{300 if n < 30 else speed}" for n, row in enumerate(log[1:])]) + "\n")
+    np.savetxt(can / "out/chambers.csv", np.column_stack([t, AMBIENT + 1.5e5 * (t > 1e-3)]), delimiter=",", header="t_s,p_BC", comments="")
+
+    def halved(path):
+        corner, h, values = read_field(path)
+        z = corner[2] + h * (np.arange(values.shape[1]) + 0.5)
+        # Up to the middle of the inside, from 12 to 30 mm, the gas gets past half the blast chamber's 150 kPa.
+        values[3] = np.where(np.isnan(values[3]), np.nan, AMBIENT + np.where(z < 0.021, 8e4, 7e4)[:, None, None])
+        return corner, h, values
+
+    monkeypatch.setattr(flow, "read_field", halved)
+    held = pack(Run(can), Run(bare))[1]["results"]
+    assert held["can"]["gas_slowed"] == pytest.approx(0.25, abs=1e-3) and held["can"]["volume_used"] == pytest.approx(0.5, abs=0.03)
+    # Both runs kept the bullet at the barrel model's speed, so there is no speed to show.
+    assert not any("speed_m_s" in held[k] for k in ("can", "bare")) and "muzzle_K" not in held["can"]
+
+    (can / "case.inputs").write_text(CASE + "bullet.free = 1\n")
+    with pytest.raises(ValueError, match="bullet.free"):
+        pack(Run(can), Run(bare))
+    (bare / "case.inputs").write_text(CASE + "bullet.free = 1\n")
+    free = pack(Run(can), Run(bare))[1]["results"]
+    assert (free["can"]["speed_m_s"], free["bare"]["speed_m_s"]) == (301.5, 303.0)
 
 
 def test_reads_slices_with_and_without_swirl(tmp_path):

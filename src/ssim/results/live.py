@@ -52,6 +52,35 @@ def gas_exit_ms(run: Run) -> float | None:
     return round(float(table["t_s"][np.argmax(flow >= flow.max() / 100)] - run.exit_time) * 1e3, 4)
 
 
+def gas_slowed(can: Run, bare: Run, end: float) -> float | None:
+    """How much less push the gas leaves the can with than it leaves a bare muzzle with, as a share, up to `end` s after the bullet leaves."""
+    push = []
+    for run in (can, bare):
+        path = run.path / "out/exit.csv"
+        if not path.exists():
+            return None
+        table = read_csv(path)
+        during = table["t_s"] - run.exit_time <= end
+        push.append(np.trapezoid(table["momentum_N"][during], table["t_s"][during]))
+    return round(float(1 - push[0] / push[1]), 3) if push[1] > 0 else None
+
+
+def gas_temperatures(run: Run) -> dict[str, float]:
+    """Hottest gas in K at the muzzle once the bullet is out, and leaving the front cap (average over the opening)."""
+    path, found = run.path / "out/live.csv", {}
+    if "T_muzzle" in run.probes and path.exists():
+        after = run.probes["t_s"] >= run.exit_time
+        found = {"muzzle_K": np.nanmax(run.probes["T_muzzle"][after]), "end_cap_K": read_csv(path)["cap_T_K"].max()}
+    return {k: round(float(v), 1) for k, v in found.items()}
+
+
+def bullet_speed(run: Run) -> float | None:
+    """The bullet's speed in m/s once the gas has let go of it. None for runs that held it at the barrel model's speed."""
+    if run.inputs.get("bullet.free", ["0"])[0] != "1" or "bullet_speed_m_per_s" not in run.diag:
+        return None
+    return round(float(run.diag["bullet_speed_m_per_s"][-1]), 3)
+
+
 def after_run(run: Run) -> tuple[dict, dict | None]:
     """The sound and heat figures for the manifest, and the sound traces, from post/sound.json and post/heat.json."""
     found = {}

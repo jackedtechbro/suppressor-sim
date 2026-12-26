@@ -5,8 +5,9 @@ import gzip
 
 import numpy as np
 import trimesh
+from scipy.ndimage import binary_fill_holes
 
-from ssim.results.run import Run, read_field, read_slice
+from ssim.results.run import Run, read_csv, read_field, read_slice
 
 VOLUME_END_MS = 5.0
 # The app refuses more.
@@ -19,6 +20,7 @@ PATH_STEP = 2e-6
 PATH_SPACING = 0.0011
 # Fine enough to hold the thinnest baffles, which the saved 3D fields are too coarse for.
 WALL_CELL_MM = 0.4
+USED_CELL_MM = 0.5
 # How far back the app shows the barrel.
 BARREL_FROM_MM = -48
 
@@ -357,6 +359,30 @@ def can_peak(run: Run, fields: list, can_radius: float) -> dict | None:
         if np.isfinite(p[at]) and (best is None or p[at] > best["Pa"]):
             best = {"Pa": float(p[at]), "t": t, "z": float(z[at[0]])}
     return best
+
+
+def volume_used(run: Run, fields: list) -> float | None:
+    """Share of the space inside the can that reaches half the blast chamber's highest pressure, or None without its record."""
+    path = run.path / "out/chambers.csv"
+    if run.can_stl is None or not path.exists():
+        return None
+    chambers = read_csv(path)
+    first = next(k for k in chambers if k.startswith("p_"))
+    # The 3D frames are further apart than the record, so both peaks come from the same moments.
+    level = max(np.interp([t + run.exit_time for t, _ in fields], chambers["t_s"], chambers[first])) - run.ambient_Pa
+    top = None
+    for _, file in fields:
+        corner, h, values = read_field(file)
+        top = values[3] if top is None else np.fmax(top, values[3])
+    low, size = corner * 1e3 + USED_CELL_MM / 2, np.array(top.shape[::-1]) * h * 1e3
+    solid = solid_grid(triangles(run.can_stl), low, low + size - USED_CELL_MM - 1e-6, USED_CELL_MM)
+    z = low[2] + USED_CELL_MM * np.arange(solid.shape[2])
+    # Openings in the shell face forward or back, so in a slice across the bore the inside is what metal surrounds.
+    inside = np.stack([binary_fill_holes(solid[:, :, k]) for k in range(len(z))], 2) & ~solid & (z > run.muzzle * 1e3) & (z < run.exit_z * 1e3)
+    i, j, k = ((n * USED_CELL_MM / (h * 1e3) + 1e-9).astype(int) for n in np.nonzero(inside))
+    peak = top[k, j, i] - run.ambient_Pa
+    peak = peak[~np.isnan(peak)]
+    return round(float((peak >= level / 2).mean()), 3) if len(peak) and level > 0 else None
 
 
 def flow_data(run: Run) -> tuple[dict, dict | None]:
