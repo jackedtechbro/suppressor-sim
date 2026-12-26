@@ -153,6 +153,7 @@ It also agrees with common practice. For a 9mm bullet in a 178 mm direct-thread 
 - **How it's split:** the gas is cut into 0.4 mm cells and closed off at the tightest part of each bore. A chamber is what a 3.2 mm ball can reach from the axis, plus its own dead-end corners. Anything narrower that links chambers is a passage.
 - **Opening areas** are the narrowest cut across the opening, added up over all its ports. In a passage, the search goes 4 mm in from the chamber.
 - **Accuracy:** the volumes of `traditional` add up to within 1 % of the CAD figure. Opening areas are within 10 % on simple test shapes. Small angled ports vary more: identical baffles in `advanced-v1` differ by up to 17 %.
+- **The app has its own copy** in `app/src/lib/chambers.ts`, for the instant estimate. Change both together; `tests/geometry/test_app_chambers.py` compares them.
 - **`inspect` assumes a mount**, because none is chosen yet: a typical adapter in a HUB can, or a barrel with a typical thread length. The blast chamber changes with the real mount, and the rest don't.
 
 ## Library

@@ -31,6 +31,8 @@ export interface Setup {
   barrel_in: number
   /** Overrides the load table, for a hand-off made by the barrel model. */
   shot?: Shot
+  /** For a can with no 3D run behind the fit, so the bands are wider. */
+  new_shape?: boolean
 }
 
 export interface Estimate {
@@ -110,8 +112,10 @@ export function estimate(setup: Setup): Estimate {
 
   const trace = simulate(shot, can, calibration.coefficients), bare = bareTrace(shot)
   const barrel_in = shot.barrel_length_m / 0.0254
-  const extrapolated = setup.cartridge !== FITTED.cartridge || barrel_in < FITTED.barrel_in[0] || barrel_in > FITTED.barrel_in[1]
-  if (extrapolated) notes.push('The 3D runs behind this are all 9mm from a 16 in barrel, so this setup is a stretch.')
+  const stretch = setup.cartridge !== FITTED.cartridge || barrel_in < FITTED.barrel_in[0] || barrel_in > FITTED.barrel_in[1]
+  const extrapolated = stretch || !!setup.new_shape
+  if (setup.new_shape) notes.push("No 3D run of this shape is behind the guess, so its ranges are wider. The chambers were read from the STL.")
+  if (stretch) notes.push('The 3D runs behind this are all 9mm from a 16 in barrel, so this setup is a stretch.')
   if (can.chamber_passages.some((p) => !p.openings?.length)) notes.push("This suppressor's side channels have no opening sizes, so they are left out.")
   if (shot.exit_v_m_per_s > SOUND_M_PER_S) notes.push("The bullet is supersonic. Its crack isn't part of these figures.")
 
