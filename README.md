@@ -8,7 +8,7 @@ Load data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .45 ACP, .40 S&W and 10mm. On
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
 
-**Open SilentLab:** it is a private site behind Cloudflare Access, and works on a phone too. Open a can STL and choose **Run on Modal**, or pick a run in the list on the left. See [docs/site.md](docs/site.md) for how it stores runs, and how to deploy it or try it locally.
+**Open SilentLab:** it is a private site behind Cloudflare Access, and works on a phone too. Open a can STL and choose **Run Simulation**, or pick a run in the list on the left. See [docs/site.md](docs/site.md) for how it stores runs, and how to deploy it or try it locally.
 
 **Get an instant estimate** (free, no 3D run):
 
