@@ -57,6 +57,7 @@ def string_of(found: dict) -> dict:
         "peak_at_mm": np.round(found["peak_at_mm"], 1).tolist(),
         "cooling": {"t_s": whole(found["t_s"]), "hottest_K": whole(found["hottest_K"]), "outside_K": whole(found["outside_K"])},
         "along": {"z_mm": np.round(found["along"]["z_mm"], 1).tolist(), "inside_K": whole(found["along"]["inside_K"]), "outside_K": whole(found["along"]["outside_K"])},
+        "by_shot": {"z_mm": np.round(found["by_shot"]["z_mm"], 1).tolist(), **{k: [whole(row) for row in found["by_shot"][k]] for k in ("inside_K", "outside_K")}},
     }
 
 

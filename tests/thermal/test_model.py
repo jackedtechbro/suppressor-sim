@@ -56,6 +56,9 @@ def test_a_string_matches_the_exact_lumped_sawtooth(monkeypatch):
     assert found["peak_K"] - 293.15 == pytest.approx(peak[29], rel=0.01)
     assert found["limit_round"] == np.argmax(293.15 + peak >= 360) + 1
     assert found["heat_per_shot_J"] == pytest.approx(2000)
+    along, shots = found["along"], found["by_shot"]
+    assert np.nanmax([along["inside_K"], along["outside_K"]]) == pytest.approx(found["peak_K"]) and len(shots["inside_K"]) == 31
+    assert np.nanmax(shots["outside_K"], axis=1) == pytest.approx(found["shot_outside_K"])
 
 
 def test_heat_spreads_along_a_bar_as_the_exact_solution(monkeypatch):

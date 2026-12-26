@@ -181,6 +181,18 @@ class Heating:
         self.time += seconds
 
 
+def along_bore(body: Rings, T: np.ndarray, step: int = 1) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Highest temperature of the inner and the outer rings in each stretch of `step` rows of z. NaN where there is no such metal."""
+    rows, row = np.unique(body.z, return_inverse=True)
+    groups = row // step
+    n = groups.max() + 1
+    found = np.full((2, n), -np.inf)
+    for k, here in enumerate((~body.outside, body.outside)):
+        np.maximum.at(found[k], groups[here], T[here])
+    found[np.isinf(found)] = np.nan
+    return np.array([rows[k * step:(k + 1) * step].mean() for k in range(n)]), found[0], found[1]
+
+
 def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: float, rounds: int, ambient: float = 293.15,
            cool_s: float = 600.0) -> dict:
     """Fire `rounds` evenly, then let it cool. Also finds the round that reaches the limit, by firing on if it has to."""
@@ -190,6 +202,7 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
     steps = int(np.clip(np.ceil(gap / 2), 1, 12))
     outside, weight = body.outside, body.volume / body.volume.sum()
     model, curve, limit_round = Heating(body, material, ambient), [], None
+    by_shot = [along_bore(body, model.T, 2)]
 
     def note():
         curve.append((model.time, model.T.max(), model.T[outside].max(), float(model.T @ weight)))
@@ -204,6 +217,7 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
             limit_round = n
         if n <= rounds:
             note()
+            by_shot.append(along_bore(body, model.T, 2))
         if n == rounds:
             at_end = Heating(body, material, ambient)
             at_end.T, at_end.time = model.T.copy(), model.time
@@ -221,8 +235,7 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
     pick = np.unique(np.linspace(0, len(curve) - 1, 300).astype(int))
     t, hottest, skin, mean = np.array(curve)[pick].T
     where = int(np.argmax(highest))
-    at = np.unique(body.z)
-    along = np.array([[highest[(body.z == z) & ~outside].max(initial=np.nan), highest[(body.z == z) & outside].max(initial=np.nan)] for z in at])
+    at, inner, outer = along_bore(body, highest)
     return {
         "material": material.id, "rounds": rounds, "rounds_per_min": rounds_per_min, "ambient_K": ambient,
         "limit_K": material.limit_K, "limit_reason": material.limit_reason, "limit_round": limit_round, "limit_searched": n,
@@ -232,5 +245,7 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
         # Just after each shot, from the cold start.
         "shot_K": shots[:, 1], "shot_outside_K": shots[:, 2],
         "t_s": t, "hottest_K": hottest, "outside_K": skin, "mean_K": mean,
-        "along": {"z_mm": at * 1e3, "inside_K": along[:, 0], "outside_K": along[:, 1]},
+        "along": {"z_mm": at * 1e3, "inside_K": inner, "outside_K": outer},
+        # From before the first shot to just after the last.
+        "by_shot": {"z_mm": by_shot[0][0] * 1e3, "inside_K": [b[1] for b in by_shot], "outside_K": [b[2] for b in by_shot]},
     }

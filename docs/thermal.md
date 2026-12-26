@@ -41,6 +41,7 @@ Each string:
 | `peak_K`, `peak_outside_K`, `peak_at_mm` | Highest temperatures during the string, and where (`[z, r]`) |
 | `cooling` | `t_s`, `hottest_K` and `outside_K` through the string and 10 minutes after |
 | `along` | Highest temperature inside and outside, along the can |
+| `by_shot` | The same just after each shot, in 2 mm steps, starting with the cold can. The app's heat view plays these |
 | `rounds`, `rounds_per_min`, `ambient_K`, `mass_kg` | What was assumed |
 
 ## Materials
