@@ -59,7 +59,7 @@ def register(subparsers) -> None:
     a.add_argument("sha256", help="content_sha256 from the file's manifest")
 
     a = actions.add_parser("web", help="put up the address the SilentLab site starts and collects runs through", description=(
-        "Put a small address on your Modal account for the SilentLab site. It needs the key in SILENTLAB_KEY; site/deploy.sh sets both sides."))
+        "Put a small address on your Modal account for the SilentLab site. It keeps the key it has; `site/deploy.sh key` gives both sides a new one."))
     a.add_argument("--off", action="store_true", help="take it down again")
     a.set_defaults(run=_web)
 
@@ -332,6 +332,8 @@ def _save(entry, target: Path) -> None:
 
 
 def _web(args) -> int:
+    # Set before the module reads it.
+    os.environ["SSIM_DEPLOY"] = "0" if args.off else "1"
     from ssim.cloud import web
 
     if args.off:
