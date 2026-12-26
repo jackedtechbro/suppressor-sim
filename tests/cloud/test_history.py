@@ -172,3 +172,24 @@ def test_bare_run_from_before_loads_were_named_still_pairs(volume):
     path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "cartridge"}))
     solve(volume, "can", True)
     assert states() == {"can": "ready"}
+
+
+def test_sound_and_heat_are_worked_out_before_packing(volume, monkeypatch):
+    import ssim.acoustics.run
+    import ssim.thermal.run
+
+    asked = []
+    monkeypatch.setattr(ssim.acoustics.run, "sound", lambda run: asked.append(("sound", run.path.name)) or {"spl_1m_dBA": 131.0, "notes": []})
+
+    def broken(run):
+        asked.append(("heat", run.path.name))
+        raise ValueError("no wall heat")
+
+    monkeypatch.setattr(ssim.thermal.run, "heat", broken)
+    solve(volume, "bare", False)
+    solve(volume, "can", True)
+    assert asked == [("sound", "can"), ("heat", "can"), ("sound", "bare")]
+    # Heat that fails leaves the rest of the file intact.
+    assert states() == {"can": "ready"}
+    can = json.loads(zipfile.ZipFile(volume.root / "can" / remote.RESULT).read("manifest.json"))["results"]["can"]
+    assert can["spl_1m_dBA"] == 131.0 and "heat" not in can

@@ -96,6 +96,27 @@ def reason(tail: str) -> str:
     return (told or lines[-1:] or ["no message from the solver"])[0][:200]
 
 
+def work_out(case: Path) -> None:
+    """Sound, and heat and strength for a can, into the run's post folder unless they are there. A failure only leaves them out of the file."""
+    import traceback
+
+    from ssim.acoustics.run import sound, write_post
+    from ssim.results.run import Run
+    from ssim.thermal.run import heat
+
+    run = Run(case)
+    for kind, work in (("sound", sound), ("heat", heat)):
+        if (case / f"post/{kind}.json").exists() or (kind == "heat" and run.can_stl is None):
+            continue
+        try:
+            found = work(run)
+            if found:
+                write_post(case, kind, found)
+        except Exception:
+            print(f"{case.name}: no {kind} figures")
+            traceback.print_exc()
+
+
 def pack(case: Path, info: dict) -> None:
     """Write a finished can run's .ssim beside its results, or note why there isn't one."""
     from ssim.cloud.pairing import matching_bare
@@ -110,6 +131,8 @@ def pack(case: Path, info: dict) -> None:
         if bare is None:
             return
         note(info, state="packing", reason=None)
+        for folder in (case, bare.path):
+            work_out(folder)
         _, manifest = write(case, bare.path, case / RESULT)
         note(info, state="ready", content_sha256=manifest["content_sha256"],
              size=(case / RESULT).stat().st_size, sha256=sha256(case / RESULT))
