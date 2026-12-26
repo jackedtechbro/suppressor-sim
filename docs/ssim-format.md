@@ -56,6 +56,10 @@ y comes last because files packed before it existed hold 0 there: their paths ar
 
 Runs since 25 December 2026 save a frame every 0.05 ms for the first 3 ms, then every 0.25 ms. Earlier ones have 0.04 ms up to about 0.85 ms with the bullet or 1 ms without it, then 0.25 ms.
 
+### `wide`: the plume farther out
+
+The same fields as `vol`, at the same times, over a larger box with coarser cells. Use it outside `vol` only. Missing in runs that didn't save it.
+
 ### `plane`: the gas on the cut through the bore
 
 On y = 0, at the solver's finest cells and over the same box as `vol`, reaching back to 48 mm behind the muzzle in a run with a bullet. Missing when the run saved no mid-plane files.

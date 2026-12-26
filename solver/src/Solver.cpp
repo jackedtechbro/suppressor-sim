@@ -142,6 +142,10 @@ Solver::Solver ()
             pp.query("dt_late", m_field_dt_late);
             pp.query("switch_time", m_field_switch);
         }
+        if (pp.queryarr("wide_box", m_wide_box)) {
+            AMREX_ALWAYS_ASSERT(m_wide_box.size() == 6 && !m_field_box.empty());
+            pp.query("wide_level", m_wide_level);
+        }
     }
     {
         ParmParse pp("gas");
@@ -1393,7 +1397,9 @@ void Solver::run ()
 {
     auto field_due = [&] {
         if (m_time < m_next_field * (1 - 1e-9)) { return; }
-        write_field();
+        write_field("field", m_field_box, m_field_level);
+        if (!m_wide_box.empty()) { write_field("wide", m_wide_box, m_wide_level); }
+        ++m_nfield;
         while (m_next_field <= m_time) { m_next_field += m_next_field < m_field_switch * (1 - 1e-9) ? m_field_dt : m_field_dt_late; }
     };
     if (!m_restart) {

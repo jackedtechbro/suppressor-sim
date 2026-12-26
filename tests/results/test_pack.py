@@ -31,10 +31,9 @@ def tube(path: Path, r_in: float, r_out: float, z0: float, z1: float) -> None:
     path.write_bytes(mesh.export(file_type="stl"))
 
 
-def write_field(path: Path, t: float, base: float, front: float) -> None:
-    dx, n = 0.0015, 12
+def write_field(path: Path, t: float, base: float, front: float, dx: float = 0.0015, n: int = 12, past: float = 0.012) -> None:
     z0 = MUZZLE - 0.009
-    nz = round((front + 0.012 - z0) / dx)
+    nz = round((front + past - z0) / dx)
     x = (np.arange(n) - n / 2 + 0.5) * dx
     values = np.zeros((4, nz, n, n))
     values[2] = 400.0
@@ -84,6 +83,8 @@ def make_run(path: Path, can: bool, peak: float, mode: str = "kit", load: str = 
     (path / "out/diag.csv").write_text("t_s,bullet_base_m\n" + rows)
     for i, v in enumerate(np.arange(0, end + 1e-9, 2.5e-4)):
         write_field(path / f"out/field_{i:05d}.bin", v, base(v), front)
+        if can:
+            write_field(path / f"out/wide_{i:05d}.bin", v, base(v), front, 0.003, 20, 0.06)
         write_slice(path / f"out/slice_{i:05d}.bin", v, base(v), front, 900.0 if i == 0 else 600.0 - i)
     (path / "out/log.txt").write_text("step 1\ndone: 1 steps, 1 s\n")
     (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "wall_s": 100, "cost_usd": 1.5, "status": "done"}))
@@ -154,6 +155,11 @@ def test_flow_passes_the_app_rules(packed):
         assert np.ptp(rows[:, 4]) == pytest.approx(np.ptp(rows[:, 0]), rel=0.1) and np.ptp(rows[:, 4]) > 600
         along, off = rows[:, 1] / 100, np.hypot(rows[:, 0], rows[:, 4]) / 100
         assert off[along < 11.5].max() < 4.5 + 0.6
+        assert ("wide" in flow) == (run == "can")
+        if run == "can":
+            w = flow["wide"]
+            assert w["times"] == v["times"] and w["R"] > 3 * v["R"] and w["h"] == 3 and w["z0"] + w["nz"] * w["h"] > v["z0"] + v["nz"] * v["h"] + 40
+            assert unpacked(w["u"][0]).size == 3 * w["nz"] * w["n"] ** 2
         assert len(flow["barrel"]) and ("can" in flow) == (run == "can")
         assert bool(flow["loops"]["can"]) == (run == "can")
 

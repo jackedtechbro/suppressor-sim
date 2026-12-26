@@ -219,11 +219,11 @@ void Solver::write_slice ()
 
 // 3D box: float64 time, bullet base; int32 nx,ny,nz; float32 x0,y0,z0,dx (first cell's corner); float32 scale[4];
 // then int16 u,v,w,p with x fastest. Value = int16 * scale, and -32768 marks solid.
-void Solver::write_field ()
+void Solver::write_field (char const* kind, std::vector<Real> const& box, int level) const
 {
-    const int out = std::min(m_field_level, finest_level);
+    const int out = std::min(level, finest_level);
     auto const& g = geom[out];
-    const Box region = Box(g.CellIndex(m_field_box.data()), g.CellIndex(m_field_box.data() + 3)) & g.Domain();
+    const Box region = Box(g.CellIndex(box.data()), g.CellIndex(box.data() + 3)) & g.Domain();
     const std::size_t n = std::size_t(region.numPts());
     const float solid = std::nanf("");
     BaseFab<float> gathered(region, 4, The_Pinned_Arena());
@@ -264,7 +264,7 @@ void Solver::write_field ()
         }
     }
     std::ostringstream name;
-    name << m_out << "/field_" << std::setw(5) << std::setfill('0') << m_nfield++ << ".bin";
+    name << m_out << "/" << kind << "_" << std::setw(5) << std::setfill('0') << m_nfield << ".bin";
     std::ofstream f(name.str(), std::ios::binary);
     const double head[2] = {m_time, m_bullet.active ? m_bullet.base(m_time) : 0.0};
     const std::int32_t dims[3] = {len.x, len.y, len.z};

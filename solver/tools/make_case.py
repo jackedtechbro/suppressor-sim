@@ -67,12 +67,13 @@ def main():
     ap.add_argument("--field-dt-late", type=float, default=2.5e-4)
     ap.add_argument("--field-switch", type=float, default=1e-3, help="s after which the late interval applies")
     ap.add_argument("--field-level", type=int, default=4)
+    ap.add_argument("--wide-level", type=int, default=3, help="level of the larger 3D box that follows the plume; -1 turns it off")
     ap.add_argument("--slice-dt-late", type=float, help="default: the same as --slice-dt")
     ap.add_argument("--slice-switch", type=float, default=3e-3, help="s after which the late interval applies")
     yes_no = argparse.BooleanOptionalAction
     ap.add_argument("--friction", action=yes_no, help="wall friction; on in bullet mode")
     ap.add_argument("--spin", action=yes_no, help="turn the bullet as the rifling did; on with friction in bullet mode")
-    ap.add_argument("--rifling", action=yes_no, default=False, help="make the bore wall steer the gas along the grooves; needs --spin")
+    ap.add_argument("--rifling", action=yes_no, help="make the bore wall steer the gas along the grooves; on with spin")
     ap.add_argument("--wall-K", type=float, default=300, help="wall temperature, with friction; 0 means walls take no heat")
     ap.add_argument("--record", action=yes_no, help="sound surface, chambers, wall heat and live values; on in bullet mode")
     ap.add_argument("--max-wall", type=float, default=6 * 3600, help="s")
@@ -83,6 +84,7 @@ def main():
     a.spin = a.mode == "bullet" and a.friction if a.spin is None else a.spin
     if (a.spin or a.record) and not a.friction:
         raise SystemExit("--spin and --record need --friction")
+    a.rifling = a.spin if a.rifling is None else a.rifling
     if a.rifling and not a.spin:
         raise SystemExit("--rifling needs --spin and a hand-off")
 
@@ -172,10 +174,13 @@ def main():
         p |= {f"refine.{name}.until_exit": 1 for name in until_exit} | {"refine.drop_z": exit_z + 0.005}
     if a.field_dt > 0:
         # Room for the plume to spread and for the bullet's last stretch of barrel. A bare run reaches as far as a can would.
-        # Just short of the last cell face, which can round to one cell more.
+        # Just inside the cell faces, which can round to one cell more.
         r = max(zones["can"][1][0] if has_can else 0, 0.04)
-        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.07), r - 1e-5, r - 1e-5, ref + 0.08], "field.level": a.field_level,
+        p |= {"field.box": [1e-5 - r, 1e-5 - r, min(rear, muzzle - 0.07), r - 1e-5, r - 1e-5, ref + 0.08], "field.level": a.field_level,
               "field.dt": a.field_dt, "field.dt_late": a.field_dt_late, "field.switch_time": a.field_switch}
+        if a.wide_level >= 0:
+            w = 0.12 - 1e-5
+            p |= {"field.wide_box": [-w, -w, exit_z - 0.06, w, w, ref + 0.2], "field.wide_level": a.wide_level}
     if a.slice_dt_late:
         p |= {"run.slice_dt_late": a.slice_dt_late, "run.slice_switch": a.slice_switch}
     if a.friction:

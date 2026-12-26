@@ -12,7 +12,7 @@
 - **Bullet:** a body of revolution. Its axial position is exact, and axial face areas are averaged over the step, so volume change equals swept volume. A cell the bullet uncovers starts from the gas behind it. What a covered cell still holds moves on to the cell ahead.
 - **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
 - **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
-- **Rifling:** `rifling.on=1` (`make_case.py --rifling`, off by default) makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth. The grooves themselves are too shallow for the cells.
+- **Rifling:** `rifling.on=1` makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth. The grooves themselves are too shallow for the cells.
 - **Refinement:** fixed zones and one time step for all levels. Fluxes and areas at a level boundary come from the fine side.
 - **Outer boundary:** `ambient` uses still outside air as the neighbour state, which absorbs outgoing waves.
 
@@ -41,7 +41,7 @@ python3 solver/tools/make_case.py examples/geometry/bare solver/runs/kit-bare.in
 python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
-`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin and recording on. `--no-friction`, `--no-spin`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
+`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-rifling`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
@@ -57,6 +57,7 @@ Results go to the folder in `run.out`:
 | `diag.csv` | Mass, energy, extremes, bullet position, flow through `run.plane_z` |
 | `slice_*.bin` | Mid-plane fields at full resolution: 7 values per cell, or 8 with friction on (the 8th is swirl, m/s) |
 | `field_*.bin` | Velocity and pressure in 3D over the can region, 16-bit |
+| `wide_*.bin` | The same at the same times, over a larger box with coarser cells, for the plume. Only with `field.wide_box` and `field.wide_level` |
 | `surface.bin` | Pressure and velocity on a closed cylinder around the can, every 5 us, for working out sound farther away. Layout: top of `src/Surface.cpp` |
 | `live.csv` | Every 5 us: peak pressure and propellant mass in the can, gas temperature at the exit, force on the can, heat into it, bullet position |
 | `exit.csv` | Mass, momentum and energy flow through the exit |

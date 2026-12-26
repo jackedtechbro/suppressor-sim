@@ -351,6 +351,8 @@ def flow_data(run: Run) -> tuple[dict, dict | None]:
         "loops": {"can": section(can) if can is not None else [], "barrel": section(barrel)},
         "barrel": packed(stl_bytes(barrel)),
     }
+    if wide := run.files("wide"):
+        data["wide"] = volume(run, wide, radius)
     if can is not None:
         data["can"] = packed(stl_bytes(can))
     return data, can_peak(run, fields, radius) if radius else None

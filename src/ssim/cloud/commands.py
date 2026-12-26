@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / "runs"
-FIELDS = "field_"
+FIELDS = ("field_", "wide_")
 STATES = {"ready": "ready to download", "waiting": "needs a bare run", "unpacked": "couldn't be packed", "stopped": "out of time"}
 
 
