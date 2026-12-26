@@ -152,7 +152,7 @@ def begin(run_id: str, setup: dict, solver: str, base_usd: float, base_at: float
                 shutil.copytree(work / "cases" / role, folder)
                 made.append(folder)
                 stop = case.read_inputs(folder / "case.inputs").get("run.stop_time")
-                info = {"name": name, **({"title": setup["name"]} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
+                info = {"name": name, **({"title": setup["name"], "material": setup.get("material")} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
                         "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "max_usd": round(most[role], 2), "pair": pair}
                 (folder / "run.json").write_text(json.dumps(info))
                 entry = mine if role == "can" else {"run_id": one, "name": name, "case": "bare", "gpu": gpu, "site": True, "for": run_id}

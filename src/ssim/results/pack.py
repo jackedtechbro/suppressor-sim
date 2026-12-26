@@ -14,6 +14,7 @@ from ssim.results.flow import flow_data, triangles
 from ssim.results.live import after_run, gas_exit_ms, live_data
 from ssim.results.plane import plane_data
 from ssim.results.run import Run, check_pair, read_slice
+from ssim.thermal.model import materials
 
 MIME, FORMAT = "application/x-ssim", "ssim/1"
 # The app's front figure. Runs from before it existed only have r150_a0, which the bullet flies through.
@@ -145,7 +146,8 @@ def setup_of(run: Run, notes: list[str]) -> dict:
               "registers_on": "shoulder", "barrel_thread_depth_mm": 0, "seat_offset_mm": 0, "can_thread_length_mm": 0, "flange_od_mm": 0,
               "bore_mm": 0, "rear_overhang_mm": 0, "rear_bore_mm": 20, "nose_length_mm": 0, "estimated": [], "published": []}
     return {"cal": cal, "load": load, "barrel": round(g["barrel_length_mm"] / 25.4, 3), "gpu": gpu, "thread": thread,
-            "threadLen": round(length, 3), "mount": direct}
+            "threadLen": round(length, 3), "mount": direct,
+            **({"material": run.info["material"]} if run.info.get("material") in materials() else {})}
 
 
 def samples(can: Run, bare: Run, peak: dict | None, tris: int, notes: list[str]) -> tuple[dict, dict]:

@@ -11,6 +11,7 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 | Field | What it is |
 |---|---|
 | `run_id`, `content_sha256` | The run's ID, and a hash over it and every file |
+| `setup.material` | The material picked when the run was set up, an id from `src/ssim/thermal/materials.yaml`. Missing when none was picked. It only sets what the app shows first: the heat figures cover every material |
 | `results.can.front_dB` | Headline figure: how much quieter than bare, averaged over the exit probes. Bullet runs leave out the two probes on the bullet's path |
 | `results.can.in_front_dB` | The same for the one spot in front, `"8.1 dB"`, or `null` when there is no valid figure |
 | `results.can.in_front_note` | Why `in_front_dB` is `null`, otherwise `null` |

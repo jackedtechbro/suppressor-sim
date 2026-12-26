@@ -87,7 +87,7 @@ def make_run(path: Path, can: bool, peak: float, mode: str = "kit", load: str = 
             write_field(path / f"out/wide_{i:05d}.bin", v, base(v), front, 0.003, 20, 0.06)
         write_slice(path / f"out/slice_{i:05d}.bin", v, base(v), front, 900.0 if i == 0 else 600.0 - i)
     (path / "out/log.txt").write_text("step 1\ndone: 1 steps, 1 s\n")
-    (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "wall_s": 100, "cost_usd": 1.5, "status": "done"}))
+    (path / "run.json").write_text(json.dumps({"name": path.name, "mode": mode, "gpu": "A100", "started": "2026-12-24T12:00:00Z", "wall_s": 100, "cost_usd": 1.5, "status": "done", "material": "ti64_lpbf"}))
     return path
 
 
@@ -122,6 +122,7 @@ def test_manifest_passes_the_app_rules(packed):
     assert m["started"] == "2026-12-24T12:00:00.000Z"
     s = m["setup"]
     assert (s["cal"], s["load"], s["barrel"], s["thread"], s["threadLen"], s["gpu"]) == ("9mm", "147 gr subsonic", 16, "1/2x28", 11.2, "A100")
+    assert s["material"] == "ti64_lpbf"
     assert s["mount"]["kind"] == "direct_thread" and s["mount"]["registers_on"] == "shoulder" and s["mount"]["estimated"] == []
     assert m["can"]["unit"] == "mm" and m["can"]["can_thread"] == m["can"]["read_thread"] == "1/2x28"
     for sample in (m["results"]["can"], m["results"]["bare"]):
