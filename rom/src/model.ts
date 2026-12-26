@@ -75,6 +75,19 @@ export interface Coefficients {
   heat: number
 }
 
+/** What moves where at chosen moments, for drawing. Volumes are the chambers in order, then the side passages. */
+export interface Detail {
+  t_ms: number[]
+  /** Where the bullet's base is from the muzzle, in mm */
+  base_mm: number[]
+  volumes: { kPa: number[]; kg_per_m3: number[] }[]
+  /** `to` is -1 for the outside. A bore is one the bullet flies through. */
+  links: { from: number; to: number; bore: boolean; kg_per_s: number[] }[]
+  muzzle_kg_per_s: number[]
+  /** Per moment, from the breech to the bullet or the muzzle */
+  barrel: { m_per_s: number[][]; kPa: number[][] }
+}
+
 export interface Trace {
   t_ms: number[]
   chambers: { id: string; kPa: number[]; peak_kPa: number; peak_ms: number }[]
@@ -94,6 +107,7 @@ export interface Trace {
   /** Relative error, a check on the solver. */
   mass_error: number
   steps: number
+  detail?: Detail
 }
 
 const CELLS = 40
@@ -179,7 +193,7 @@ function network(can: Can | null, carry: number): { volumes: number[]; links: Li
 }
 
 /** Fire `shot` through `can`, or from a bare muzzle, until `end_ms` after the bullet's base leaves the barrel. */
-export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 5): Trace {
+export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 5, moments?: readonly number[]): Trace {
   const { gas, air } = shot
   const { gamma: g, R_J_per_kgK: R, covolume_m3_per_kg: b } = gas
   const cv = R / (g - 1)
@@ -231,6 +245,7 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
   const flowMass = new Float64Array(links.length)
   const flowGas = new Float64Array(links.length)
   const flowHeat = new Float64Array(links.length)
+  const moved = new Float64Array(links.length)
   const out = new Float64Array(M)
   const now = { muzzle: 0, muzzleGas: 0, muzzleHeat: 0, exit: 0, exitGas: 0, power: 0, fastest: 0 }
 
@@ -364,6 +379,7 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
         if (out[source] > most) scale = most / out[source]
       }
       const m = flowMass[n] * scale, mg = flowGas[n] * scale, h = flowHeat[n] * scale
+      moved[n] = m
       d[c0 + 3 * i] -= mg; d[c0 + 3 * i + 1] -= m - mg; d[c0 + 3 * i + 2] -= h
       if (j >= 0) {
         d[c0 + 3 * j] += mg; d[c0 + 3 * j + 1] += m - mg; d[c0 + 3 * j + 2] += h
@@ -389,6 +405,7 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
   const history = Array.from({ length: M + 3 }, () => [] as number[])
   const peak = new Float64Array(M)
   const peakAt = new Float64Array(M)
+  const seen: { p: Float64Array; rho: Float64Array; q: Float64Array; muzzle: number; u: Float64Array; pb: Float64Array }[] = []
   let t = 0, impulse = 0, vented = 0, power = 0, exitPeak = 0, blowdown: number | null = null
   let step = 1e-7
   while (true) {
@@ -411,6 +428,10 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
     let held = 0
     for (let c = 0; c < M; c++) held += y[c0 + 3 * c]
     history[M + 2].push(held * 1e6)
+    if (moments) {
+      const dense = P.map((_, c) => (y[c0 + 3 * c] + y[c0 + 3 * c + 1]) / volumes[c])
+      seen.push({ p: P.slice(), rho: dense, q: moved.slice(), muzzle: now.muzzle, u: u.slice(), pb: p.slice() })
+    }
     if (t >= end) break
 
     const length = shot.barrel_length_m + Math.min(0, travel(t))
@@ -439,6 +460,25 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
       return (values[i] + (values[i + 1] - values[i]) * f) * scale
     })
   }
+  const detail = (at: readonly number[]): Detail => {
+    const near = at.map((ms) => { let i = 0; while (i < times.length - 1 && times[i] < ms / 1e3) i++; return seen[i] })
+    const gauge = (v: number): number => (v - back) / 1e3
+    const C = can?.chambers.length ?? 0
+    const groups = [...Array.from({ length: C }, (_, c) => [c]), ...channels]
+    const group = (c: number): number => (c < C ? c : C + channels.findIndex((cells) => cells.includes(c)))
+    const over = (cells: number[], pick: (c: number) => number): number => cells.reduce((a, c) => a + pick(c), 0) / cells.length
+    return {
+      t_ms: [...at], base_mm: at.map((ms) => travel(ms / 1e3 + exitTime) * 1e3),
+      volumes: groups.map((cells) => ({ kPa: near.map((s) => gauge(over(cells, (c) => s.p[c]))), kg_per_m3: near.map((s) => over(cells, (c) => s.rho[c])) })),
+      // Flow along a channel stays inside one volume.
+      links: links.flatMap((l, n) => {
+        const from = group(l.from), to = l.to < 0 ? -1 : group(l.to)
+        return from === to ? [] : [{ from, to, bore: l.z !== undefined, kg_per_s: near.map((s) => s.q[n]) }]
+      }),
+      muzzle_kg_per_s: near.map((s) => s.muzzle),
+      barrel: { m_per_s: near.map((s) => [...s.u]), kPa: near.map((s) => [...s.pb].map(gauge)) },
+    }
+  }
   const mean = (cells: number[]): number[] => history[cells[0]].map((_, i) => cells.reduce((a, c) => a + history[c][i], 0) / cells.length)
   return {
     t_ms,
@@ -459,5 +499,6 @@ export function simulate(shot: Shot, can: Can | null, k: Coefficients, end_ms = 
     vented_kg: vented,
     mass_error: Math.abs(total() + vented - initial) / initial,
     steps: times.length,
+    ...(moments ? { detail: detail(moments) } : {}),
   }
 }

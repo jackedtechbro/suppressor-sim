@@ -6,7 +6,7 @@ import { type NearestMeasured, nearestMeasured } from './measured.ts'
 import { type Can, type Shot, type Trace, simulate } from './model.ts'
 
 export { type CanShape, type MeasuredCan, type NearestMeasured, measuredCans, nearestMeasured } from './measured.ts'
-export type { Can, Chamber, Opening, Passage, Shot, Trace } from './model.ts'
+export type { Can, Chamber, Detail, Opening, Passage, Shot, Trace } from './model.ts'
 
 export interface LoadInfo {
   cartridge: string
@@ -33,6 +33,8 @@ export interface Setup {
   shot?: Shot
   /** For a can with no 3D run behind the fit, so the bands are wider. */
   new_shape?: boolean
+  /** Moments in ms after the bullet leaves the barrel, to get `trace.detail` for drawing the flow */
+  moments?: readonly number[]
 }
 
 export interface Estimate {
@@ -110,7 +112,7 @@ export function estimate(setup: Setup): Estimate {
   const tight = can.chambers.find((c) => c.bore_mm <= bullet)
   if (tight) throw new Error(`the ${bullet.toFixed(2)} mm bullet doesn't fit the ${tight.bore_mm.toFixed(2)} mm bore after ${tight.id}`)
 
-  const trace = simulate(shot, can, calibration.coefficients), bare = bareTrace(shot)
+  const trace = simulate(shot, can, calibration.coefficients, 5, setup.moments), bare = bareTrace(shot)
   const barrel_in = shot.barrel_length_m / 0.0254
   const stretch = setup.cartridge !== FITTED.cartridge || barrel_in < FITTED.barrel_in[0] || barrel_in > FITTED.barrel_in[1]
   const extrapolated = stretch || !!setup.new_shape
