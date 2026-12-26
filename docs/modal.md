@@ -32,7 +32,7 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim runs cancel <id>` | Same as `ssim stop`, by run id or name |
 | `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
 | `ssim runs confirm <id> <sha256>` | Says the `.ssim` is on this machine, so Modal can delete the run. For files downloaded another way |
-| `ssim runs web` | Turns on download links for the web app; `--off` turns them off |
+| `ssim runs web` | Puts up the address the site starts and collects runs through; `--off` takes it down. Use `site/deploy.sh modal`, which also gives both sides their key |
 | `ssim spend` | Estimated spend, and what is still running |
 | `ssim pack <can run> <bare run>` | Writes a `.ssim` file for SilentLab. Both runs must reach 5 ms after the bullet leaves the barrel |
 
@@ -62,9 +62,11 @@ For no bullet, use `--mode kit` and leave out `--handoff` and `--gap-cells`. Wit
 
 ## Run history
 
+This is about runs started from the command line. Runs started on the site are kept by the site, and `ssim runs` leaves them to it.
+
 The history is a folder of `.ssim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
 
-1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. If there is none, the run waits and is packed when one finishes. A bare run is never started for you.
+1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. A run from the site also needs the same physics and solver version. If there is none, the run waits and is packed when one finishes. The command line never starts a bare run for you. The site does.
 2. `ssim run` or `ssim runs pull` downloads the file into the folder.
 3. Once a file with the same `run_id` and `content_sha256` is in the folder, everything Modal holds for that run is deleted: the `.ssim`, 3D output, probes and checkpoint. `ssim runs` also does this for a file that got there another way.
 
@@ -84,9 +86,7 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 ### For the web app
 
 - **Matching a file to its run:** every `.ssim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.
-- **Download link:** `ssim runs web` turns it on, and each ready run in `ssim runs --json` then has a `url`. It is a plain `GET` link that saves the file. The key in it belongs to that run only.
-- **Confirm:** `POST` the same address with `/confirm` in place of `/result.ssim`, keeping `?key=`, and a JSON body of `{"size": ..., "sha256": "..."}` for the whole file. When both match, Modal deletes the run and answers `{"deleted": "<run id>"}`. Otherwise it answers 409 and deletes nothing. Call it only after reading the saved file back.
-- The address is public, so anyone with a run's link can download or confirm that run. `ssim runs web --off` takes it down.
+- **The site:** `ssim runs web` puts up the address it uses. Everything about it is in [site.md](site.md).
 
 ## How it works
 

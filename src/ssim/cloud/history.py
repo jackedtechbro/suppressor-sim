@@ -5,6 +5,7 @@ import io
 import json
 import os
 import secrets
+import time
 import zipfile
 from pathlib import Path
 
@@ -12,11 +13,6 @@ from ssim.cloud.remote import PENDING, RESULT, sha256
 from ssim.results.pack import content_hash
 
 FOLDER_ENV = "SILENTLAB_RUNS"
-
-
-def new_key() -> str:
-    """Goes into a run's download link, so only someone with the link can fetch or delete the run."""
-    return secrets.token_urlsafe(24)
 
 
 def folder() -> Path:
@@ -97,6 +93,21 @@ def put(record: dict) -> None:
         batch.put_file(io.BytesIO(json.dumps(record).encode()), f"/{PENDING}/{record['run_id']}.json")
 
 
+def paid(run_id: str, gpu: str, seconds: float) -> None:
+    """Tell the site what a run cost when its container couldn't."""
+    from ssim.cloud import spend
+    from ssim.cloud.app import volume
+
+    note = {"at": time.time(), "usd": round(spend.cost(gpu.lower(), seconds), 4)}
+    with volume.batch_upload(force=True) as batch:
+        batch.put_file(io.BytesIO(json.dumps(note).encode()), f"/_spent/{run_id}-{int(note['at'])}.json")
+
+
+def held() -> float:
+    """The most the site's unfinished runs can still cost."""
+    return sum(r.get("max_usd") or 0 for r in pending() if r.get("site") and r["state"] in ("queued", "running", "packing"))
+
+
 def pull(record: dict) -> Path:
     """Download a packed run into the folder, confirm it, and delete it from Modal."""
     from ssim.cloud.app import volume
@@ -121,7 +132,7 @@ def pull(record: dict) -> Path:
 
 
 def confirm(run_id: str, content_sha256: str) -> None:
-    """The run's .ssim is on the user's machine, so Modal can let go of it. The web app calls this for browser downloads."""
+    """The run's .ssim is on the user's machine, so Modal can let go of it. """
     record = next((r for r in pending() if r["run_id"] == run_id), None)
     if record is None:
         raise ValueError(f"Modal has no unconfirmed run {run_id}")

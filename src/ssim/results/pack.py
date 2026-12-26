@@ -234,7 +234,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     stl = can.can_stl.read_bytes()
     a, b = samples(can, bare, peak, len(triangles(can.can_stl)), notes)
 
-    name = (name or can.info.get("name") or can.path.resolve().name)[:199]
+    name = (name or can.info.get("title") or can.info.get("name") or can.path.resolve().name)[:199]
     source = can_name(can)
     can_file = "can/" + (re.sub(r"[^\w.-]+", "-", source, flags=re.ASCII) or "can.stl")
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731

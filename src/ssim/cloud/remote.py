@@ -211,13 +211,17 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
 
 
 def _close(case: Path, info: dict, result: dict, text: str) -> None:
+    from ssim.cloud.site import paid
     from ssim.cloud.spend import cost
+
+    paid(info["run_id"], info["gpu"], result["wall_s"])
 
     wall = info.get("wall_s", 0) + result["wall_s"]
     info |= {"status": result["status"], "wall_s": round(wall, 1), "cost_usd": round(cost(info["gpu"].lower(), wall), 2),
              "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (case / "run.json").write_text(json.dumps(info, indent=2))
     _commit()
+    note(info, cost_usd=info["cost_usd"])
     if result["status"] == "done":
         after(case, info)
     else:

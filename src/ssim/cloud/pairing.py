@@ -29,12 +29,15 @@ def _long_enough(run: Run) -> bool:
 
 def matching_bare(can: Run, runs: Path) -> Run | None:
     """The newest finished bare run with the same load, barrel and grid. One with the can's front probe wins, then the same solver."""
-    found = []
+    found, pair = [], can.info.get("pair")
     for path in runs.glob("*/run.json"):
         if (path.parent / "geometry/can.stl").exists() or json.loads(path.read_text()).get("status") != "done":
             continue
         try:
             bare = Run(path.parent)
+            # Runs from the site name their match, so a newer can never meets a bare run without friction.
+            if pair and bare.info.get("pair") != pair:
+                continue
             check_pair(can, bare)
             if _conditions(bare) == _conditions(can) and _same_load(can, bare) and _long_enough(bare):
                 found.append(bare)

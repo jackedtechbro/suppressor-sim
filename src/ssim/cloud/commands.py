@@ -58,8 +58,8 @@ def register(subparsers) -> None:
         a.set_defaults(run=function)
     a.add_argument("sha256", help="content_sha256 from the file's manifest")
 
-    a = actions.add_parser("web", help="turn on download links for the web app", description=(
-        "Put a small public address on your Modal account that serves finished .ssim files. Each run's link has its own secret key."))
+    a = actions.add_parser("web", help="put up the address the SilentLab site starts and collects runs through", description=(
+        "Put a small address on your Modal account for the SilentLab site. It needs the key in SILENTLAB_KEY; site/deploy.sh sets both sides."))
     a.add_argument("--off", action="store_true", help="take it down again")
     a.set_defaults(run=_web)
 
@@ -104,7 +104,7 @@ def _run(args) -> int:
     if not 0 < args.max_hours <= app.MAX_HOURS:
         raise ValueError(f"--max-hours must be between 0 and {app.MAX_HOURS}")
     gpu = args.gpu != "cpu"
-    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()), spend.total(), args.spend_limit)
+    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()) + history.held(), spend.total(), args.spend_limit)
     if args.resume:
         name, folder = args.resume, RUNS / args.resume
         run = case.load(folder)
@@ -128,7 +128,7 @@ def _run(args) -> int:
             batch.put_directory(str(folder), f"/{name}")
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
             "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
-    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started")} | {"state": "queued", "stop_ms": _stop_ms(folder), "key": history.new_key()}
+    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started")} | {"state": "queued", "stop_ms": _stop_ms(folder)}
     if "run_id" in run:
         with app.volume.batch_upload(force=True) as batch:
             batch.put_file(io.BytesIO(json.dumps(run).encode()), f"/{name}/run.json")
@@ -233,15 +233,22 @@ def _check(name: str, folder: Path) -> None:
 
 def _keep(run_id: str, can: bool) -> None:
     """Save the .ssim of the run that just ended. A bare run can have completed other runs, so it takes those."""
-    from ssim.cloud import history
+    from ssim.cloud import history, web
 
     for record in history.confirm_local(history.pending()):
-        if can and record["run_id"] != run_id:
+        if record.get("site") or (can and record["run_id"] != run_id):
             continue
         if any(name == record["name"] for name, _ in _open_runs()):
             continue  # its own command still has to collect it
         if record["state"] == "ready":
-            print(f"{record['name']}: saved {history.pull(record)}")
+            if record.get("stored"):
+                history.clear(record)
+                print(f"{record['name']}: the site already has it")
+            elif web.address():
+                history.put(record | {"collected": True})
+                print(f"{record['name']}: the site will pick it up")
+            else:
+                print(f"{record['name']}: saved {history.pull(record)}")
         elif can and record["state"] in ("waiting", "unpacked"):
             print(f"{record['name']}: no .ssim yet, {record['reason']}")
 
@@ -328,10 +335,10 @@ def _web(args) -> int:
     from ssim.cloud import web
 
     if args.off:
-        web.stop()
-        print("download links are off")
+        web.stop_app()
+        print("the site can no longer reach Modal")
     else:
-        print(f"download links are on: {web.deploy()}")
+        print(web.deploy())
     return 0
 
 
@@ -362,12 +369,6 @@ def _runs(args) -> int:
     waiting = [r | _live(r) for r in history.confirm_local(history.pending())]
     done = history.finished()
     if args.json:
-        from ssim.cloud.web import address
-
-        ready = [r for r in waiting if r["state"] == "ready" and "key" in r]
-        base = address() if ready else None
-        for r in ready if base else []:
-            r["url"] = f"{base}/runs/{r['run_id']}/result.ssim?key={r['key']}"
         print(json.dumps({"pending": waiting, "finished": done}, indent=2))
         return 0
     print("On Modal" if waiting else "Nothing pending on Modal")
@@ -382,8 +383,8 @@ def _runs(args) -> int:
         print(f"  {e['id']}  {e['name']:30} {e['front_dB']:>8} exit {e['side_dB']:>8} side  push {e['push']}  "
               f"{(e['wall_s'] or 0) / 60:4.0f} min  ${e['cost_usd'] or 0:.2f}  {Path(e['file']).name}")
     for r in waiting:
-        # A failed or cancelled run stays on Modal only until its reason has been seen.
-        if r["state"] in ("failed", "cancelled"):
+        # A failed or cancelled run stays on Modal only until its reason has been seen. The site looks after its own.
+        if not r.get("site") and r["state"] in ("failed", "cancelled"):
             history.clear(r)
     return 0
 
@@ -458,6 +459,7 @@ def _stop(args) -> int:
     _finish(folder, run, {"status": "cancelled", "wall_s": seconds})
     if "run_id" in run:
         record = next((r for r in history.pending() if r["run_id"] == run["run_id"]), None)
+        history.paid(run["run_id"], run["gpu"], seconds)
         history.put((record or {"run_id": run["run_id"], "name": args.name, "gpu": run["gpu"], "started": run["started"]})
                     | {"state": "cancelled", "reason": "cancelled"})
     print(f"{args.name}: cancelled, about ${run['cost_usd']:.2f}")

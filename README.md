@@ -8,17 +8,7 @@ Load data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .45 ACP, .40 S&W and 10mm. On
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
 
-**Open SilentLab:**
-
-```sh
-cd app
-npm ci
-node scripts/samples.mjs   # demo data, made from the no-bullet runs in ~/SilentLab/runs
-npm run build
-open dist/index.html
-```
-
-Then choose **Open results** and pick a `.ssim` file. **Run on Modal** in the page is a mock-up: real runs start from the command line.
+**Open SilentLab:** it is a private site behind Cloudflare Access, and works on a phone too. Open a can STL and choose **Run on Modal**, or open the results in **Runs**. See [docs/site.md](docs/site.md) for how it stores runs, and how to deploy it or try it locally.
 
 **Get an instant estimate** (free, no 3D run):
 
@@ -53,7 +43,7 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 3. **Solver** (`solver/`, C++ on AMReX) runs the 3D flow, on the Mac's CPU or an NVIDIA GPU.
 4. **Post-processing** (`src/ssim/acoustics/`, `src/ssim/thermal/`) works out sound at 1 m and at the ear, heat over a string of shots, and a strength screen for printed plastics.
 5. **Results** (`src/ssim/results/`) packs a can run and its bare-muzzle run into one `.ssim` file.
-6. **SilentLab** (`app/`) opens that file.
+6. **SilentLab** (`app/`) shows that file. Its site (`site/`) starts runs and keeps their files and history.
 
 `uv run ssim --help` lists every command.
 
@@ -62,6 +52,7 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 | Path | Contents |
 |---|---|
 | `app/` | SilentLab, the results viewer (React, Vite, Three.js) |
+| `site/` | The Cloudflare Worker behind SilentLab: sign-in, run history, files and meter readings |
 | `src/ssim/` | The `ssim` command and everything in Python |
 | `solver/` | The 3D solver, its tests and [results](solver/RESULTS.md) |
 | `rom/` | Source of the instant estimate |
@@ -75,4 +66,4 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 
 ## Keep in mind
 
-- **Finished runs are not in this repo.** They are in `~/SilentLab/runs` and nowhere else, so back that folder up.
+- **Finished runs are not in this repo.** The site deletes a file 14 days after it was last opened, so download the ones to keep. Runs from the command line, and all runs before the site, are in `~/SilentLab/runs` and nowhere else.

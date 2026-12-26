@@ -23,3 +23,9 @@ Backtrace.*
 # Local
 .env
 .DS_Store
+
+# The site
+.wrangler/
+.dev.vars
+worker-configuration.d.ts
+node_modules/
