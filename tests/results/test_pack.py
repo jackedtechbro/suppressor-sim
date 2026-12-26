@@ -223,7 +223,7 @@ def test_mid_plane_fields(packed):
             return (f["hi"] + 1) ** x - 1 if f["scale"] == "log" else f["lo"] + (f["hi"] - f["lo"]) * x
 
         # The made-up slices hold 1 for everything but pressure, which is ambient, and temperature.
-        assert np.nanmax(values("temperature")) == pytest.approx(900 if mode == "kit" else 596, rel=0.01)
+        assert np.nanmax(values("temperature")) == pytest.approx(900, rel=0.01)
         assert np.nanmean(values("mach")) == pytest.approx((2 / (1.4 * AMBIENT)) ** 0.5, rel=0.01)
         assert np.nanmean(values("speed")) == pytest.approx(2**0.5, rel=0.01) and np.nanmean(values("density")) == pytest.approx(1, rel=0.01)
         assert np.nanmax(values("schlieren")) == 0 and np.nanmax(values("pressure")) == pytest.approx(0, abs=1e-3) and np.nanmin(values("gas")) == 1
