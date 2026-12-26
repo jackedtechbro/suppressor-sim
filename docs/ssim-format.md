@@ -117,7 +117,7 @@ The can over time. Any of the four series can be missing.
 | `force_N` | Force on the can, plus toward the target |
 | `chambers` | `[{ "name": "BC", "z0": 14, "z1": 44, "kPa": […] }]` from the back: `BC`, then `B1` … `Bn`. Average pressure above the outside air, one value per time |
 
-Bullet travel is in `solver.bullet`.
+Bullet travel is in `solver.bullet`, for `can` and `bare`: `t_ms`, `base_mm` (z of the bullet's base) and `twist_mm`, how far it travels per turn. A minus means left-hand twist. `twist_mm` is missing when the run didn't spin the bullet.
 
 ## Files the pack reads
 

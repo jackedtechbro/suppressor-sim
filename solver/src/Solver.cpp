@@ -188,6 +188,15 @@ Solver::Solver ()
         pp.query("temperature", m_wall.cold);
     }
     {
+        // A bore without a hand-off gives these itself.
+        ParmParse pp("rifling");
+        pp.query("twist", m_rifling.twist);
+        pp.query("depth", m_rifling.depth);
+        pp.query("radius", m_rifling.radius);
+        pp.query("z0", m_rifling.z0);
+        pp.query("z1", m_rifling.z1);
+    }
+    {
         ParmParse pp("record");
         pp.query("on", m_rec.on);
         pp.query("dt", m_rec.dt);
@@ -352,6 +361,13 @@ void Solver::read_handoff (std::string const& path)
         std::string const& way = h["barrel"]["twist_direction"].str;
         if (pitch <= 0 || (way != "right" && way != "left")) { amrex::Abort("handoff.json: bad rifling twist"); }
         m_bullet.twist = (way == "right" ? 2 : -2) * M_PI / pitch;
+        bool grooves = false;
+        ParmParse("rifling").query("on", grooves);
+        if (grooves) {
+            const double groove = h["barrel"]["groove_diameter_m"].num(), bore = h["barrel"]["bore_diameter_m"].num();
+            if (groove <= bore) { amrex::Abort("handoff.json: the grooves must be wider than the bore"); }
+            m_rifling = {m_bullet.twist, (groove - bore) / 2, groove / 2, -1e30, m_muzzle_z};
+        }
     }
 }
 
@@ -470,6 +486,9 @@ void Solver::init ()
     amrex::Print() << "wall heat: ";
     if (m_wall.on && m_wall.cold > 0) { amrex::Print() << "on, walls at " << m_wall.cold << " K\n"; }
     else { amrex::Print() << "off\n"; }
+    amrex::Print() << "rifling: ";
+    if (m_wall.on && m_rifling.depth > 0) { amrex::Print() << m_rifling.depth * 1e3 << " mm deep, one turn in " << std::abs(2 * M_PI / m_rifling.twist) * 1e3 << " mm\n"; }
+    else { amrex::Print() << "off, smooth bore\n"; }
     if (m_bullet.active) {
         const double out = m_bullet.spin(m_bullet.t.back());
         amrex::Print() << "bullet spin: ";
@@ -859,6 +878,7 @@ WallCells Solver::wall_cells (int lev, MFIter const& mfi, Real dt) const
     WallCells w{m_wall, m_eos, m_rho_min, m_p_min, geom[lev].CellSize(0), dt / geom[lev].CellSize(0),
                 geom[lev].ProbLo(0), geom[lev].ProbLo(1), geom[lev].ProbLo(2), L.U[mfi].const_array(), L.V0[mfi].const_array(),
                 L.V1[mfi].const_array(), L.ap[0][mfi].const_array(), L.ap[1][mfi].const_array(), L.ap[2][mfi].const_array(), {}};
+    w.rifling = m_rifling;
     if (m_wall.on && m_bullet.active && L.cut[mfi]) {
         const double base = m_bullet.base(m_time), time = m_time + 0.5 * dt;
         w.bits = (*L.bits)[mfi].const_array();

@@ -415,6 +415,29 @@ def test_pipe():
           "; ".join("%d cells, Re %.0f: %.4f, not %.4f (%+.1f%%)" % (*r[:4], 100 * r[4]) for r in rows))
 
 
+def test_rifling():
+    """Gas coasting through a rifled pipe turns the way the grooves do, never faster than they lead it, and loses only what the wall takes."""
+    D, L, n = 0.009, 0.0045, 16
+    m, dx, rows = n + 8, D / n, []
+    nz = 8 * round(L / dx / 8)
+    for way in (0, 1, -1):
+        out, d = run(f"rifling_{way}", amr__n_cell=[m, m, nz], geometry__prob_lo=[-m * dx / 2] * 2 + [0], geometry__prob_hi=[m * dx / 2] * 2 + [nz * dx],
+                     geometry__is_periodic=[0, 0, 1], bc__lo=["wall"] * 3, bc__hi=["wall"] * 3, solid__tubes="t", solid__t=[D / 2, 9, -1, 9],
+                     init__regions="a", init__a__box=[-1, -1, -1, 1, 1, 1], init__a__p=2e6, init__a__T=300, init__a__w=100, turb__model="ke",
+                     wall__friction=1, run__stop_time=4e-3, run__diag_int=500, rifling__twist=way * 2 * np.pi / 0.254,
+                     rifling__depth=1.143e-4 * abs(way), rifling__radius=D / 2, rifling__z0=-1, rifling__z1=1)
+        b = read_slice(last_slice(out))[2][0]
+        x = b["x0"] + dx * (np.arange(b["w"].shape[1]) + 0.5)
+        k, open_ = b["w"].shape[0] // 2, b["V"][b["V"].shape[0] // 2] >= 0.99
+        # On y = 0 the swirl is v, which turns with the grooves where x > 0 and against them where x < 0.
+        turn = np.where(open_, b["v"][k] * np.sign(x), 0) / np.maximum(b["w"][k] * 2 * np.pi / 0.254 * np.abs(x), 1e-9)
+        rows.append((way, turn[open_].min(), turn[open_].max(), d["mz_Ns"][-1] / d["mass_kg"][-1], d["mass_kg"][-1] / d["mass_kg"][0] - 1))
+    plain, right, left = rows
+    check("Rifling turns the gas with the grooves", abs(plain[2]) < 1e-3 and 0.05 < right[2] < 1.05 and abs(right[2] + left[1]) < 0.02
+          and right[3] < plain[3] * 1.001 and max(abs(r[4]) for r in rows) < 1e-12,
+          "; ".join("twist %+d: turning %.3f to %.3f of the grooves' rate, %.2f m/s left, mass %+.0e" % r for r in rows))
+
+
 def test_pipe_heat():
     """Hot gas coasting through a cold smooth pipe loses heat as Gnielinski's correlation says, with his factor for a short pipe."""
     rows, D, L = [], 0.009, 0.0045

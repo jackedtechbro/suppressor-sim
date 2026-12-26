@@ -12,6 +12,7 @@
 - **Bullet:** a body of revolution. Its axial position is exact, and axial face areas are averaged over the step, so volume change equals swept volume. A cell the bullet uncovers starts from the gas behind it. What a covered cell still holds moves on to the cell ahead.
 - **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
 - **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
+- **Rifling:** `rifling.on=1` (`make_case.py --rifling`, off by default) makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth. The grooves themselves are too shallow for the cells.
 - **Refinement:** fixed zones and one time step for all levels. Fluxes and areas at a level boundary come from the fine side.
 - **Outer boundary:** `ambient` uses still outside air as the neighbour state, which absorbs outgoing waves.
 

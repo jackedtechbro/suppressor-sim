@@ -131,6 +131,7 @@ public:
     Eos m_eos;
     Turb m_turb;
     Wall m_wall;
+    Rifling m_rifling;
     Solid m_solid;
     Bullet m_bullet;
     std::vector<Probe> m_probes;

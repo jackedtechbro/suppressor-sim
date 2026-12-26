@@ -95,7 +95,12 @@ def exit_temperature(run: Run) -> float | None:
 def bullet_motion(run: Run) -> dict:
     t, base = (run.diag["t_s"] - run.exit_time) * 1e3, (run.diag["bullet_base_m"] + run.shift) * 1e3
     pick = np.unique(np.linspace(0, len(t) - 1, min(len(t), 200)).astype(int))
-    return {"t_ms": np.round(t[pick], 5).tolist(), "base_mm": np.round(base[pick], 3).tolist()}
+    motion = {"t_ms": np.round(t[pick], 5).tolist(), "base_mm": np.round(base[pick], 3).tolist()}
+    # Only runs that turned the bullet say so.
+    barrel = run.handoff.get("barrel", {})
+    if run.inputs.get("bullet.spin", ["0"])[0] == "1" and barrel.get("twist_m_per_turn"):
+        motion["twist_mm"] = round(barrel["twist_m_per_turn"] * 1e3 * (1 if barrel["twist_direction"] == "right" else -1), 2)
+    return motion
 
 
 def setup_of(run: Run, notes: list[str]) -> dict:

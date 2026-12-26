@@ -75,6 +75,12 @@ struct Wall {
     }
 };
 
+// Rifling, too shallow for the grid: the bore wall resists gas that crosses the grooves, as a wall as rough as they are deep.
+struct Rifling {
+    // Radians per metre, positive for a right-hand twist, the groove depth, and the bore it covers. No depth means none.
+    amrex::Real twist = 0, depth = 0, radius = 0, z0 = 0, z1 = 0;
+};
+
 // What friction does in one cut cell. Impulses are per cell volume, like the conserved state.
 struct Friction {
     amrex::Real still[3] = {}, bullet[3] = {}, work = 0;
@@ -93,6 +99,7 @@ struct WallCells {
     amrex::Array4<std::uint64_t const> bits;
     // The bullet's axial range, reach and motion; reach < 0 means there is none here.
     amrex::Real reach = -1, back = 0, front = 0, speed = 0, spin = 0;
+    Rifling rifling = {};
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void still_wall (int i, int j, int k, amrex::Real* A) const noexcept {
@@ -157,7 +164,24 @@ struct WallCells {
             heat = h_out * (l.taw - wall.cold);
         }
         cube += a * l.speed * l.speed * l.speed;
+        if (!moving && rifling.depth > 0) { groove(i, j, k, p, n, a, y * h, mass, J, cube); }
         yplus = amrex::max(yplus, l.yplus);
+    }
+
+    // Nikuradse's rough-wall law for the speed across the grooves. They stand still, so they do no work.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    void groove (int i, int j, int k, amrex::Real const* p, amrex::Real const* n, amrex::Real a, amrex::Real y, amrex::Real mass,
+                 amrex::Real* J, amrex::Real& cube) const noexcept {
+        using amrex::Real;
+        const Real x = x0 + (i + Real(0.5)) * h, yy = y0 + (j + Real(0.5)) * h, z = z0 + (k + Real(0.5)) * h, r = std::hypot(x, yy);
+        if (z < rifling.z0 || z > rifling.z1 || r > rifling.radius + h || r < Real(0.25) * h || std::abs(n[2]) > Real(0.5)) { return; }
+        const Real slope = rifling.twist * rifling.radius, c = 1 / std::sqrt(1 + slope * slope), s = slope * c;
+        const Real across[3] = {-c * yy / r, c * x / r, -s};
+        const Real ut = p[QU] * across[0] + p[QV] * across[1] + p[QW] * across[2], fast = std::abs(ut);
+        const Real friction = fast * Wall::KAPPA / std::log1p(30 * y / rifling.depth);
+        const Real push = p[QRHO] * friction * friction * a * dtdx, f = push > 0 ? push / (fast + push / mass) : Real(0);
+        for (int d = 0; d < 3; ++d) { J[d] -= f * ut * across[d]; }
+        cube += a * friction * friction * friction;
     }
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE

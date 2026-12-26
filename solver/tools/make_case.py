@@ -72,6 +72,7 @@ def main():
     yes_no = argparse.BooleanOptionalAction
     ap.add_argument("--friction", action=yes_no, help="wall friction; on in bullet mode")
     ap.add_argument("--spin", action=yes_no, help="turn the bullet as the rifling did; on with friction in bullet mode")
+    ap.add_argument("--rifling", action=yes_no, default=False, help="make the bore wall steer the gas along the grooves; needs --spin")
     ap.add_argument("--wall-K", type=float, default=300, help="wall temperature, with friction; 0 means walls take no heat")
     ap.add_argument("--record", action=yes_no, help="sound surface, chambers, wall heat and live values; on in bullet mode")
     ap.add_argument("--max-wall", type=float, default=6 * 3600, help="s")
@@ -82,6 +83,8 @@ def main():
     a.spin = a.mode == "bullet" and a.friction if a.spin is None else a.spin
     if (a.spin or a.record) and not a.friction:
         raise SystemExit("--spin and --record need --friction")
+    if a.rifling and not a.spin:
+        raise SystemExit("--rifling needs --spin and a hand-off")
 
     g = json.loads((a.geometry / "geometry.json").read_text())
     missing = [k for k in ("muzzle_z_mm", "front_z_mm", "barrel_length_mm", "barrel_bore_mm") if g.get(k) is None]
@@ -199,6 +202,8 @@ def main():
               "case.cartridge": "9mm-luger", "case.load": "147-kit"}
     else:
         p |= {"bullet.handoff": rel(a.handoff), "bullet.muzzle_z": muzzle, "bullet.spin": int(a.spin)}
+        if a.rifling:
+            p["rifling.on"] = 1
     p["probe.names"] = list(probes)
     p |= {f"probe.{k}": v for k, v in probes.items()}
 
