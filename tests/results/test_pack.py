@@ -209,9 +209,12 @@ def test_mid_plane_fields(packed):
     for run in ("can", "bare"):
         plane = json.loads(z.read(m["results"]["flow"][run]))["plane"]
         shape = len(plane["times"]), plane["nx"], plane["nz"]
-        assert 0 <= plane["times"][1] <= 0.25 and plane["times"][-1] == pytest.approx(5) and plane["h"] == 1.5
+        assert plane["times"][0] == (-1 if mode == "bullet" else 0) and np.allclose(np.diff(plane["times"]), 0.25) and plane["times"][-1] == pytest.approx(5) and plane["h"] == 1.5
         if mode == "bullet":
             assert plane["z0"] == pytest.approx(-48, abs=1.5)
+        far = json.loads(z.read(m["results"]["flow"][run]))["planeWide"]
+        assert far["times"] == plane["times"] and far["h"] == 2 and far["x0"] == -119 and far["nx"] == 120
+        assert all(far["fields"][k]["hi"] == f["hi"] and unpacked(far["fields"][k]["d"], np.uint8).size == len(far["times"]) * 120 * far["nz"] for k, f in plane["fields"].items())
 
         def values(name):
             f = plane["fields"][name]

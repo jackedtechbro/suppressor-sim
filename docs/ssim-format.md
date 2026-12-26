@@ -60,9 +60,9 @@ Runs since 25 December 2026 save a frame every 0.05 ms for the first 3 ms, then 
 
 The same fields as `vol`, at the same times, over a larger box with coarser cells. Use it outside `vol` only. Missing in runs that didn't save it.
 
-### `plane`: the gas on the cut through the bore
+### `plane` and `planeWide`: the gas on the cut through the bore
 
-On y = 0, at the solver's finest cells and over the same box as `vol`, reaching back to 48 mm behind the muzzle in a run with a bullet. Missing when the run saved no mid-plane files.
+On y = 0, at the solver's finest cells and over the same box as `vol`, reaching back to 48 mm behind the muzzle in a run with a bullet. Missing when the run saved no mid-plane files. `planeWide` has the same layout, times and scales in 2 mm cells, out to 120 mm each side and 200 mm past the exit. Use it outside `plane` only; files from before 26 December 2026 don't have it. Runs since then save a frame every 0.025 ms for the first 1.5 ms of the run, then every 0.1 ms. Earlier ones have one every 0.25 ms.
 
 - `nx`, `nz`, `h`, `x0`, `z0`: cells across, cells along, cell size, and the centre of the first cell. The can and bare runs can have different cells
 - `times`: one per frame, not evenly spaced. A run with a bullet starts below 0, like `vol`; others can start just before 0

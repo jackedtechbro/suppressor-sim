@@ -229,16 +229,21 @@ def pressure_section(plane: dict, shift: float) -> dict:
             "p": packed(np.clip(np.round(code), -127, 127).astype(np.int8).tobytes())}
 
 
-def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path: read_field(path)) -> dict:
+def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path: read_field(path), wide: list = ()) -> dict:
     """Follow gas through the changing 3D flow. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, y in 0.01 mm."""
     kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
     t, read = np.array([f[0] for f in kept]), [reader(t, path) for t, path in kept]
     corner, h = read[0][:2]
     first = np.asarray(corner) + h / 2
     # [component, time, x, y, z]
-    flow = np.stack([values[:3] for *_, values in read], 1).transpose(0, 1, 4, 3, 2)
-    gas = ~np.isnan(flow[0])
-    flow = np.nan_to_num(flow)
+    def grid(read):
+        flow = np.stack([values[:3] for *_, values in read], 1).transpose(0, 1, 4, 3, 2)
+        return np.nan_to_num(flow), ~np.isnan(flow[0]), np.asarray(read[0][0]) + read[0][1] / 2, read[0][1]
+
+    near = flow, gas, *_ = grid(read)
+    # The plume beyond the detailed box, for runs that saved it.
+    beyond = {t: path for t, path in wide}
+    outer = grid([read_field(beyond[t]) for t, _ in kept]) if wide and all(t in beyond for t, _ in kept) else None
     size, end, shift = gas.shape, min(t[-1], SECTION_END_MS / 1e3), run.shift
 
     low, cell = first - h / 2, WALL_CELL_MM / 1e3
@@ -248,12 +253,24 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path:
     def in_wall(at):
         return wall[tuple(np.clip(np.rint((at - low[:, None]) / cell).astype(int), 0, np.array(wall.shape)[:, None] - 1))]
 
+    def within(of, at):
+        _, gas, first, h = of
+        return np.all((at >= (first - h / 2)[:, None]) & (at <= (first - h / 2 + h * np.array(gas.shape[1:]))[:, None]), axis=0)
+
     def inside(at):
-        return np.all((at >= low[:, None]) & (at <= low[:, None] + h * np.array(size[1:])[:, None]), axis=0) & (np.abs(at[2] + shift) < 0.32)
+        return np.any([within(g, at) for g in (near, outer) if g], axis=0) & (np.abs(at[2] + shift) < 0.32)
 
     def velocity(at, when):
+        total = blend(near, at, when)
+        out = ~within(near, at)
+        if outer and out.any():
+            total[:, out] = blend(outer, at[:, out], when[out])
+        return total
+
+    def blend(of, at, when):
+        flow, gas, first, h = of
         spot = np.vstack([np.interp(when, t, np.arange(size[0])), (at - first[:, None]) / h])
-        spot = np.clip(spot, 0, np.array(size)[:, None] - 1.001)
+        spot = np.clip(spot, 0, np.array(gas.shape)[:, None] - 1.001)
         whole = spot.astype(int)
         part = spot - whole
         total, weight = np.zeros((3, at.shape[1])), np.zeros(at.shape[1])
@@ -295,6 +312,14 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path:
     moving = np.flatnonzero((rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1)))[:seeds - n]
     at = np.hstack([at, first[:, None] + h * spots[:, moving]])
     start = np.r_[start, t[i[moving]]]
+    if outer:
+        moves, _, corner, wide_h = outer
+        i = (rng.random(400 * n) ** 1.3 * size[0] * 0.95).astype(int)
+        spots = np.stack([rng.integers(0, m, len(i)) for m in moves.shape[2:]])
+        places = corner[:, None] + wide_h * spots
+        speed = np.linalg.norm(moves[(slice(None), i, *spots)], axis=0) * ~within(near, places)
+        moving = np.flatnonzero(rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1))[:seeds // 3]
+        at, start = np.hstack([at, places[:, moving]]), np.r_[start, t[i[moving]]]
     life = np.where(np.arange(len(start)) < n, 0.0011, 0.0005)
 
     when, last, alive = start.copy(), np.full(at.shape, 9.0), inside(at) & ~in_wall(at)
@@ -347,7 +372,7 @@ def flow_data(run: Run) -> tuple[dict, dict | None]:
     plane = mid_plane(run, fields, read)
     data = {
         "vol": volume(run, fields, radius, read), "sec": pressure_section(plane, run.shift),
-        "paths": gas_paths(run, fields, reader=read),
+        "paths": gas_paths(run, fields, reader=read, wide=run.files("wide")),
         "loops": {"can": section(can) if can is not None else [], "barrel": section(barrel)},
         "barrel": packed(stl_bytes(barrel)),
     }

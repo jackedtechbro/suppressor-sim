@@ -17,6 +17,9 @@ FIELDS = {
 }
 # Relative density change per mm that draws at 63% of full strength.
 SCHLIEREN_PER_MM = 0.15
+# The plume around the detailed box, in m: cell size, reach to each side, ahead of the exit and behind it.
+FAR_CELL, FAR_SIDE, FAR_AHEAD, FAR_BACK = 0.002, 0.12, 0.2, 0.06
+CAN_LENGTH = 0.1653
 
 
 def speed(box: dict) -> np.ndarray:
@@ -56,34 +59,48 @@ def coded(values: np.ndarray, scale: str, high: float | None) -> dict:
     return {"lo": 0, "hi": high, "scale": scale, "d": packed(code.tobytes())}
 
 
-def plane_data(run: Run) -> dict | None:
-    """Every saved mid-plane from the start of the clock to VOLUME_END_MS, over the same box as the 3D fields.
+def plane_data(run: Run) -> tuple[dict, dict] | None:
+    """Every saved mid-plane from the start of the clock to VOLUME_END_MS: over the same box as the 3D fields, and the plume farther out in coarser cells.
 
-    With a bullet the box reaches back to where the bullet starts, which older 3D fields did not.
+    With a bullet the first box reaches back to where the bullet starts, which older 3D fields did not.
     """
     slices, fields = run.files("slice"), run.files("field")
     last = min((abs(t * 1e3 - VOLUME_END_MS), t) for t, _ in slices)[1] if slices else 0
     kept = [f for f in slices if f[0] <= 1e-9][-1:] + [f for f in slices if 1e-9 < f[0] <= last]
+    if run.mode == "bullet":
+        kept = [f for f in slices if f[0] <= last]
     if not kept or not fields:
         return None
     corner, wide, box = read_field(fields[0][1])
     h = min(b["dx"] for b in read_slice(kept[0][1])[1])
     nx, nz = (round(n * wide / h) for n in (box.shape[3], box.shape[1]))
     back = max(0, int((corner[2] + run.shift - BARREL_FROM_MM / 1e3) / h)) if run.mode == "bullet" else 0
-    x, z = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(-back, nz) + 0.5)
-    nz += back
-    out = np.full((len(FIELDS), len(kept), nx, nz), np.nan, np.float32)
+    near = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(-back, nz) + 0.5)
+    far_h, start = max(h, FAR_CELL), run.exit_z - FAR_BACK
+    # A bare muzzle shows as much air as a can would.
+    end = max(run.exit_z, run.muzzle + CAN_LENGTH) + FAR_AHEAD
+    far = (far_h * (np.arange(-round(FAR_SIDE / far_h), round(FAR_SIDE / far_h)) + 0.5), start + far_h * (np.arange(round((end - start) / far_h)) + 0.5))
+    # Half precision is plenty for one byte per cell, and a run has a hundred of these.
+    out = [np.full((len(FIELDS), len(kept), len(x), len(z)), np.nan, np.float16) for x, z in (near, far)]
     for n, (_, path) in enumerate(kept):
         for b in sorted(read_slice(path)[1], key=lambda b: b["level"]):
-            k, i = (np.floor((at - b[start]) / b["dx"]).astype(int) for at, start in ((z, "z0"), (x, "x0")))
-            rows, columns = np.flatnonzero((k >= 0) & (k < b["p"].shape[0])), np.flatnonzero((i >= 0) & (i < b["p"].shape[1]))
-            if not len(rows) or not len(columns):
-                continue
-            found = {"pressure": (b["p"] - run.ambient_Pa) / 1e3, "temperature": b["T"], "density": b["rho"], "mach": mach(run, b),
-                     "speed": speed(b), "gas": b["Y"], "schlieren": schlieren(b)}
-            here, solid = np.ix_(k[rows], i[columns]), b["V"] <= 0
-            for m, name in enumerate(FIELDS):
-                out[m, n][np.ix_(columns, rows)] = np.where(solid, np.nan, found[name])[here].T
-    return {"nx": nx, "nz": nz, "x0": round(x[0] * 1e3, 4), "z0": round((z[0] + run.shift) * 1e3, 4), "h": round(h * 1e3, 5),
-            "times": [round(t * 1e3, 3) + 0.0 for t, _ in kept],
-            "fields": {name: coded(out[m], *how) for m, (name, how) in enumerate(FIELDS.items())}}
+            found = None
+            for (x, z), into in zip((near, far), out):
+                k, i = (np.floor((at - b[start]) / b["dx"]).astype(int) for at, start in ((z, "z0"), (x, "x0")))
+                rows, columns = np.flatnonzero((k >= 0) & (k < b["p"].shape[0])), np.flatnonzero((i >= 0) & (i < b["p"].shape[1]))
+                if not len(rows) or not len(columns):
+                    continue
+                found = found or {"pressure": (b["p"] - run.ambient_Pa) / 1e3, "temperature": b["T"], "density": b["rho"], "mach": mach(run, b),
+                                  "speed": speed(b), "gas": b["Y"], "schlieren": schlieren(b)}
+                here, solid = np.ix_(k[rows], i[columns]), b["V"] <= 0
+                for m, name in enumerate(FIELDS):
+                    into[m, n][np.ix_(columns, rows)] = np.where(solid, np.nan, found[name])[here].T
+    times = [round(t * 1e3, 3) + 0.0 for t, _ in kept]
+
+    def packed_up(x, z, values, scales):
+        return {"nx": len(x), "nz": len(z), "x0": round(x[0] * 1e3, 4), "z0": round((z[0] + run.shift) * 1e3, 4), "h": round((z[1] - z[0]) * 1e3, 5), "times": times,
+                "fields": {name: coded(values[m], *scales[name]) for m, name in enumerate(FIELDS)}}
+
+    first = packed_up(*near, out[0], FIELDS)
+    # One colour scale for both.
+    return first, packed_up(*far, out[1], {name: (f["scale"], f["hi"]) for name, f in first["fields"].items()})

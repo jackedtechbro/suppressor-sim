@@ -247,7 +247,7 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     for flow, run in ((can_flow, can), (bare_flow, bare)):
         plane = plane_data(run)
         if plane:
-            flow["plane"] = plane
+            flow["plane"], flow["planeWide"] = plane
     stl = can.can_stl.read_bytes()
     a, b = samples(can, bare, peak, len(triangles(can.can_stl)), notes)
 
