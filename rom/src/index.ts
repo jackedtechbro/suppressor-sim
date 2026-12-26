@@ -112,7 +112,7 @@ export function estimate(setup: Setup): Estimate {
   const barrel_in = shot.barrel_length_m / 0.0254
   const extrapolated = setup.cartridge !== FITTED.cartridge || barrel_in < FITTED.barrel_in[0] || barrel_in > FITTED.barrel_in[1]
   if (extrapolated) notes.push('The 3D runs behind this are all 9mm from a 16 in barrel, so this setup is a stretch.')
-  if (can.chamber_passages.some((p) => !p.openings?.length)) notes.push("This can's side channels have no opening sizes, so they are left out.")
+  if (can.chamber_passages.some((p) => !p.openings?.length)) notes.push("This suppressor's side channels have no opening sizes, so they are left out.")
   if (shot.exit_v_m_per_s > SOUND_M_PER_S) notes.push("The bullet is supersonic. Its crack isn't part of these figures.")
 
   const wide = extrapolated ? WIDER : 1

@@ -120,7 +120,7 @@ def open_can(path: Path, units: str = "auto", axis=None, mount_end: str = "auto"
     if part.units is not None:
         units, sure = part.units, not sure or guess == "mm"
         if not sure:
-            issues.append(Issue("warning", "units_unsure", f"the file says {units}, which makes the can {size[2]:.4g} mm long. Check --units"))
+            issues.append(Issue("warning", "units_unsure", f"the file says {units}, which makes the suppressor {size[2]:.4g} mm long. Check --units"))
     elif units == "auto":
         units = guess
         if not sure:
@@ -133,7 +133,7 @@ def open_can(path: Path, units: str = "auto", axis=None, mount_end: str = "auto"
         issues.append(Issue("warning", "repaired", f"can file: {note}"))
     loose = meshes.outer_pieces(raw)
     if loose > 1:
-        issues.append(Issue("warning", "separate_pieces", f"the can is {loose} pieces that don't touch. Check that they all belong to it"))
+        issues.append(Issue("warning", "separate_pieces", f"the suppressor is {loose} pieces that don't touch. Check that they all belong to it"))
     profile = meshes.bore_profile(can)
     rear, front = _end_hole(profile, True), _end_hole(profile, False)
 
@@ -158,7 +158,7 @@ def _seat_z(can: Can, flange_radius: float) -> float:
     """Where a part of this radius, pushed in from the rear, comes to rest on the can."""
     z = can.profile.first_below(flange_radius - 0.05, stop=can.length * 0.5)
     if z is None:
-        raise GeometryError(f"nothing in the rear half of the can stops a {2 * flange_radius:.1f} mm shoulder; give the seat with --seat-z")
+        raise GeometryError(f"nothing in the rear half of the suppressor stops a {2 * flange_radius:.1f} mm shoulder; give the seat with --seat-z")
     return z
 
 
@@ -182,11 +182,11 @@ def _check_hole(can: Can, thread: Thread, z: float, length: float, threads: dict
         else:
             hint = f" It fits {', '.join(near)}." if near else ""
         return [Issue("error", "thread_mismatch",
-                      f"the can's hole is {2 * typical:.1f} mm wide where {thread.id} should screw in "
+                      f"the suppressor's hole is {2 * typical:.1f} mm wide where {thread.id} should screw in "
                       f"({thread.internal_minor_mm:.1f} to {thread.major_mm:.1f} mm).{hint}")], None
     if typical <= thread.major_mm / 2 - SEAL_OVERLAP:
         return [], None
-    return [Issue("warning", "thread_sealed", f"the can's {thread.id} hole is drawn at clearance size, so the thread gap was filled")], \
+    return [Issue("warning", "thread_sealed", f"the suppressor's {thread.id} hole is drawn at clearance size, so the thread gap was filled")], \
         min(largest, thread.major_mm / 2 + 0.6) + SEAL_OVERLAP
 
 
@@ -202,7 +202,7 @@ def _union(parts: list[m3.Manifold], can: Can | None, issues: list[Issue]) -> Me
         if joined.status() == m3.Error.NoError and joined.volume() > 0:
             return meshes.from_solid(joined)
     # The solver takes overlapping closed bodies as one solid, so keeping them side by side is still correct.
-    issues.append(Issue("warning", "not_merged", "the can isn't a clean solid, so the mount is an overlapping body in can.stl"))
+    issues.append(Issue("warning", "not_merged", "the suppressor isn't a clean solid, so the mount is an overlapping body in can.stl"))
     extra = meshes.from_solid(added)
     return Mesh(np.vstack([can.mesh.vertices, extra.vertices]), np.vstack([can.mesh.faces, extra.faces + len(can.mesh.vertices)]))
 
@@ -305,7 +305,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
     length = barrel_length_mm or cartridge.default_barrel * 1000
     chosen: list[Mount] = []
     if mounts and can_path is None:
-        raise ValueError("a mount needs a can; leave it out for a bare muzzle")
+        raise ValueError("a mount needs a suppressor; leave it out for a bare muzzle")
     for ref in mounts or []:
         want = barrel_thread if not chosen else chosen[-1].can_thread.id
         if want not in threads and not isinstance(want, dict):
@@ -363,10 +363,10 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
         tip, reach = (last.device["od_mm"] if last.device else nose) / 2, at + last.front_mm
         blocked = can.profile.first_below(tip - 0.05, start=seat_z + 1.0, stop=reach - 0.1)
         if blocked is not None and not last.stl:
-            issues.append(Issue("warning", "mount_overlap", f"{last.id} reaches {reach - blocked:.1f} mm into the can's first "
+            issues.append(Issue("warning", "mount_overlap", f"{last.id} reaches {reach - blocked:.1f} mm into the suppressor's first "
                                                             "wall, so it may not fit"))
     if can is not None and muzzle >= can.length:
-        issues.append(Issue("error", "muzzle_outside", "the muzzle ends up past the front of the can"))
+        issues.append(Issue("error", "muzzle_outside", "the muzzle ends up past the front of the suppressor"))
 
     solid = _union(parts, can, issues)
     front = can.length if can is not None else muzzle

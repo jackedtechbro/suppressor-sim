@@ -372,7 +372,7 @@ def find_axis(mesh: Mesh, direction=None) -> Axis:
         if found and p is not None and found[-1][1].radius * 2 > 0.03 * mesh.size.max():
             break
     if not found:
-        raise GeometryError("no straight bore through the part. Check that it is a whole can with an open bore, "
+        raise GeometryError("no straight bore through the part. Check that it is a whole suppressor with an open bore, "
                             "or give the bore direction with --axis")
     return max(found, key=lambda f: f[0])[1]
 

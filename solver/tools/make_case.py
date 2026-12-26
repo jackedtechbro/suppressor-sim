@@ -171,9 +171,9 @@ def main():
         # Only the moving bullet needs these cells, and they make the time step several times smaller.
         p |= {f"refine.{name}.until_exit": 1 for name in until_exit} | {"refine.drop_z": exit_z + 0.005}
     if a.field_dt > 0:
-        # Room for the plume to spread, so the app doesn't show it cut off, and for the bullet's last stretch of barrel.
+        # Room for the plume to spread and for the bullet's last stretch of barrel. A bare run reaches as far as a can would.
         r = max(zones["can"][1][0] if has_can else 0, 0.04)
-        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.07), r, r, exit_z + 0.08], "field.level": a.field_level,
+        p |= {"field.box": [-r, -r, min(rear, muzzle - 0.07), r, r, ref + 0.08], "field.level": a.field_level,
               "field.dt": a.field_dt, "field.dt_late": a.field_dt_late, "field.switch_time": a.field_switch}
     if a.slice_dt_late:
         p |= {"run.slice_dt_late": a.slice_dt_late, "run.slice_switch": a.slice_switch}

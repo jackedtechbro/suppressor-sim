@@ -51,7 +51,7 @@ class Runout:
         if value is None:
             return self
         if not 0 <= value <= 10:
-            raise ValueError("the runout must be 0 to 10 mm, measured per side at the front of the can")
+            raise ValueError("the runout must be 0 to 10 mm, measured per side at the front of the suppressor")
         return Runout(self.joints, value / Runout(self.joints).at(front_z))
 
 
