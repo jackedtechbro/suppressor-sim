@@ -25,7 +25,7 @@ def register(subparsers) -> None:
     p.add_argument("--modal", action="store_true", required=True, help="run on Modal, which costs money")
     p.add_argument("--gpu", choices=("h100", "a100", "cpu"), default="h100", help="cpu is for checking the GPU build")
     p.add_argument("--name", help="run name; default: the case's name and the time")
-    p.add_argument("--spend-limit", type=float, default=90, metavar="USD", help="refuse a run that could take the total past this (default 90, at most 99)")
+    p.add_argument("--spend-limit", type=float, default=115, metavar="USD", help="refuse a run that could take the total past this (default 115, at most 124)")
     p.add_argument("--max-hours", type=float, default=6, help="stop with a checkpoint after this long (default 6)")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra solver input")
     p.add_argument("--resume", metavar="NAME", help="continue a stopped run from its checkpoint")
@@ -128,7 +128,7 @@ def _run(args) -> int:
             batch.put_directory(str(folder), f"/{name}")
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
             "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
-    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started")} | {"state": "queued", "stop_ms": _stop_ms(folder)}
+    record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started", "max_usd")} | {"state": "queued", "stop_ms": _stop_ms(folder)}
     if "run_id" in run:
         with app.volume.batch_upload(force=True) as batch:
             batch.put_file(io.BytesIO(json.dumps(run).encode()), f"/{name}/run.json")

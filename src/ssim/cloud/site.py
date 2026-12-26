@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ssim.cloud import remote, spend
+from ssim.cloud.pairing import pair_key, pair_of
 
 INCOMING = "_incoming"
 SPENT = "_spent"
@@ -99,22 +100,11 @@ def _handoff(setup: dict, out: Path) -> Path:
     return handoff.write(out, document, result)
 
 
-def pair_key(case_dir: Path, solver: str) -> str:
-    """The same for a can run and the bare run it can be compared with: shot, grid outside the can, physics and solver."""
-    from ssim.cloud.pairing import _conditions
-    from ssim.results.run import Run
-
-    run = Run(case_dir, has_results=False)
-    physics = {k: v for k, v in run.inputs.items() if k.startswith(("turb.", "wall.", "gas."))}
-    same = [_conditions(run), physics, run.handoff, solver]
-    return hashlib.sha256(json.dumps(same, sort_keys=True).encode()).hexdigest()[:16]
-
-
 def _has_bare(pair: str) -> bool:
     """Whether a bare run with this key has finished or is on its way."""
     for path in remote.VOLUME.glob("*/run.json"):
         info = json.loads(path.read_text())
-        if info.get("pair") == pair and not (path.parent / "geometry/can.stl").exists():
+        if "run_id" in info and not (path.parent / "geometry/can.stl").exists() and pair_of(path.parent) == pair:
             waiting = record(info["run_id"])
             if info.get("status") == "done" or (waiting and waiting["state"] in LIVE):
                 return True

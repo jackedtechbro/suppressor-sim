@@ -1,5 +1,6 @@
 """Which bare-muzzle run a can run is compared with."""
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -27,6 +28,23 @@ def _long_enough(run: Run) -> bool:
     return (run.probes["t_s"][-1] - run.exit_time) * 1e3 >= TRACE_END_MS * (1 - 1e-6)
 
 
+def pair_key(case_dir: Path, solver: str) -> str:
+    """The same for a can run and the bare run it can be compared with: shot, length, grid outside the can, physics and solver."""
+    run = Run(case_dir, has_results=False)
+    physics = {k: v for k, v in run.inputs.items() if k.startswith(("turb.", "wall.", "gas.")) or k == "run.stop_time"}
+    same = [_conditions(run), physics, run.handoff, solver]
+    return hashlib.sha256(json.dumps(same, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def pair_of(run_dir: Path) -> str | None:
+    """A run's key. Runs from the command line don't store one, so theirs is worked out."""
+    info = json.loads((run_dir / "run.json").read_text())
+    try:
+        return info.get("pair") or pair_key(run_dir, info.get("solver_commit"))
+    except (KeyError, ValueError, FileNotFoundError):
+        return None
+
+
 def matching_bare(can: Run, runs: Path) -> Run | None:
     """The newest finished bare run with the same load, barrel and grid. One with the can's front probe wins, then the same solver."""
     found, pair = [], can.info.get("pair")
@@ -36,7 +54,7 @@ def matching_bare(can: Run, runs: Path) -> Run | None:
         try:
             bare = Run(path.parent)
             # Runs from the site name their match, so a newer can never meets a bare run without friction.
-            if pair and bare.info.get("pair") != pair:
+            if pair and pair_of(path.parent) != pair:
                 continue
             check_pair(can, bare)
             if _conditions(bare) == _conditions(can) and _same_load(can, bare) and _long_enough(bare):
