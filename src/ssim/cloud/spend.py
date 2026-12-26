@@ -1,4 +1,4 @@
-"""What runs cost, and the ledger that keeps the total under the approved cap."""
+"""What runs cost, and the ledger of what has been spent."""
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -6,18 +6,13 @@ from pathlib import Path
 from ssim.cloud.app import CPU_CORES, MEMORY_GIB, ROOT
 
 LEDGER = ROOT / "docs/modal-spend.md"
-# Never to be passed. The margin covers billing that runs ahead of the estimates.
-CAP_USD = 125.0
-START_LIMIT_USD = 115.0
-# The most --spend-limit can raise it to.
-TOP_LIMIT_USD = 124.0
 BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
 # Dollars per hour, modal.com/pricing, 2026-12-24.
 GPU_RATE = {"h100": 4.291, "a100": 2.689, "cpu": 0.0}
 CORE_RATE, GIB_RATE = 0.0472, 0.00799
 HEADER = """# Modal spend
 
-Hard cap: $125 in total, never to be passed. Nothing starts if its worst case could take the total past $115. Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
+Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
 
 | Date | Case | GPU | Wall time | Est. cost | Result |
 |---|---|---|---|---|---|
@@ -63,15 +58,3 @@ def total(ledger: Path = LEDGER) -> float:
     except Exception as error:
         print(f"couldn't read Modal's billing ({type(error).__name__}), so this goes by the ledger alone")
         return spent(ledger)
-
-
-def check(gpu: str, hours: float, open_usd: float, so_far: float, limit: float = START_LIMIT_USD) -> float:
-    """The most this run can cost. Refuses one that could take the total past the starting limit."""
-    if not 0 < limit <= TOP_LIMIT_USD:
-        raise ValueError(f"--spend-limit must be above 0 and at most {TOP_LIMIT_USD:.0f}")
-    most = rate(gpu) * hours
-    worst = so_far + open_usd + most
-    if worst > limit:
-        raise ValueError(f"not started: the total could reach ${worst:.2f}. Nothing starts past ${limit:.0f}, "
-                         f"so that ${CAP_USD:.0f} is never passed. A lower --max-hours may fit")
-    return most

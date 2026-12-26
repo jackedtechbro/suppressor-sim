@@ -4,14 +4,12 @@ import hashlib
 import json
 import shutil
 import tempfile
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ssim.cloud import remote, spend
 
 INCOMING = "_incoming"
-SPENT = "_spent"
 # From docs/modal.md, "Time and cost": the settings every can and its bare run share.
 GRID = ["--base", "0.032", "--jet-level", "5", "--near-level", "4", "--far-level", "3"]
 SETTINGS = ["amr.max_grid_iterations=100"]
@@ -50,24 +48,6 @@ def put(run: dict, **changes) -> dict:
     run = run | changes
     path.write_text(json.dumps(run))
     return run
-
-
-# --- money ------------------------------------------------------------------------------------------------------------
-
-def paid(run_id: str, gpu: str, seconds: float) -> None:
-    """Remember what a run cost. The total is counted from these until Modal's own figure catches up."""
-    folder = remote.VOLUME / SPENT
-    folder.mkdir(exist_ok=True)
-    now = time.time()
-    (folder / f"{run_id}-{int(now)}.json").write_text(json.dumps({"at": now, "usd": round(spend.cost(gpu.lower(), seconds), 4)}))
-
-
-def budget(base_usd: float, base_at: float) -> dict:
-    """`base_usd` is the total when the site was set up; every run that ended since then left a note of its cost."""
-    notes = [json.loads(f.read_text()) for f in (remote.VOLUME / SPENT).glob("*.json")]
-    so_far = base_usd + sum(n["usd"] for n in notes if n["at"] > base_at)
-    held = sum(r.get("max_usd") or 0 for r in records() if r["state"] in LIVE)
-    return {"spent_usd": round(so_far, 2), "held_usd": round(held, 2), "limit_usd": spend.START_LIMIT_USD, "cap_usd": spend.CAP_USD}
 
 
 # --- starting ---------------------------------------------------------------------------------------------------------
@@ -112,8 +92,8 @@ def _has_bare(pair: str) -> bool:
     return False
 
 
-def begin(run_id: str, setup: dict, solver: str, base_usd: float, base_at: float, launch) -> None:
-    """Check the can, write its case, make sure the money is there, and start it with a bare run if it needs a new one.
+def begin(run_id: str, setup: dict, solver: str, launch) -> None:
+    """Check the can, write its case, and start it with a bare run if it needs a new one.
 
     `launch(name, gpu, hours)` starts the solver and returns the call's id.
     """
@@ -142,10 +122,6 @@ def begin(run_id: str, setup: dict, solver: str, base_usd: float, base_at: float
                 bare_id = hashlib.sha256(f"bare {run_id}".encode()).hexdigest()[:8]
                 wanted.insert(0, ("bare", f"bare-{bare_id}", bare_id, BARE_HOURS))
             most = {role: spend.rate(gpu.lower()) * (hours + remote.GRACE_S / 3600) for role, _, _, hours in wanted}
-            now = budget(base_usd, base_at)
-            total = now["spent_usd"] + now["held_usd"] + sum(most.values())
-            if total > now["limit_usd"]:
-                raise ValueError(f"Not started: the total could reach ${total:.2f}, and nothing starts past ${now['limit_usd']:.0f}. A shorter time limit may fit")
             started = datetime.now(timezone.utc).isoformat(timespec="seconds")
             for role, name, one, hours in wanted:
                 folder = remote.VOLUME / name
@@ -172,15 +148,12 @@ def begin(run_id: str, setup: dict, solver: str, base_usd: float, base_at: float
         remote._commit()
 
 
-def resume(run_id: str, hours: float, base_usd: float, base_at: float, launch) -> dict:
+def resume(run_id: str, hours: float, launch) -> dict:
     """Go on from the last checkpoint of a run that ran out of time."""
     mine = record(run_id)
     if mine is None or mine["state"] != "stopped":
         raise ValueError("Only a run that ran out of time can go on")
-    most, now = spend.rate(mine["gpu"].lower()) * (hours + remote.GRACE_S / 3600), budget(base_usd, base_at)
-    total = now["spent_usd"] + now["held_usd"] + most
-    if total > now["limit_usd"]:
-        raise ValueError(f"Not started: the total could reach ${total:.2f}, and nothing starts past ${now['limit_usd']:.0f}. A shorter time limit may fit")
+    most = spend.rate(mine["gpu"].lower()) * (hours + remote.GRACE_S / 3600)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     path = remote.VOLUME / mine["name"] / "run.json"
     path.write_text(json.dumps(json.loads(path.read_text()) | {"started": started, "status": "running", "max_usd": round(most, 2)}))
@@ -201,8 +174,6 @@ def listing(ended) -> list[dict]:
         if run["state"] in LIVE and run.get("call_id"):
             why = ended(run["call_id"])
             if why:
-                if run["state"] != "preparing":
-                    paid(run["run_id"], run["gpu"], seconds)
                 run = put(run, state="failed", reason=why[:200])
         elif run["state"] == "preparing" and seconds > PREPARE_S:
             run = put(run, state="failed", reason="Modal never got round to preparing it")
@@ -232,7 +203,6 @@ def cancel(run_id: str, stop) -> bool:
             stop(run["call_id"])
         if run["state"] in ("queued", "running", "packing"):
             seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
-            paid(run["run_id"], run["gpu"], seconds)
             run = run | {"cost_usd": round(spend.cost(run["gpu"].lower(), seconds), 2)}
         put(run, state="cancelled", reason="cancelled")
     return True

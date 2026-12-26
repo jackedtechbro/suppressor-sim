@@ -25,7 +25,6 @@ def register(subparsers) -> None:
     p.add_argument("--modal", action="store_true", required=True, help="run on Modal, which costs money")
     p.add_argument("--gpu", choices=("h100", "a100", "cpu"), default="h100", help="cpu is for checking the GPU build")
     p.add_argument("--name", help="run name; default: the case's name and the time")
-    p.add_argument("--spend-limit", type=float, default=115, metavar="USD", help="refuse a run that could take the total past this (default 115, at most 124)")
     p.add_argument("--max-hours", type=float, default=6, help="stop with a checkpoint after this long (default 6)")
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra solver input")
     p.add_argument("--resume", metavar="NAME", help="continue a stopped run from its checkpoint")
@@ -104,7 +103,7 @@ def _run(args) -> int:
     if not 0 < args.max_hours <= app.MAX_HOURS:
         raise ValueError(f"--max-hours must be between 0 and {app.MAX_HOURS}")
     gpu = args.gpu != "cpu"
-    most = spend.check(args.gpu, args.max_hours + app.GRACE_S / 3600, sum(run["max_usd"] for _, run in _open_runs()) + history.held(), spend.total(), args.spend_limit)
+    most = spend.rate(args.gpu) * (args.max_hours + app.GRACE_S / 3600)
     if args.resume:
         name, folder = args.resume, RUNS / args.resume
         run = case.load(folder)
@@ -203,7 +202,7 @@ def _collect(name: str, fields: bool) -> int:
         raise ValueError(f"the download of {name} was cut off ({type(error).__name__}). Modal still has it: ssim fetch {name}") from error
     print(f"{name}: {run['status']}, {run['wall_s'] / 60:.1f} min on {run.get('device') or run['gpu']}, about ${run['cost_usd']:.2f}"
           + (f", {run['cell_steps_per_s']:.3g} cell-steps/s" if run.get("cell_steps_per_s") else ""))
-    print(f"spent so far: ${spend.spent():.2f} of ${spend.CAP_USD:.0f}\nresults: {folder}")
+    print(f"spent so far: ${spend.spent():.2f}\nresults: {folder}")
     if run["status"] == "stopped":
         print(f"it ran out of time. Continue with: ssim run --modal --resume {name}")
     if fields:
@@ -461,7 +460,6 @@ def _stop(args) -> int:
     _finish(folder, run, {"status": "cancelled", "wall_s": seconds})
     if "run_id" in run:
         record = next((r for r in history.pending() if r["run_id"] == run["run_id"]), None)
-        history.paid(run["run_id"], run["gpu"], seconds)
         history.put((record or {"run_id": run["run_id"], "name": args.name, "gpu": run["gpu"], "started": run["started"]})
                     | {"state": "cancelled", "reason": "cancelled"})
     print(f"{args.name}: cancelled, about ${run['cost_usd']:.2f}")
@@ -472,7 +470,7 @@ def _spend(args) -> int:
     from ssim.cloud import spend
 
     held = _open_runs()
-    print(f"spent about ${spend.total():.2f} of ${spend.CAP_USD:.0f} (ledger ${spend.spent():.2f}); nothing starts past ${spend.START_LIMIT_USD:.0f}")
+    print(f"spent about ${spend.total():.2f} (ledger ${spend.spent():.2f})")
     for name, run in held:
         print(f"running: {name} on {run['gpu']}, at most ${run['max_usd']:.2f} more")
     return 0

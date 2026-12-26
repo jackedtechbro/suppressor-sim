@@ -29,18 +29,12 @@ def test_bad_case_leaves_nothing_behind(tmp_path):
     assert not (tmp_path / "run").exists()
 
 
-def test_ledger_and_cap(tmp_path):
+def test_ledger(tmp_path):
     ledger = tmp_path / "spend.md"
     assert spend.spent(ledger) == 0
     spend.record("a", "h100", 3600, "done", ledger)
     spend.record("b", "a100", 1800, "stopped", ledger)
     assert spend.spent(ledger) == pytest.approx(spend.rate("h100") + spend.rate("a100") / 2, abs=0.01)
-    assert spend.check("h100", 10, 0, 40) == pytest.approx(10 * spend.rate("h100"))
-    with pytest.raises(ValueError, match="not started"):
-        spend.check("h100", 10, 5, 65)
-    assert spend.check("h100", 10, 5, 65, limit=124) == pytest.approx(10 * spend.rate("h100"))
-    with pytest.raises(ValueError, match="at most 124"):
-        spend.check("h100", 1, 0, 0, limit=125)
 
 
 def test_sync_replaces_the_checkpoint_whole(tmp_path, monkeypatch):

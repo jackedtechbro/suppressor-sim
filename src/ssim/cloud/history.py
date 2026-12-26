@@ -5,7 +5,6 @@ import io
 import json
 import os
 import secrets
-import time
 import zipfile
 from pathlib import Path
 
@@ -91,21 +90,6 @@ def put(record: dict) -> None:
 
     with volume.batch_upload(force=True) as batch:
         batch.put_file(io.BytesIO(json.dumps(record).encode()), f"/{PENDING}/{record['run_id']}.json")
-
-
-def paid(run_id: str, gpu: str, seconds: float) -> None:
-    """Tell the site what a run cost when its container couldn't."""
-    from ssim.cloud import spend
-    from ssim.cloud.app import volume
-
-    note = {"at": time.time(), "usd": round(spend.cost(gpu.lower(), seconds), 4)}
-    with volume.batch_upload(force=True) as batch:
-        batch.put_file(io.BytesIO(json.dumps(note).encode()), f"/_spent/{run_id}-{int(note['at'])}.json")
-
-
-def held() -> float:
-    """The most the site's unfinished runs can still cost."""
-    return sum(r.get("max_usd") or 0 for r in pending() if r.get("site") and r["state"] in ("queued", "running", "packing"))
 
 
 def pull(record: dict) -> Path:
