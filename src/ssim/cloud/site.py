@@ -9,7 +9,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ssim.cloud import remote, spend
-from ssim.cloud.pairing import pair_key, pair_of
 
 INCOMING = "_incoming"
 SPENT = "_spent"
@@ -102,6 +101,8 @@ def _handoff(setup: dict, out: Path) -> Path:
 
 def _has_bare(pair: str) -> bool:
     """Whether a bare run with this key has finished or is on its way."""
+    from ssim.cloud.pairing import pair_of
+
     for path in remote.VOLUME.glob("*/run.json"):
         info = json.loads(path.read_text())
         if "run_id" in info and not (path.parent / "geometry/can.stl").exists() and pair_of(path.parent) == pair:
@@ -117,6 +118,7 @@ def begin(run_id: str, setup: dict, solver: str, base_usd: float, base_at: float
     `launch(name, gpu, hours)` starts the solver and returns the call's id.
     """
     from ssim.cloud import case
+    from ssim.cloud.pairing import pair_key
 
     mine = record(run_id)
     if mine is None or mine["state"] != "preparing":
