@@ -301,7 +301,7 @@ def zipped(manifest: dict, files: dict[str, bytes]) -> bytes:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr(zipfile.ZipInfo("mimetype"), MIME, zipfile.ZIP_STORED)
-        body = json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False).encode()
+        body = json.dumps(manifest, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
         for path, data in {"manifest.json": body, **files}.items():
             z.writestr(zipfile.ZipInfo(path), data, zipfile.ZIP_DEFLATED)
     return out.getvalue()

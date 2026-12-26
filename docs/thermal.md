@@ -29,7 +29,8 @@ By default it works through every material with 15 rounds for pistol cartridges 
 | `total_J`, `parts` | Heat into the can from one shot, and the share of each chamber. `Rear` and `Front` are the metal behind and ahead of the chambers |
 | `string` | The first material |
 | `strings` | Every material, by its ID |
-| `strength` | Would a printed plastic can hold, [below](#can-strength). `null` when the run has no chamber pressures or no plastic was chosen |
+| `strength` | Would a printed plastic can hold, [below](#can-strength). `null` when the run has no chamber pressures or no plastic was chosen. `by_rounds` holds the same materials for each string length in `counts` |
+| `counts` | String lengths the app offers |
 
 Each string:
 
@@ -41,7 +42,8 @@ Each string:
 | `peak_K`, `peak_outside_K`, `peak_at_mm` | Highest temperatures during the string, and where (`[z, r]`) |
 | `cooling` | `t_s`, `hottest_K` and `outside_K` through the string and 10 minutes after |
 | `along` | Highest temperature inside and outside, along the can |
-| `by_shot` | The same just after each shot, in 2 mm steps, starting with the cold can. The app's heat view plays these |
+| `by_shot` | The same just after each shot, in 2 mm steps, starting with the cold can. The app plays these for files without `longer` |
+| `longer` | `K`, `outside_K` and `by_shot` for the same string fired on to 100 rounds. Its `by_shot` keeps the shots in `shots`: each of the first 20, then every fifth |
 | `rounds`, `rounds_per_min`, `ambient_K`, `mass_kg` | What was assumed |
 
 ## Materials

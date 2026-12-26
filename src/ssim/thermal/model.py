@@ -18,6 +18,9 @@ from scipy.spatial import cKDTree
 STEFAN_BOLTZMANN = 5.670374e-8
 MOST_ROUNDS = 1000
 CELL = 1e-3
+# String lengths a reader can pick from, and the shots whose temperatures along the bore are kept for them.
+COUNTS = (1, 5, 10, 15, 30, 60, 100)
+KEPT = (*range(21), *range(25, 101, 5))
 
 
 @dataclass(frozen=True)
@@ -195,7 +198,8 @@ def along_bore(body: Rings, T: np.ndarray, step: int = 1) -> tuple[np.ndarray, n
 
 def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: float, rounds: int, ambient: float = 293.15,
            cool_s: float = 600.0) -> dict:
-    """Fire `rounds` evenly, then let it cool. Also finds the round that reaches the limit, by firing on if it has to."""
+    """Fire `rounds` evenly, then let it cool. Also finds the round that reaches the limit, by firing on if it has to.
+    `longer` holds the same string up to the last of COUNTS."""
     if rounds_per_min <= 0 or rounds < 1:
         raise ValueError("the rate of fire and the number of rounds must be positive")
     gap = 60 / rounds_per_min
@@ -203,6 +207,8 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
     outside, weight = body.outside, body.volume / body.volume.sum()
     model, curve, limit_round = Heating(body, material, ambient), [], None
     by_shot = [along_bore(body, model.T, 2)]
+    longer, last = [(ambient, ambient)], max(COUNTS)
+    kept = {0: by_shot[0]}
 
     def note():
         curve.append((model.time, model.T.max(), model.T[outside].max(), float(model.T @ weight)))
@@ -218,12 +224,16 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
         if n <= rounds:
             note()
             by_shot.append(along_bore(body, model.T, 2))
+        if n <= last:
+            longer.append((top, float(model.T[outside].max())))
+        if n in KEPT:
+            kept[n] = along_bore(body, model.T, 2)
         if n == rounds:
             at_end = Heating(body, material, ambient)
             at_end.T, at_end.time = model.T.copy(), model.time
         # Later rounds only matter for finding the limit.
         settled = n > 5 and top - previous < 1e-3
-        if n >= rounds and (limit_round is not None or settled):
+        if n >= max(rounds, last) and (limit_round is not None or settled):
             break
         previous = top
         model.rest(gap, steps)
@@ -248,4 +258,6 @@ def string(body: Rings, heat: ShotHeat, material: Material, rounds_per_min: floa
         "along": {"z_mm": at * 1e3, "inside_K": inner, "outside_K": outer},
         # From before the first shot to just after the last.
         "by_shot": {"z_mm": by_shot[0][0] * 1e3, "inside_K": [b[1] for b in by_shot], "outside_K": [b[2] for b in by_shot]},
+        "longer": {"K": [a for a, _ in longer], "outside_K": [b for _, b in longer], "by_shot": {
+            "shots": list(kept), "z_mm": by_shot[0][0] * 1e3, "inside_K": [b[1] for b in kept.values()], "outside_K": [b[2] for b in kept.values()]}},
     }

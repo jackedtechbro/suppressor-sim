@@ -237,37 +237,43 @@ def verdict(margin: float) -> str:
     return "fail" if margin < FAIL else "tight" if margin < PASS else "pass"
 
 
-def strength(loads: Loads, body: Rings, heat: ShotHeat, chosen: list[Material], rounds_per_min: float, rounds: int, ambient: float) -> dict | None:
-    """None when no chosen material has strength data."""
+def _judged(m: Material, parts: list[Part], full, stress, left, warm, margin, worst) -> dict:
+    """One material over a string; the last four are [round, part]."""
+    rows = []
+    for i, p in enumerate(parts):
+        at, low = int(np.argmin(margin[:, i])), float(worst[:, i].min())
+        broke = np.flatnonzero(worst[:, i] < FAIL)
+        rows.append({
+            "name": p.name, "kind": p.kind, "verdict": verdict(low), "margin": round(float(margin[at, i]), 2), "worst_margin": round(low, 2),
+            "fails_at_round": int(broke[0]) + 1 if len(broke) else None, "stress_MPa": round(float(stress[i]), 2),
+            "strength_MPa": round(float(full[i] * left[at, i]), 2), "wall_K": round(float(warm[at, i]), 1),
+            "pressure_MPa": round(p.pressure / 1e6, 3), "thickness_mm": None if p.kind == "thread" else round(p.thickness * 1e3, 2),
+        })
+    weak = min(range(len(rows)), key=lambda i: worst[:, i].min())
+    fails = [r["fails_at_round"] for r in rows if r["fails_at_round"]]
+    return {
+        "material": m.name, "verdict": rows[weak]["verdict"], "margin": min(r["margin"] for r in rows), "worst_margin": rows[weak]["worst_margin"],
+        "weakest": rows[weak]["name"], "fails_at_round": min(fails, default=None), "parts": rows,
+        "rounds_to_crack": rounds_to_crack(1 / max(min(r["margin"] for r in rows), 1e-6), m.strength["rounds_curve"]),
+        "rounds_to_crack_rough": True, "estimated": [e for e in m.estimated if e.startswith("strength")],
+    }
+
+
+def strength(loads: Loads, body: Rings, heat: ShotHeat, chosen: list[Material], rounds_per_min: float, rounds: int, ambient: float, counts: tuple[int, ...] = ()) -> dict | None:
+    """None when no chosen material has strength data. `by_rounds` holds the materials again for strings of each of `counts` rounds."""
     chosen = [m for m in chosen if m.strength]
     if not chosen:
         return None
     parts, gap = find_parts(loads, body), 60 / rounds_per_min
     hotter = ShotHeat(heat.energy * WORST["heat"], heat.per_K * WORST["heat"], heat.wall)
-    harder, out = WORST["powder"] * WORST["gas"], {}
+    harder, most, out = WORST["powder"] * WORST["gas"], max(rounds, *counts, 1), {n: {} for n in (rounds, *counts)}
     for m in chosen:
         full = m.strength["MPa"] * np.array([SHEAR if p.kind == "thread" else 1.0 for p in parts])
         stress = np.array([p.stress(m) for p in parts]) / 1e6
-        left, warm = _left(parts, body, heat, m, rounds, gap, ambient)
+        left, warm = _left(parts, body, heat, m, most, gap, ambient)
         margin = full * left / stress
-        worst = full * WORST["strength"] * _left(parts, body, hotter, m, rounds, gap, ambient)[0] / (stress * harder)
-        rows = []
-        for i, p in enumerate(parts):
-            at, low = int(np.argmin(margin[:, i])), float(worst[:, i].min())
-            broke = np.flatnonzero(worst[:, i] < FAIL)
-            rows.append({
-                "name": p.name, "kind": p.kind, "verdict": verdict(low), "margin": round(float(margin[at, i]), 2), "worst_margin": round(low, 2),
-                "fails_at_round": int(broke[0]) + 1 if len(broke) else None, "stress_MPa": round(float(stress[i]), 2),
-                "strength_MPa": round(float(full[i] * left[at, i]), 2), "wall_K": round(float(warm[at, i]), 1),
-                "pressure_MPa": round(p.pressure / 1e6, 3), "thickness_mm": None if p.kind == "thread" else round(p.thickness * 1e3, 2),
-            })
-        weak = min(range(len(rows)), key=lambda i: worst[:, i].min())
-        fails = [r["fails_at_round"] for r in rows if r["fails_at_round"]]
-        out[m.id] = {
-            "material": m.name, "verdict": rows[weak]["verdict"], "margin": min(r["margin"] for r in rows), "worst_margin": rows[weak]["worst_margin"],
-            "weakest": rows[weak]["name"], "fails_at_round": min(fails, default=None), "parts": rows,
-            "rounds_to_crack": rounds_to_crack(1 / max(min(r["margin"] for r in rows), 1e-6), m.strength["rounds_curve"]),
-            "rounds_to_crack_rough": True, "estimated": [e for e in m.estimated if e.startswith("strength")],
-        }
+        worst = full * WORST["strength"] * _left(parts, body, hotter, m, most, gap, ambient)[0] / (stress * harder)
+        for n in out:
+            out[n][m.id] = _judged(m, parts, full, stress, left[:n], warm[:n], margin[:n], worst[:n])
     return {"label": LABEL, "rounds": rounds, "rounds_per_min": rounds_per_min, "ambient_K": ambient, "worst_case": WORST,
-            "pass_from": PASS, "fail_below": FAIL, "rounds_to_crack_most": MOST_CYCLES, "materials": out}
+            "pass_from": PASS, "fail_below": FAIL, "rounds_to_crack_most": MOST_CYCLES, "materials": out[rounds], "by_rounds": {str(n): out[n] for n in counts}}

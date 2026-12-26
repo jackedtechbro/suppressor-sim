@@ -8,7 +8,7 @@ from ssim.geometry.library import load_mount, load_threads, read_entries
 from ssim.geometry.prep import CARTRIDGE_CLASS
 from ssim.results.flow import triangles
 from ssim.results.run import Run, read_csv
-from ssim.thermal.model import Rings, ShotHeat, materials, on_rings, rings, string
+from ssim.thermal.model import COUNTS, Rings, ShotHeat, materials, on_rings, rings, string
 from ssim.thermal.strength import Loads, strength
 
 RIFLE = ("223-rem", "300-blk")
@@ -51,13 +51,16 @@ def string_of(found: dict) -> dict:
     whole = lambda values: [None if not np.isfinite(v) else round(float(v), 1) for v in values]  # noqa: E731
     out = {k: found[k] for k in ("rounds", "limit_reason", "limit_round", "limit_searched")}
     out |= {k: round(found[k], 3) for k in ("limit_K", "ambient_K", "peak_K", "peak_outside_K", "mass_kg", "rounds_per_min")}
+    along = lambda b: {"z_mm": np.round(b["z_mm"], 1).tolist(), **{k: [whole(row) for row in b[k]] for k in ("inside_K", "outside_K")}}  # noqa: E731
+    far = found["longer"]
     return out | {
         "material": materials()[found["material"]].name, "material_id": found["material"],
         "shots": list(range(found["rounds"] + 1)), "K": whole(found["shot_K"]), "outside_K": whole(found["shot_outside_K"]),
         "peak_at_mm": np.round(found["peak_at_mm"], 1).tolist(),
         "cooling": {"t_s": whole(found["t_s"]), "hottest_K": whole(found["hottest_K"]), "outside_K": whole(found["outside_K"])},
         "along": {"z_mm": np.round(found["along"]["z_mm"], 1).tolist(), "inside_K": whole(found["along"]["inside_K"]), "outside_K": whole(found["along"]["outside_K"])},
-        "by_shot": {"z_mm": np.round(found["by_shot"]["z_mm"], 1).tolist(), **{k: [whole(row) for row in found["by_shot"][k]] for k in ("inside_K", "outside_K")}},
+        "by_shot": along(found["by_shot"]),
+        "longer": {"K": whole(far["K"]), "outside_K": whole(far["outside_K"]), "by_shot": {"shots": far["by_shot"]["shots"], **along(far["by_shot"])}},
     }
 
 
@@ -118,6 +121,6 @@ def heat(run: Run, chosen: list[str] | None = None, rounds: int | None = None, r
     each = {m: string_of(string(body, one, materials()[m], rate, count, ambient)) for m in chosen}
     loads = read_loads(run)
     return {
-        "total_J": round(float(one.energy.sum()), 2), "parts": parts(run, rows["z_m"], rows["energy_J"]), "string": each[chosen[0]], "strings": each,
-        "strength": strength(loads, body, one, [materials()[m] for m in chosen], rate, count, ambient) if loads else None,
+        "total_J": round(float(one.energy.sum()), 2), "parts": parts(run, rows["z_m"], rows["energy_J"]), "string": each[chosen[0]], "strings": each, "counts": list(COUNTS),
+        "strength": strength(loads, body, one, [materials()[m] for m in chosen], rate, count, ambient, COUNTS) if loads else None,
     }

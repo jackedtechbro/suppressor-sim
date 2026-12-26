@@ -88,6 +88,9 @@ def test_command_writes_what_the_pack_reads(tmp_path, capsys):
     assert s["material"] == "Inconel 718, aged" and s["shots"] == list(range(16)) and len(s["K"]) == 16
     assert s["K"][0] < s["K"][-1] == s["peak_K"].__round__(1)
     assert set(heat["strings"]) == {"in718", "ti64"}
+    far = s["longer"]
+    assert len(far["K"]) == max(heat["counts"]) + 1 and far["K"][:16] == s["K"] and far["outside_K"][:16] == s["outside_K"]
+    assert far["by_shot"]["shots"][-1] == max(heat["counts"]) and far["by_shot"]["inside_K"][15] == s["by_shot"]["inside_K"][15]
     assert "none" not in capsys.readouterr().out
 
 
