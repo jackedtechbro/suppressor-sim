@@ -4,7 +4,7 @@ suppressor-sim is a 3D simulator of the gas flow through a suppressor with the b
 
 ## Where things are
 
-- `solver/`: the 3D solver, C++20 on AMReX. Method and settings are in `solver/README.md`, checks and known limits in `solver/RESULTS.md`.
+- `solver/`: the 3D solver, C++20 on AMReX. Method and settings are in `solver/README.md`, checks and known limits in `solver/VALIDATION.md`.
 - `src/ssim/`: the `ssim` command. `geometry` reads a can, `ballistics` is the barrel model, `cloud` runs it on Modal, `acoustics`, `thermal` and `results` work on what comes out.
 - `rom/`: the instant estimate in TypeScript. `npm run build` writes `src/ssim/rom/rom.mjs`; don't edit that file.
 - `data/`: cartridges, powders, threads and mounts. Every number names its source or says it is an estimate.

@@ -39,7 +39,7 @@ Building the solver is described in [solver/README.md](solver/README.md). Full 3
 
 - raise `SOLVER_VERSION` in `src/ssim/__init__.py`
 - name the published source for the method or constant
-- say which checks in [solver/RESULTS.md](solver/RESULTS.md) you ran and what they gave, including the ones that got worse
+- say which checks in [solver/VALIDATION.md](solver/VALIDATION.md) you ran and what they gave, including the ones that got worse
 - don't tune a constant to match one can
 
 **Data files** in `data/` need a source for every number. Mark a guess as an estimate.

@@ -161,7 +161,7 @@ This is from our survey in December 2026, not a benchmark. We didn't run every c
 - **Left out:** bullet tilt and baffle strikes, powder still burning after the hand-off, flash, and most of the air the bullet pushes ahead of it in the barrel.
 - **Loads:** data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .45 ACP, .40 S&W and 10mm. Only 9mm 147 gr has been run in 3D.
 
-Every test, figure and known limit is in [solver/RESULTS.md](solver/RESULTS.md).
+Every check and known limit is in [solver/VALIDATION.md](solver/VALIDATION.md).
 
 ## Quick start
 
@@ -187,7 +187,7 @@ That uses a made-up can. For your own, make the folder with `uv run ssim geometr
 
 | Path | Contents |
 |---|---|
-| `solver/` | The 3D solver in C++, its tests and [results](solver/RESULTS.md) |
+| `solver/` | The 3D solver in C++, its tests and [how it was checked](solver/VALIDATION.md) |
 | `src/ssim/` | The `ssim` command and everything in Python: `geometry`, `ballistics`, `acoustics`, `thermal`, `results` and `cloud` |
 | `runner/` | The download that sets the solver up in someone's own Modal account ([how to make it](runner/pack.py)) |
 | `contract/` | What GunCAD Bench needs to know about the solver and its files |

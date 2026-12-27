@@ -1,0 +1,118 @@
+# How the solver was checked
+
+**Nothing here has been checked against a measured suppressor.** These checks compare the solver with exact solutions, textbook formulas, published jet measurements and itself.
+
+`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 26 test cases pass on an NVIDIA H100 at `da2b10d`.
+
+A few checks needed a whole suppressor. **Those designs aren't published, so you can't repeat them here.** They are marked, and only what they say about the solver is given.
+
+## Shocks, conservation and the moving bullet
+
+| Test | Result |
+|---|---|
+| Sod shock tube, density L1 error at 104 / 200 / 400 cells | 0.0050 / 0.0027 / 0.0015 |
+| Sod inside a round cut-cell tube | same error as on a flat grid |
+| Vacuum Riemann problem, L1 at 200 / 400 cells | 0.0126 / 0.0087, safety floors never used |
+| Blast around a sphere | exactly symmetric, peaks converge |
+| Closed box, cut cells, 3 levels | mass drift 2e-13, energy 2e-14 |
+| Piston in a closed tube | worst mass error 5e-13 on any grid |
+| Piston shock against the exact solution, finest grid | pressure 0.01% ahead, 0.03% behind; shock speed 0.5% |
+| Loose piston driven from rest to 146 m/s against the exact waves, 8 / 16 / 32 cells | speed -0.18% / -0.89% / -0.10%; the gas's lost energy is within 0.6% / 0.3% / 0.2% of the piston's gain |
+| Propellant gas at the start of a 9mm 147 gr run | 0.28920 g, against 0.28921 g from the barrel model. A start more than about 2% off is refused |
+| Stopped and resumed run | matches an unbroken one byte for byte |
+
+## The gap around the bullet
+
+Choked flow through a 0.5 mm annulus, divided by ideal one-dimensional flow. The inlet is sharp-edged, so a value near 0.8 is expected.
+
+| Cells across | Cell size | Flow / ideal | Against 8 cells | With friction |
+|---|---|---|---|---|
+| 2 | 0.25 mm | 0.765 | -4.0% | 0.757 |
+| 4 | 0.125 mm | 0.788 | -1.2% | 0.779 |
+| 8 | 0.0625 mm | 0.797 | | |
+
+**`--gap-cells 2` is enough for most runs.** In a whole can (unpublished design), 3.2 and 4.2 cells across the gap gave the same pressure within 1% at 45 and 90 degrees from the exit, 1 ms into the run. On the axis they differed by 7%, mostly from timing. Those are pressures at one moment, not peaks.
+
+## Wall friction, heat and spin
+
+| Check | Result |
+|---|---|
+| Spinning cylinder in a tube against the exact flow, 7 / 13 cells across | torque -10.6% / -3.2%, swirl off by at most 11.7% / 5.2% of the surface speed |
+| Pipe friction against Colebrook, 16 cells, Re 43,836 | +4.5% |
+| Same, 32 cells, Re 43,355 | +9.0% |
+| Same, 16 cells, Re 971,165 | -0.8% |
+| Pipe heat loss against Gnielinski, gas at 345 K | -5.4% |
+| Same, gas near 750 K, 16 / 32 cells | +21.1% / +24.2% |
+| Recorder | wall heat equal both ways, chambers within 2.2% of probes, surface within 0.9% of peak on average |
+
+**Heat from hot gas is good to about 25%.** The heat test first failed at +34% and +37%. The gas had only travelled a short way, so Gnielinski's short-pipe factor was then added to the reference value. The pass limit is 25%, and the hot cases sit just inside it.
+
+## Jets
+
+**The turbulence model** is k-epsilon with two published corrections: Sarkar's for compressibility, and Abdol-Hamid's for hot jets, which strengthens mixing where total temperature changes quickly. All constants are the published ones; none were fitted by us. The hot-jet correction was itself calibrated by its authors on Seiner's Mach 2 jets, the same ones used below. So for those rows the table shows that it is built in correctly, not that it predicts other jets.
+
+9 mm nozzle, 12 cells across. Distance from the nozzle, in diameters, where centreline speed falls to a fraction of exit speed (difference from the measurement):
+
+| Jet | 0.95 | 0.9 | 0.8 | 0.7 | 0.6 | 0.5 |
+|---|---|---|---|---|---|---|
+| Mach 0.51, unheated | 8.6 (**+20%**) | 9.0 (+11%) | 9.8 (+1%) | 10.6 (-5%) | 11.8 (-10%) | 13.4 (-14%) |
+| Mach 0.98, unheated | 9.6 (+11%) | 10.3 (+5%) | 11.3 (0%) | 12.4 (-3%) | 13.8 (-6%) | 15.7 (-11%) |
+| Mach 2, 314 K | 13.7 (+10%) | 14.7 (+3%) | 16.5 (-3%) | 18.4 (-7%) | | |
+| Mach 2, 755 K | 11.2 (+9%) | 11.9 (+2%) | 13.1 (-3%) | 14.5 (-5%) | 16.2 (-6%) | 18.6 (-6%) |
+| Mach 2, 1116 K, 24 cells | 10.9 (+13%) | 11.4 (+5%) | 12.3 (-2%) | 13.6 (-4%) | 15.1 (-5%) | 17.1 (-5%) |
+| Mach 2, 1116 K | 10.4 (+7%) | 11.0 (+2%) | 12.1 (-4%) | 13.3 (-6%) | 14.9 (-6%) | 16.9 (-6%) |
+
+Doubling the cells in the hottest jet moves its points by 0.5 D at most. Temperatures are total temperatures. Blank: the jet doesn't slow that far within the measured range.
+
+| Mach disk | Solver | Crist, 0.645 sqrt(pressure ratio) |
+|---|---|---|
+| Pressure ratio 10 | 1.96 D | 2.05 D (-5%) |
+| Pressure ratio 30 | 3.62 D | 3.55 D (+2%) |
+
+**27 of 28 points are within the ±15% limit,** and all 6 of the 24-cell repeat. The miss is the end of the core in the slowest jet. Georgiadis et al. report the same error, cores too long and then decay too fast, as typical of standard two-equation models. Muzzle jets are hot and supersonic, where the match is within 13%.
+
+Without the hot-jet correction the 1116 K jet is up to 31% off. Muzzle gas is hotter than any of these jets and comes as a short pulse, so that part is an extrapolation. These jets were run with slip walls.
+
+The papers behind these figures are in [docs/references.md](../docs/references.md).
+
+## Does the answer depend on the grid?
+
+**It changes little between the two grids tried, which doesn't prove it has settled.** One can (unpublished design) and a bare muzzle were run without a bullet at 1.0 and 0.75 mm:
+
+- How much quieter the can was changed by 0.7 dB around the exit and 1.0 dB to the side. The limit was 3 dB.
+- **Single points are less settled than the mean.** Straight ahead at 300 mm it still moved 4.9 dB, so don't quote that point alone.
+- Bare peaks to the side still rose about 12% per step, can peaks at 45 degrees up to 20%, and can peaks straight ahead about 30%.
+- An earlier pair, with 3 to 24 mm cells in the outside air, did not settle. Blast figures need fine cells out there too.
+
+The solver refuses to start if a zone that should be fine was left coarse.
+
+## Against OpenFOAM
+
+Early runs without a bullet or a turbulence model were compared with `rhoCentralFoam`. Its data is in `reference/openfoam-kit/`.
+
+- **Bare muzzle: agrees.** With a similar flux scheme, peaks are within 15% at every probe and arrivals within 4%. Bolt impulse is 143.1 mN s against 142.1.
+- **Bare muzzle, straight ahead: differs with our usual flux.** OpenFOAM's first blast at 150 mm is 34.5 kPa, against 13 to 15 kPa here. Its jet lacks the normal shock that forms about 30 mm from the muzzle.
+- **With a can (unpublished design): does not agree.** The 3 dB target was missed by a wide margin. Without a turbulence model, how fast the jet mixes is a side effect of the numerics. Halving the cells moved our own answer by 13 dB with one flux scheme and by less than 1 dB with another. Neither code's dB could be trusted there, which is why the turbulence model was added.
+
+## Known limits
+
+- **Absolute suppressed dB is uncertain.** Compare cans with each other, run with the same settings.
+- **Turbulence:** the model gives the average jet, not single eddies, and was calibrated on steady jets. Muzzle flow is a short pulse. LES would need the large eddies resolved, and 6 to 24 cells across a 9 mm bore is too few.
+- **Smooth walls.** Printed or fouled walls have more friction and take more heat.
+- **Constant wall temperature.** This suits a single shot.
+- **Rifling grooves aren't in the grid.** They are about 0.1 mm deep, far below the cell size. Their drag on the gas is added instead, as an estimate. On a bare barrel with 2 mm cells it moved every blast peak by 0.01 dB or less. Engraving, bore friction and the energy of the spin are already in the fitted barrel model.
+- **Cell size** is usually 1 mm in the can and 0.25 mm in the gaps, so nothing finer is resolved.
+- **The bullet only moves along the bore:** no tilt, sideways drift or contact with a baffle. No chronograph has checked its speed.
+- **Air drag on the bullet is too high in coarse cells:** 10 N in one run 300 mm past the muzzle, where about 2 N is right. `ssim pack` reads its speed 50 mm past the exit for that reason, where the error is about 0.1 m/s.
+- **Heat per chamber** is split at the middle of each bore, so with coned baffles both faces of a cone count partly toward the neighbour. Chamber pressure is an average within 2 mm of its probe point.
+- **Mass, over 1 ms:** total mass falls by about 5e-8 kg, which fits still air leaving through the open boundary. A closed box loses nothing. Another 1.7e-8 kg of propellant gas, 0.006%, goes missing around when the fine cells in the baffle bores are dropped. That cause is not traced.
+
+## Speed
+
+| | Cell-steps per second |
+|---|---|
+| Apple M2 Max, 8 threads | 7e6 to 1.0e7 |
+| H100, no bullet | 2.2e8 to 3.2e8 |
+| H100, bullet and fine baffle bores | 1.5e8 |
+
+Not tested: several GPUs at once, and other GPUs beyond a short speed check.
