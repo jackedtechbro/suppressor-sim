@@ -256,6 +256,7 @@ void Solver::write_slice ()
             f.write(reinterpret_cast<char const*>(out.dataPtr()), std::streamsize(out.size() * 4));
         }
     }
+    check_written(f, name.str());
 }
 
 // 3D box: float64 time, bullet base; int32 nx,ny,nz; float32 x0,y0,z0,dx (first cell's corner); float32 scale[4];
@@ -316,6 +317,7 @@ void Solver::write_field (char const* kind, std::vector<Real> const& box, int le
     f.write(reinterpret_cast<char const*>(grid), sizeof(grid));
     f.write(reinterpret_cast<char const*>(scale), sizeof(scale));
     f.write(reinterpret_cast<char const*>(s.data()), std::streamsize(s.size() * 2));
+    check_written(f, name.str());
 }
 
 namespace {

@@ -24,6 +24,7 @@ GRACE_S = 900
 STARTED = "started"
 HASHES = "hashes.json"
 RESULT = "result.ssim"
+PART = ".part"
 # One small file per run that isn't confirmed on the user's machine yet.
 PENDING = "_pending"
 AT = re.compile(r"^step \d+ t (\S+) ms")
@@ -57,26 +58,45 @@ def _header(folder: Path) -> bytes:
 
 
 def sync(out: Path, saved: Path) -> None:
-    """Copy new results to the volume. The checkpoint goes first: it needs CSVs at least as long as it remembers."""
+    """Copy new results to the volume, so that whatever moment it dies at leaves a checkpoint a run can go on from.
+
+    A checkpoint needs CSVs at least as long as it remembers. So it is copied before them, and takes its place after them.
+    """
     saved.mkdir(parents=True, exist_ok=True)
-    head = _header(out)
+    head, place, fresh, old = _header(out), saved / "checkpoint", saved / "checkpoint.new", saved / "checkpoint.old"
+    shutil.rmtree(fresh, ignore_errors=True)
     if head and head != _header(saved):
-        fresh = saved / "checkpoint.new"
-        shutil.rmtree(fresh, ignore_errors=True)
         try:
             shutil.copytree(out / "checkpoint", fresh)
         except (FileNotFoundError, shutil.Error):
             head = b""
-        if head and _header(out) == head:
-            shutil.rmtree(saved / "checkpoint", ignore_errors=True)
-            fresh.rename(saved / "checkpoint")
-        else:
+        if not head or _header(out) != head:
             shutil.rmtree(fresh, ignore_errors=True)
     for f in out.iterdir():
         kept = saved / f.name
-        if f.is_file() and (f.suffix != ".bin" or not kept.exists() or kept.stat().st_size != f.stat().st_size):
-            shutil.copyfile(f, kept)
+        # The solver renames its .tmp files once they are whole.
+        if f.is_file() and f.suffix != ".tmp" and (f.suffix != ".bin" or not kept.exists() or kept.stat().st_size != f.stat().st_size):
+            part = saved / (f.name + PART)
+            shutil.copyfile(f, part)
+            part.replace(kept)
+    if fresh.exists():
+        if place.exists():
+            shutil.rmtree(old, ignore_errors=True)
+            place.rename(old)
+        fresh.rename(place)
+        shutil.rmtree(old, ignore_errors=True)
     _commit()
+
+
+def recover(out: Path) -> None:
+    """Tidy up after a container that died while it copied."""
+    place, old = out / "checkpoint", out / "checkpoint.old"
+    if not place.exists() and old.exists():
+        old.rename(place)
+    for folder in (old, out / "checkpoint.new"):
+        shutil.rmtree(folder, ignore_errors=True)
+    for part in out.glob(f"*{PART}"):
+        part.unlink()
 
 
 def note(info: dict, **changes) -> None:
@@ -175,12 +195,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     note(info, state="running", reason=None, call_id=_call_id())
     shutil.rmtree(scratch, ignore_errors=True)
     shutil.copytree(case, scratch)
-    # A container that died mid-swap leaves only the new copy.
-    if (out / "checkpoint.new").exists():
-        if not (out / "checkpoint").exists() and _header_complete(out / "checkpoint.new"):
-            (out / "checkpoint.new").rename(out / "checkpoint")
-        else:
-            shutil.rmtree(out / "checkpoint.new")
+    recover(out)
     resume = (out / "checkpoint/header").exists()
     out.mkdir(exist_ok=True)
 
@@ -222,7 +237,8 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     text = "".join(tail)
     status = "failed" if code else "stopped" if "STOPPED EARLY" in text else "done"
     if status == "done":
-        shutil.rmtree(saved / "checkpoint", ignore_errors=True)
+        for folder in saved.glob("checkpoint*"):
+            shutil.rmtree(folder, ignore_errors=True)
     result = {"status": status, "exit_code": code, "resumed": resume, "wall_s": round(time.time() - started, 1),
               "cell_steps_per_s": speed, "device": device() if gpu else "cpu", "tail": text[-3000:] if code else ""}
     # Lets the download be checked before the run is deleted from the volume.
@@ -254,11 +270,6 @@ def _call_id() -> str | None:
     import modal
 
     return modal.current_function_call_id()
-
-
-def _header_complete(folder: Path) -> bool:
-    # The header is written first, so the last level's data is the better sign.
-    return (folder / "header").exists() and any(folder.glob("U*_H"))
 
 
 def device() -> str:

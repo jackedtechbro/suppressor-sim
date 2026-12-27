@@ -13,6 +13,9 @@
 #include <fstream>
 #include <memory>
 
+// Stops the run if anything written to a file so far didn't reach it.
+void check_written (std::ofstream& f, std::string const& path);
+
 // Axis-aligned box, z cylinder (radius, z0, z1 and an optional inner radius) or sphere, used for refinement zones and initial regions.
 struct Shape {
     enum Kind { Box, Cyl, Sphere } kind = Box;
@@ -126,7 +129,10 @@ public:
     void write_heat ();
     void write_slice ();
     void write_field (char const* kind, std::vector<amrex::Real> const& box, int level) const;
+    // Everything recorded so far is on disk, or the run stops.
+    void flush_records ();
     void write_checkpoint ();
+    void clear_checkpoints () const;
     void read_checkpoint ();
 
     std::vector<Level> m_lev;

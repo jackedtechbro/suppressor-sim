@@ -204,6 +204,7 @@ void Solver::write_heat ()
             f << (m / m_bin_r / m_bin_z ? "can," : "barrel,") << geom[0].ProbLo(2) + (z + 0.5) * BIN << ',' << (r + 0.5) * BIN << ','
               << m_bins[2*n + m] << ',' << m_bins[m] << ',' << m_bins[n + m] << '\n';
         }
+        check_written(f, path + ".tmp");
     }
     std::filesystem::rename(path + ".tmp", path);
     if (m_rec.names.empty()) { return; }
@@ -220,4 +221,5 @@ void Solver::write_heat ()
           << ", \"wall_area_m2\": " << area << '}';
     }
     f << "]}\n";
+    check_written(f, m_out + "/chambers.json");
 }

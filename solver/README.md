@@ -50,7 +50,7 @@ Useful options: `--fine-level` sets the cell size in the bore and can, `--core-l
 
 For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the finer of the two grids in the grid study (21 to 24 M cells). Two grids 1.33 times apart show the answer moves little; they don't prove it has converged. The defaults are too coarse there.
 
-A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint.
+A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint. The last whole checkpoint stays until a new one is complete, so a crash or a full disk can't cost both. A file that can't be written stops the run.
 
 Results go to the folder in `run.out`:
 

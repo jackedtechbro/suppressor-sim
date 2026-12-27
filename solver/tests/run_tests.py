@@ -1,5 +1,6 @@
 """Solver test cases: python3 run_tests.py [name ...]"""
 import csv
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,8 @@ G, R = 1.4, 287.05
 RESULTS = []
 
 
-def run(name, **args):
+def run(name, most_bytes=None, **args):
+    """`most_bytes` makes writing any larger file fail, as on a full disk."""
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
     for f in out.glob("slice_*.bin"):
@@ -27,7 +29,9 @@ def run(name, **args):
                 "amrex.v": 0}
     for k, v in (defaults | {k.replace("__", "."): v for k, v in args.items()}).items():
         cmd.append(f"{k}=" + (" ".join(map(str, v)) if isinstance(v, (list, tuple)) else str(v)))
-    log = subprocess.run(cmd, capture_output=True, text=True)
+    # Python ignores the signal for a file that got too large, and so has the solver to: then the write fails instead.
+    full = {"restore_signals": False, "preexec_fn": lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (most_bytes, most_bytes))}
+    log = subprocess.run(cmd, capture_output=True, text=True, cwd=out, **(full if most_bytes else {}))
     (out / "log.txt").write_text(log.stdout + log.stderr)
     if log.returncode:
         raise RuntimeError(f"{name} failed:\n" + (log.stdout + log.stderr)[-1500:])
@@ -179,6 +183,17 @@ def test_restart():
     whole, _ = run("restart_whole", **args)
     parts, _ = run("restart_parts", **args, run__max_step=60)
     keep = sorted(parts.glob("slice_*.bin"))
+    head = (parts / "checkpoint/header").read_bytes()
+    try:
+        run("restart_parts", most_bytes=500_000, **args, run__restart=1, run__checkpoint_wall_s=1e-9)
+        told = "it went on"
+    except RuntimeError as error:
+        told = str(error)
+    kept = "VisMF" in told and (parts / "checkpoint/header").read_bytes() == head
+    check("A checkpoint that can't be written stops the run and leaves the last one", kept,
+          "the last one is untouched" if kept else told[-300:])
+    # As if it died halfway through swapping checkpoints.
+    (parts / "checkpoint").rename(parts / "checkpoint.old")
     parts, d = run("restart_parts", **args, run__restart=1)
     a, b = ((o / "probes.csv").read_bytes() == (whole / "probes.csv").read_bytes() for o in (parts, whole))
     same = a and b and last_slice(parts).read_bytes() == last_slice(whole).read_bytes()

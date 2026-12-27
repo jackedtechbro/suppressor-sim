@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -46,7 +47,45 @@ def test_sync_replaces_the_checkpoint_whole(tmp_path, monkeypatch):
         (out / "probes.csv").write_text(text)
         remote.sync(out, saved)
         assert (saved / "checkpoint/header").read_text() == (saved / "probes.csv").read_text() == text
-    assert not (saved / "checkpoint.new").exists()
+    assert sorted(p.name for p in saved.iterdir()) == ["checkpoint", "probes.csv"]
+
+
+@pytest.mark.parametrize("dies", range(1, 6))
+def test_a_checkpoint_survives_a_container_that_dies_while_it_copies(tmp_path, monkeypatch, dies):
+    """Whatever step is the last one, there is a checkpoint and a CSV at least as long as it remembers."""
+    monkeypatch.setattr(remote, "_commit", lambda: None)
+    out, saved = tmp_path / "out", tmp_path / "saved"
+    (out / "checkpoint").mkdir(parents=True)
+
+    def write(length):
+        (out / "checkpoint/header").write_text(str(length))
+        (out / "probes.csv").write_text("x" * length)
+
+    write(3)
+    remote.sync(out, saved)
+    write(5)
+    left = [dies]
+
+    def step(real):
+        def run(*args, **more):
+            left[0] -= 1
+            if left[0] < 0:
+                raise KeyboardInterrupt
+            return real(*args, **more)
+        return run
+
+    with monkeypatch.context() as m:
+        m.setattr(remote.shutil, "copytree", step(remote.shutil.copytree))
+        m.setattr(remote.shutil, "copyfile", step(remote.shutil.copyfile))
+        m.setattr(Path, "replace", step(Path.replace))
+        m.setattr(Path, "rename", step(Path.rename))
+        try:
+            remote.sync(out, saved)
+        except KeyboardInterrupt:
+            pass
+    remote.recover(saved)
+    assert int((saved / "checkpoint/header").read_text()) <= len((saved / "probes.csv").read_text())
+    assert sorted(p.name for p in saved.iterdir()) == ["checkpoint", "probes.csv"]
 
 
 def test_total_takes_the_higher_figure(tmp_path, monkeypatch):

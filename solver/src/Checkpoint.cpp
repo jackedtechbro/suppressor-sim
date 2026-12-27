@@ -19,17 +19,57 @@ void reopen (std::ofstream& f, std::string const& path, long size)
 }
 }
 
+void check_written (std::ofstream& f, std::string const& path)
+{
+    f.flush();
+    if (!f) { amrex::Abort("could not write " + path + ". Is the disk full?"); }
+}
+
+void Solver::flush_records ()
+{
+    check_written(m_probe_file, m_out + "/probes.csv");
+    check_written(m_diag_file, m_out + "/diag.csv");
+    // Never opened without a recording surface, which is no error.
+    if (m_surface_file.is_open() || !m_surface_file) { check_written(m_surface_file, m_out + "/surface.bin"); }
+    for (auto& t : m_tables) { check_written(t.second, m_out + "/" + t.first); }
+}
+
+void Solver::clear_checkpoints () const
+{
+    for (char const* end : {"", ".old", ".tmp"}) { fs::remove_all(m_out + "/checkpoint" + end); }
+}
+
 void Solver::write_checkpoint ()
 {
-    const std::string dir = m_out + "/checkpoint", tmp = dir + ".tmp";
+    const std::string dir = m_out + "/checkpoint", tmp = dir + ".tmp", old = dir + ".old";
     fs::remove_all(tmp);
     fs::create_directories(tmp);
-    m_probe_file.flush();
-    m_diag_file.flush();
-    m_surface_file.flush();
-    for (auto& t : m_tables) { t.second.flush(); }
+    flush_records();
     write_heat();
+    if (m_bullet.free) {
+        std::ofstream f(tmp + "/bullet");
+        f << std::setprecision(17) << m_bullet.released << ' ' << m_bullet.t0 << ' ' << m_bullet.z0 << ' ' << m_bullet.v0 << '\n';
+        check_written(f, tmp + "/bullet");
+    }
+    if (m_rec.on) {
+        std::ofstream f(tmp + "/heat", std::ios::binary);
+        f.write(reinterpret_cast<char const*>(m_bins.data()), std::streamsize(m_bins.size() * sizeof(double)));
+        check_written(f, tmp + "/heat");
+    }
+    for (int lev = 0; lev <= finest_level; ++lev) {
+        MultiFab valid(m_lev[lev].U, amrex::make_alias, 0, NCONS);
+        MultiFab out(boxArray(lev), DistributionMap(lev), NCONS, 0);
+        MultiFab::Copy(out, valid, 0, 0, NCONS, 0);
+        // AMReX checks the data as it writes it, but not its small index file. Reading that back does.
+        VisMF::Write(out, level_file(tmp, lev, "U"));
+        VisMF index(level_file(tmp, lev, "U"));
+        if (m_turb.on) {
+            VisMF::Write(m_lev[lev].rate, level_file(tmp, lev, "rate"));
+            VisMF rates(level_file(tmp, lev, "rate"));
+        }
+    }
     {
+        // Last, so a folder with a header is a whole checkpoint.
         std::ofstream f(tmp + "/header");
         f << std::setprecision(17) << "ssim-checkpoint-2 " << m_dropped << ' ' << NCONS << ' ' << finest_level << ' ' << int(m_turb.on) + 2 * int(m_wall.on) << '\n'
           << m_time << ' ' << m_step << ' ' << m_last_dt << ' ' << m_nslice << ' ' << m_nfield << ' '
@@ -39,31 +79,21 @@ void Solver::write_checkpoint ()
         f << (m_surf.empty() ? 0 : fs::file_size(m_out + "/surface.bin")) << ' ' << m_next_surf << '\n' << m_next_rec;
         for (auto const& t : m_tables) { f << ' ' << fs::file_size(m_out + "/" + t.first); }
         f << '\n';
-        if (!f) { amrex::Abort("could not write the checkpoint"); }
+        check_written(f, tmp + "/header");
     }
-    if (m_bullet.free) {
-        std::ofstream f(tmp + "/bullet");
-        f << std::setprecision(17) << m_bullet.released << ' ' << m_bullet.t0 << ' ' << m_bullet.z0 << ' ' << m_bullet.v0 << '\n';
-        if (!f) { amrex::Abort("could not write the checkpoint"); }
+    // A whole checkpoint is there at every moment, as `checkpoint` or as `checkpoint.old`.
+    if (fs::exists(dir)) {
+        fs::remove_all(old);
+        fs::rename(dir, old);
     }
-    if (m_rec.on) {
-        std::ofstream f(tmp + "/heat", std::ios::binary);
-        f.write(reinterpret_cast<char const*>(m_bins.data()), std::streamsize(m_bins.size() * sizeof(double)));
-    }
-    for (int lev = 0; lev <= finest_level; ++lev) {
-        MultiFab valid(m_lev[lev].U, amrex::make_alias, 0, NCONS);
-        MultiFab out(boxArray(lev), DistributionMap(lev), NCONS, 0);
-        MultiFab::Copy(out, valid, 0, 0, NCONS, 0);
-        VisMF::Write(out, level_file(tmp, lev, "U"));
-        if (m_turb.on) { VisMF::Write(m_lev[lev].rate, level_file(tmp, lev, "rate")); }
-    }
-    // The old checkpoint goes only once the new one is complete.
-    fs::remove_all(dir);
     fs::rename(tmp, dir);
+    fs::remove_all(old);
 }
 
 bool Solver::checkpoint_dropped () const
 {
+    const std::string dir = m_out + "/checkpoint";
+    if (!fs::exists(dir) && fs::exists(dir + ".old")) { fs::rename(dir + ".old", dir); }
     std::ifstream f(m_out + "/checkpoint/header");
     std::string magic;
     bool dropped = false;

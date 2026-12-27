@@ -583,6 +583,8 @@ void Solver::init ()
     m_diag_file.precision(15);
     if (!m_restart) {
         std::filesystem::create_directories(m_out);
+        // The files a checkpoint from an earlier run belongs to are about to be overwritten.
+        clear_checkpoints();
         m_probe_file.open(m_out + "/probes.csv");
         m_probe_file << "t_s";
         for (auto const& p : m_probes) { m_probe_file << ",p_" << p.name << ",T_" << p.name; }
@@ -1545,7 +1547,8 @@ void Solver::run ()
         if (last) { break; }
     }
     write_heat();
+    flush_records();
     if (m_time < m_stop * (1 - 1e-12)) { amrex::Print() << "STOPPED EARLY at " << m_time << " s\n"; }
-    else { std::filesystem::remove_all(m_out + "/checkpoint"); }
+    else { clear_checkpoints(); }
     amrex::Print() << "done: " << m_step << " steps, " << amrex::second() - w0 << " s\n";
 }
