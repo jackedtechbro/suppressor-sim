@@ -87,6 +87,7 @@ def data() -> dict:
         "materials": [{"id": k, "name": v["name"]} for k, v in _yaml("src/ssim/thermal/materials.yaml").items() if "density" in v],
         "gpus": {name: {"usd_per_hour": round(spend.rate(name.lower()), 3)} for name in ("H100", "A100")},
         "hours": {"min": site.MIN_HOURS, "max": site.MAX_HOURS, "bare": site.BARE_HOURS},
+        "cap": {"min_usd": site.MIN_CAP},
     }
 
 

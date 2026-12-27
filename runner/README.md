@@ -13,4 +13,4 @@ It signs you in to Modal, installs the solver and prints a link. Open the link o
 - **Update:** `gcbench-simulate update`
 - **Remove:** `gcbench-simulate remove` keeps your runs and files. Add `--files` to delete them too.
 
-Modal needs a payment method before it lets an account use GPUs. Each run has a time limit, and GunCAD Bench shows the most it can cost before you start it.
+Modal needs a payment method before it lets an account use GPUs. Each run has a time limit. GunCAD Bench shows what a run usually costs and the most it can cost before you start it, and lets you cap it lower.

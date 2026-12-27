@@ -71,6 +71,7 @@ def checked(setup: dict) -> dict:
             "threadLen": number("threadLen", 5, 30), "unit": one_of("unit", ["mm", "in", "m"]), "axis": one_of("axis", ["x", "y", "z"]),
             "flip": bool(setup.get("flip")), "mount": mount, "tilt": number("tilt", 0, 10, False), "runout": number("runout", 0, 10, False),
             "material": material, "gpu": one_of("gpu", ["H100", "A100"]), "hours": number("hours", site.MIN_HOURS, site.MAX_HOURS),
+            "max_usd": number("max_usd", site.MIN_CAP, 100, False),
             "name": re.sub(r"[^\w.-]+", "-", name)[:80].strip("-.") or "can"}
 
 

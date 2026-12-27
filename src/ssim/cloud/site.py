@@ -18,6 +18,8 @@ HANDOFF_MM = 50
 # A bare run took 18 to 20 minutes.
 BARE_HOURS = 0.75
 MIN_HOURS, MAX_HOURS = 0.5, 3.0
+# The lowest spending cap that leaves both runs time to get somewhere, in dollars.
+MIN_CAP = 6
 PREPARE_S = 1800
 LIVE = ("preparing", "queued", "running", "packing")
 
@@ -48,6 +50,17 @@ def put(run: dict, **changes) -> dict:
     run = run | changes
     path.write_text(json.dumps(run))
     return run
+
+
+def within(cap: float, gpu: str, bare: bool) -> tuple[float, float]:
+    """Hours for the can and for its bare run that cost `cap` dollars at most, saving included."""
+    hours, saving = cap / machines.rate(gpu), remote.GRACE_S / 3600
+    if not bare:
+        return min(MAX_HOURS, hours - saving), 0
+    hours -= 2 * saving
+    # The bare run gets more than its usual third: a can can go on later, a bare run that runs out is lost.
+    short = min(BARE_HOURS, max(0.4, 0.4 * hours))
+    return min(MAX_HOURS, hours - short), short
 
 
 # --- starting ---------------------------------------------------------------------------------------------------------
@@ -117,10 +130,13 @@ def begin(run_id: str, setup: dict, solver: str, launch) -> None:
             case.prepare(work / "can", work / "cases/can", [*options, "--gap-cells", GAP_CELLS], SETTINGS, True)
             case.prepare(work / "bare", work / "cases/bare", options, SETTINGS, True)
             pair, gpu = pair_key(work / "cases/can", solver), mine["gpu"]
-            wanted = [("can", mine["name"], run_id, setup["hours"])]
-            if not _has_bare(pair):
+            alone, (can_h, bare_h) = _has_bare(pair), (setup["hours"], BARE_HOURS)
+            if setup.get("max_usd"):
+                can_h, bare_h = within(setup["max_usd"], gpu.lower(), not alone)
+            wanted = [("can", mine["name"], run_id, can_h)]
+            if not alone:
                 bare_id = hashlib.sha256(f"bare {run_id}".encode()).hexdigest()[:8]
-                wanted.insert(0, ("bare", f"bare-{bare_id}", bare_id, BARE_HOURS))
+                wanted.insert(0, ("bare", f"bare-{bare_id}", bare_id, bare_h))
             most = {role: machines.rate(gpu.lower()) * (hours + remote.GRACE_S / 3600) for role, _, _, hours in wanted}
             started = datetime.now(timezone.utc).isoformat(timespec="seconds")
             for role, name, one, hours in wanted:
