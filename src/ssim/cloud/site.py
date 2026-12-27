@@ -7,6 +7,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ssim import SOLVER_VERSION
 from ssim.cloud import machines, remote
 
 INCOMING = "_incoming"
@@ -144,7 +145,7 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
                 shutil.copytree(work / "cases" / role, folder)
                 until = case.read_inputs(folder / "case.inputs").get("run.stop_time")
                 info = {"name": name, **({"title": setup["name"], "material": setup.get("material")} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
-                        "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "max_usd": round(most[role], 2), "pair": pair}
+                        "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "solver_version": SOLVER_VERSION, "max_usd": round(most[role], 2), "pair": pair}
                 (folder / "run.json").write_text(json.dumps(info))
                 entry = mine if role == "can" else {"run_id": one, "name": name, "case": "bare", "gpu": gpu, "site": True, "for": run_id}
                 put(entry, state="queued", started=started, stop_ms=float(until) * 1e3 if until else None, max_usd=round(most[role], 2), pair=pair)

@@ -50,7 +50,7 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 2. **Barrel model** (`src/ssim/ballistics/`) turns a load into the gas state in the bore and the bullet's motion.
 3. **Solver** (`solver/`, C++ on AMReX) runs the 3D flow on a rented NVIDIA GPU. It also builds for a CPU.
 4. **Post-processing** (`src/ssim/acoustics/`, `src/ssim/thermal/`) works out sound at 1 m and at the ear, heat over a string of shots, and a strength screen for printed plastics.
-5. **Results** (`src/ssim/results/`) packs a can run and its bare-muzzle run into one `.ssim` file.
+5. **Results** (`src/ssim/results/`) packs a can run and its bare-muzzle run into one `.gcsim` file.
 6. **Service** (`src/ssim/cloud/`) runs all of that on Modal, and gives GunCAD Bench the runs and their files.
 
 `uv run ssim --help` lists every command.

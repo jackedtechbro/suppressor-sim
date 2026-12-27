@@ -1,6 +1,8 @@
-# The `.ssim` file
+# The `.gcsim` file
 
 One can run and the bare run it is compared with. `ssim pack` writes it, on Modal at the end of a run or locally from a run folder. The code is in `src/ssim/results/`.
+
+Files from before December 27, 2026 end in `.ssim`. Only the name changed.
 
 It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `manifest.json`, the can's STL and the files below. Lengths are in mm from the can's rear face, with z along the bore. Times are in ms from when the bullet leaves the barrel, or from when the gas does in a run with no bullet (`solver.mode` is `bullet` or `kit`).
 
@@ -28,6 +30,7 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 | `results.can.speed_m_s`, `results.bare.speed_m_s` | The bullet's speed when its base is 50 mm past the exit. Only when the gas moved it (`bullet.free`) |
 | `results.live.can`, `results.sound` | Paths of the files below, when the run has them |
 | `solver.can`, `solver.bare` | The same again with run ID, name, start, end and solver commit |
+| `solver.can.solver_version`, `solver.bare.solver_version` | A number that goes up when the same setup can give different figures, as it was when the run started. Lower than the newest means the file is out of date. What each number changed is in `src/ssim/__init__.py` |
 | `solver.front_probe` | The probe behind the `front` pressure trace. `r150_a0` is on the bullet's path |
 | `solver.notes` | Anything a reader should know about the figures |
 

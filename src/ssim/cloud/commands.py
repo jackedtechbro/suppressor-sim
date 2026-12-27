@@ -42,7 +42,7 @@ def register(subparsers) -> None:
     p.set_defaults(run=_stop)
 
     p = subparsers.add_parser("runs", help="pending runs on Modal and finished runs", description=(
-        "List the runs Modal still holds and the finished .ssim files in ~/SilentLab/runs, or the folder in SILENTLAB_RUNS."))
+        "List the runs Modal still holds and the finished .gcsim files in ~/SilentLab/runs, or the folder in SILENTLAB_RUNS."))
     p.add_argument("--json", action="store_true", help="print the list as JSON")
     p.set_defaults(run=_runs)
     actions = p.add_subparsers(dest="action")
@@ -50,7 +50,7 @@ def register(subparsers) -> None:
         ("pull", _pull, "download a finished run into the folder, then delete it from Modal"),
         ("cancel", _cancel, "stop a run in progress"),
         ("discard", _discard, "delete a run that has ended from Modal without keeping it"),
-        ("confirm", _confirm, "tell Modal that a run's .ssim is on this machine, so it can delete the run"),
+        ("confirm", _confirm, "tell Modal that a run's .gcsim is on this machine, so it can delete the run"),
     ):
         a = actions.add_parser(name, help=text, description=text[0].upper() + text[1:] + ".")
         a.add_argument("id", help="run id" if name == "confirm" else "run id or name")
@@ -91,6 +91,7 @@ def _run(args) -> int:
         # A checkpoint only fits the solver that wrote it. Set before the app module reads it.
         started_with = json.loads((RUNS / args.resume / "run.json").read_text()).get("solver_commit")
         os.environ.setdefault("SSIM_SOLVER_REF", started_with or "HEAD")
+    from ssim import SOLVER_VERSION
     from ssim.cloud import app, case, history, spend
 
     if bool(args.resume) == bool(args.case):
@@ -121,7 +122,7 @@ def _run(args) -> int:
         with app.volume.batch_upload() as batch:
             batch.put_directory(str(folder), f"/{name}")
     run |= {"gpu": args.gpu.upper(), "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "status": "running",
-            "solver_commit": app.solver_commit(), "max_usd": round(most, 2)}
+            "solver_commit": app.solver_commit(), "solver_version": SOLVER_VERSION, "max_usd": round(most, 2)}
     record = {k: run.get(k) for k in ("run_id", "name", "case", "gpu", "started", "max_usd")} | {"state": "queued", "stop_ms": _stop_ms(folder)}
     if "run_id" in run:
         with app.volume.batch_upload(force=True) as batch:
@@ -228,7 +229,7 @@ def _check(name: str, folder: Path) -> None:
 
 
 def _keep(run_id: str, can: bool) -> None:
-    """Save the .ssim of the run that just ended. A bare run can have completed other runs, so it takes those."""
+    """Save the .gcsim of the run that just ended. A bare run can have completed other runs, so it takes those."""
     from ssim.cloud import history
 
     for record in history.confirm_local(history.pending()):
@@ -239,7 +240,7 @@ def _keep(run_id: str, can: bool) -> None:
         if record["state"] == "ready":
             print(f"{record['name']}: saved {history.pull(record)}")
         elif can and record["state"] in ("waiting", "unpacked"):
-            print(f"{record['name']}: no .ssim yet, {record['reason']}")
+            print(f"{record['name']}: no .gcsim yet, {record['reason']}")
 
 
 def _bad_files(folder: Path) -> list[str] | None:

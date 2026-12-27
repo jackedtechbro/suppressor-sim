@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from ssim import EXTENSION, SOLVER_VERSION
 from ssim.ballistics.data import load_cartridge
 from ssim.ballistics.units import GRAIN
 from ssim.cloud import site, spend
@@ -93,7 +94,7 @@ def data() -> dict:
 
 def files() -> dict[str, str]:
     """The generated files by name. The rest of the folder is written by hand."""
-    version = {"contract": VERSION, "format": FORMAT}
+    version = {"contract": VERSION, "format": FORMAT, "extension": EXTENSION, "solver_version": SOLVER_VERSION}
     return {"version.json": json.dumps(version, indent=2) + "\n", "data.json": json.dumps(data(), ensure_ascii=False, indent=1) + "\n",
             **{f"chambers/{n}.json": (ROOT / f"examples/geometry/{n}/geometry.json").read_text() for n in CHAMBERS}}
 

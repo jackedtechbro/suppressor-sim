@@ -1,4 +1,6 @@
 {
   "contract": 1,
-  "format": "ssim/1"
+  "format": "ssim/1",
+  "extension": ".gcsim",
+  "solver_version": 2
 }

@@ -119,7 +119,7 @@ def work_out(case: Path) -> None:
 
 
 def pack(case: Path, info: dict) -> None:
-    """Write a finished can run's .ssim beside its results, or note why there isn't one."""
+    """Write a finished can run's results file beside its results, or note why there isn't one."""
     from ssim.cloud.pairing import matching_bare
     from ssim.results.pack import write
     from ssim.results.run import Run

@@ -129,7 +129,7 @@ def test_manifest_passes_the_app_rules(packed):
         assert all(-1e4 <= sample[k] <= 1e4 for k in ("len", "muzzle", "front"))
         assert all(isinstance(sample[k], str) and len(sample[k]) < 200 for k in ("push", "exit"))
         assert len(sample["pins"]) < 10 and all(isinstance(p[2], str) and isinstance(p[3], str) for p in sample["pins"])
-    assert ("bullet" in m["solver"]) == (mode == "bullet")
+    assert ("bullet" in m["solver"]) == (mode == "bullet") and m["solver"]["can"]["solver_version"] == m["solver"]["bare"]["solver_version"] == 1
 
 
 def test_flow_passes_the_app_rules(packed):
@@ -387,8 +387,8 @@ def test_works_without_run_json(pair):
 def test_command(pair, tmp_path, capsys):
     parser = argparse.ArgumentParser()
     commands.register(parser.add_subparsers())
-    args = parser.parse_args(["pack", str(pair[0]), str(pair[1]), "-o", str(tmp_path / "x.ssim")])
-    assert args.run(args) == 0 and (tmp_path / "x.ssim").stat().st_size > 1000
+    args = parser.parse_args(["pack", str(pair[0]), str(pair[1]), "-o", str(tmp_path / "x.gcsim")])
+    assert args.run(args) == 0 and (tmp_path / "x.gcsim").stat().st_size > 1000
     assert "20.0 dB" in capsys.readouterr().out
 
 
@@ -465,3 +465,10 @@ def test_case_names_the_load_and_the_can(tmp_path):
     path.write_text(json.dumps(g))
     (can / "run.json").write_text(json.dumps(json.loads((can / "run.json").read_text()) | {"case": "advanced-v1"}))
     assert pack(Run(can), Run(bare))[1]["can"]["name"] == "advanced-v1.stl"
+
+
+def test_the_solver_version_says_which_figures_are_out_of_date():
+    from ssim.results.pack import solver_version
+
+    assert solver_version({"solver_version": 7, "solver_commit": "abc1234"}) == 7
+    assert [solver_version({"solver_commit": c}) for c in ("694a9fd", "0a9cdbd")] == [2, 1] and solver_version({}) == 1

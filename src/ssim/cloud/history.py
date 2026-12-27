@@ -1,4 +1,4 @@
-"""Run history. Finished runs are the .ssim files in one local folder; the rest are pending records on Modal."""
+"""Run history. Finished runs are the .gcsim files in one local folder; the rest are pending records on Modal."""
 
 import hashlib
 import io
@@ -8,6 +8,7 @@ import secrets
 import zipfile
 from pathlib import Path
 
+from ssim import EXTENSION, OLD_EXTENSION
 from ssim.cloud.remote import PENDING, RESULT, sha256
 from ssim.results.pack import content_hash
 
@@ -34,9 +35,9 @@ def summary(path: Path) -> dict:
 
 
 def finished() -> list[dict]:
-    """Every readable .ssim file with a run id in the folder, newest first."""
+    """Every readable results file with a run id in the folder, newest first."""
     found = []
-    for path in folder().glob("*.ssim"):
+    for path in (p for p in folder().glob("*") if p.suffix in (EXTENSION, OLD_EXTENSION)):
         try:
             found.append(summary(path))
         except (KeyError, TypeError, ValueError, OSError, zipfile.BadZipFile):
@@ -99,7 +100,7 @@ def pull(record: dict) -> Path:
     if record["state"] != "ready":
         raise ValueError(f"{record['name']} isn't ready to download: {record.get('reason') or record['state']}")
     folder().mkdir(parents=True, exist_ok=True)
-    target = folder() / f"{record['name']}-{record['run_id']}.ssim"
+    target = folder() / f"{record['name']}-{record['run_id']}{EXTENSION}"
     part = target.with_name(target.name + ".part")
     try:
         with open(part, "wb") as f:
@@ -116,7 +117,7 @@ def pull(record: dict) -> Path:
 
 
 def confirm(run_id: str, content_sha256: str) -> None:
-    """The run's .ssim is on the user's machine, so Modal can let go of it. """
+    """The run's results file is on the user's machine, so Modal can let go of it. """
     record = next((r for r in pending() if r["run_id"] == run_id), None)
     if record is None:
         raise ValueError(f"Modal has no unconfirmed run {run_id}")

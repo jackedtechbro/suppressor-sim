@@ -1,6 +1,6 @@
 # Heat over a string of shots
 
-`ssim post <can run>` writes `post/heat.json`, which `ssim pack` copies into the `.ssim` file. The code is in `src/ssim/thermal/`.
+`ssim post <can run>` writes `post/heat.json`, which `ssim pack` copies into the `.gcsim` file. The code is in `src/ssim/thermal/`.
 
 ```
 ssim post runs/my-can --material in718 --material ti64 --rounds 30 --rate 30 --ambient 20

@@ -1,4 +1,4 @@
-"""Write a can run and its bare run as a `.ssim` file: a zip of `mimetype`, manifest.json and hashed result files."""
+"""Write a can run and its bare run as a `.gcsim` file: a zip of `mimetype`, manifest.json and hashed result files."""
 
 import hashlib
 import io
@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ssim import EXTENSION
 from ssim.geometry.library import load_threads
 from ssim.results.flow import flow_data, triangles, volume_used
 from ssim.results.live import after_run, bullet_speed, gas_exit_ms, gas_slowed, gas_temperatures, live_data
@@ -232,6 +233,11 @@ def run_id_of(run: Run) -> str:
     return run.info.get("run_id") or hashlib.sha256(f"{run.path.resolve().name} {run.started.isoformat()}".encode()).hexdigest()[:8]
 
 
+def solver_version(info: dict) -> int:
+    """ssim.SOLVER_VERSION as it was when a run started. Runs from before it was kept are 1, except on the first solver with 2's fixes."""
+    return info.get("solver_version") or (2 if info.get("solver_commit") == "694a9fd" else 1)
+
+
 def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     """The file's bytes and its manifest."""
     check_pair(can, bare)
@@ -286,7 +292,8 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     solver = {"mode": can.mode, "notes": notes,
               "mounts": [m["name"] for m in mount.get("stack", [])] if isinstance(mount, dict) else [],
               "front_probe": probes["front"],
-              **{k: {"run_id": run_id_of(r), **{f: r.info[f] for f in ("name", "case", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit") if f in r.info}}
+              **{k: {"run_id": run_id_of(r), **{f: r.info[f] for f in ("name", "case", "gpu", "started", "finished", "wall_s", "cost_usd", "solver_commit") if f in r.info},
+                      "solver_version": solver_version(r.info)}
                  for k, r in (("can", can), ("bare", bare))}}
     if can.mode == "bullet":
         solver["bullet"] = {"can": bullet_motion(can), "bare": bullet_motion(bare)}
@@ -316,7 +323,7 @@ def zipped(manifest: dict, files: dict[str, bytes]) -> bytes:
 
 def write(can_dir: Path, bare_dir: Path, out: Path | None = None, name: str | None = None) -> tuple[Path, dict]:
     data, manifest = pack(Run(can_dir), Run(bare_dir), name)
-    out = Path(out or f"{Path(can_dir).resolve().name}.ssim")
+    out = Path(out or f"{Path(can_dir).resolve().name}{EXTENSION}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data)
     return out, manifest

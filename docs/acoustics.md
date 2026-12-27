@@ -1,6 +1,6 @@
 # Sound at 1 m and at the ear
 
-`ssim post <run>` reads a finished run and writes `post/sound.json`, which `ssim pack` copies into the `.ssim` file. The code is in `src/ssim/acoustics/`. It runs in seconds on a Mac.
+`ssim post <run>` reads a finished run and writes `post/sound.json`, which `ssim pack` copies into the `.gcsim` file. The code is in `src/ssim/acoustics/`. It runs in seconds on a Mac.
 
 **Use the levels to compare cans.** No level here has been checked against a measured suppressed shot, and absolute suppressed dB is uncertain.
 

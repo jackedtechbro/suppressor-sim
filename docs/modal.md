@@ -28,12 +28,12 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim run --modal --resume <name>` | Continues a stopped run from its checkpoint, on either GPU |
 | `ssim stop <name>` | Cancels a run. It can be resumed from its last checkpoint until `ssim runs` has listed it |
 | `ssim runs` | Pending runs on Modal and the finished runs in the local folder. `--json` is for other programs |
-| `ssim runs pull <id>` | Downloads a finished run's `.ssim` into the folder, checks it, then deletes the run from Modal |
+| `ssim runs pull <id>` | Downloads a finished run's `.gcsim` into the folder, checks it, then deletes the run from Modal |
 | `ssim runs cancel <id>` | Same as `ssim stop`, by run id or name |
 | `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
-| `ssim runs confirm <id> <sha256>` | Says the `.ssim` is on this machine, so Modal can delete the run. For files downloaded another way |
+| `ssim runs confirm <id> <sha256>` | Says the `.gcsim` is on this machine, so Modal can delete the run. For files downloaded another way |
 | `ssim spend` | Estimated spend, and what is still running |
-| `ssim pack <can run> <bare run>` | Writes a `.ssim` file for GunCAD Bench. Both runs must reach 5 ms after the bullet leaves the barrel |
+| `ssim pack <can run> <bare run>` | Writes a `.gcsim` file for GunCAD Bench. Both runs must reach 5 ms after the bullet leaves the barrel |
 
 `--max-hours` (default 6, at most 23.5) stops the run with a checkpoint. 
 
@@ -65,20 +65,20 @@ For no bullet, use `--mode kit` and leave out `--handoff` and `--gap-cells`. Wit
 
 This is about runs started from the command line. Runs started in GunCAD Bench are kept by the service in `src/ssim/cloud/`, and `ssim runs` leaves them to it.
 
-The history is a folder of `.ssim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
+The history is a folder of `.gcsim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
 
-1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. A run from GunCAD Bench also needs the same physics and solver version. If there is none, the run waits and is packed when one finishes. The command line never starts a bare run for you. GunCAD Bench does.
+1. When a can run finishes, its container packs the `.gcsim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. A run from GunCAD Bench also needs the same physics and solver version. If there is none, the run waits and is packed when one finishes. The command line never starts a bare run for you. GunCAD Bench does.
 2. `ssim run` or `ssim runs pull` downloads the file into the folder.
-3. Once a file with the same `run_id` and `content_sha256` is in the folder, everything Modal holds for that run is deleted: the `.ssim`, 3D output, probes and checkpoint. `ssim runs` also does this for a file that got there another way.
+3. Once a file with the same `run_id` and `content_sha256` is in the folder, everything Modal holds for that run is deleted: the `.gcsim`, 3D output, probes and checkpoint. `ssim runs` also does this for a file that got there another way.
 
-Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull` brings only the `.ssim`. Use `ssim fetch` first if you want the raw output too.
+Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull` brings only the `.gcsim`. Use `ssim fetch` first if you want the raw output too.
 
 - **States:** `queued`, `running`, `packing`, `ready`, `waiting` (needs a bare run), `unpacked` (couldn't be packed, with the reason), `stopped` (hit `--max-hours`, can be resumed), `failed`, `cancelled`. Each unconfirmed run is one small file in `_pending/` on the volume.
 - **Failed and cancelled runs** are deleted once `ssim runs` has listed them with the reason. `waiting`, `unpacked` and `stopped` runs stay until you discard them.
 - **Bare runs stay cached on Modal**, because later can runs are paired with them. They are shared inputs, not results.
 - **Runs without a `run_id`** in `run.json`, from before this, are never deleted automatically.
 
-### What a `.ssim` takes from the run
+### What a `.gcsim` takes from the run
 
 - **Front figure:** the probe `r150_front`, 150 mm ahead of the exit and 30 mm off the bullet's path. Runs from before it existed fall back to `r150_a0`, which the bullet flies through; `solver.front_probe` says which was used. The can run and its bare run both need the new probe, so bare runs from before it have to be run again once.
 - **Cartridge and load:** from the hand-off, or from `case.cartridge` and `case.load` in the inputs. The no-bullet start is always the 9mm 147 gr kit gas.
@@ -86,7 +86,7 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 
 ### For the web app
 
-- **Matching a file to its run:** every `.ssim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.
+- **Matching a file to its run:** every `.gcsim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.
 
 ## How it works
 

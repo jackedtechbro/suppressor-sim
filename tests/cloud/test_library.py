@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 from ssim.cloud import library, remote, service, site
 
 KEY = "k" * 40
-SAMPLE = Path(__file__).parents[2] / "contract/sample.ssim"
+SAMPLE = Path(__file__).parents[2] / "contract/sample.gcsim"
 SETUP = {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "threadLen": 12.7, "unit": "mm", "axis": "z", "flip": False,
          "mount": None, "gpu": "H100", "hours": 1, "name": "my can"}
 FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "mount": "Direct thread", "built_in": True}}
