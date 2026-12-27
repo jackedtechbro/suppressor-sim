@@ -152,7 +152,7 @@ def _fetch(args) -> int:
 def _collect(name: str, fields: bool) -> int:
     import modal
 
-    from ssim.cloud import case, spend
+    from ssim.cloud import app, case, spend
 
     folder = RUNS / name
     run = case.load(folder)
@@ -204,6 +204,8 @@ def _collect(name: str, fields: bool) -> int:
         _check(name, folder)
     if "run_id" in run and fields:
         _keep(run["run_id"], can=(folder / "geometry/can.stl").exists())
+    if not _open_runs():
+        app.retire()
     return 0 if run["status"] == "done" else 1
 
 
@@ -235,11 +237,7 @@ def _keep(run_id: str, can: bool) -> None:
         if any(name == record["name"] for name, _ in _open_runs()):
             continue  # its own command still has to collect it
         if record["state"] == "ready":
-            if record.get("stored"):
-                history.clear(record)
-                print(f"{record['name']}: the site already has it")
-            else:
-                print(f"{record['name']}: saved {history.pull(record)}")
+            print(f"{record['name']}: saved {history.pull(record)}")
         elif can and record["state"] in ("waiting", "unpacked"):
             print(f"{record['name']}: no .ssim yet, {record['reason']}")
 

@@ -1,8 +1,11 @@
 """The Modal app: image, volume and the functions that run in it."""
 
 import io
+import json
 import os
+import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -104,3 +107,16 @@ def launch(name: str, gpu: str, hours: float, *args) -> modal.FunctionCall:
     function = modal.Function.from_name(APP_NAME, name).with_options(
         gpu=GPUS[gpu], cpu=CPU_CORES[gpu], timeout=min(24 * 3600, int(hours * 3600) + GRACE_S))
     return function.spawn(*args)
+
+
+def retire() -> None:
+    """Remove the apps of every solver version. Only for when no run is going: a run still waiting for a GPU looks idle."""
+    command = [sys.executable, "-m", "modal", "app"]
+    try:
+        found = subprocess.run([*command, "list", "--json"], capture_output=True, text=True, check=True, timeout=60)
+        # It can colour even what it writes to a pipe.
+        for one in json.loads(re.sub(r"\x1b\[[0-9;]*m", "", found.stdout)):
+            if re.fullmatch(r"ssim-[0-9a-f]{7,}", one["description"]) and one["state"] == "deployed" and one["tasks"] == "0":
+                subprocess.run([*command, "stop", one["app_id"], "--yes"], capture_output=True, check=True, timeout=60)
+    except (subprocess.SubprocessError, ValueError, KeyError) as error:
+        print(f"the solver's app is still on Modal ({type(error).__name__}). It costs nothing while it is idle")

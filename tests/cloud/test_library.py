@@ -44,14 +44,12 @@ def only(client):
     return run
 
 
-def test_every_call_needs_the_key_and_the_site_has_no_history(modal):
+def test_every_call_needs_the_key(modal):
     client, *_ = modal
     paths = [("GET", p) for p in ("/version", "/library", "/library/a/file", "/library/a/can", "/library/a/setup")] + [("POST", "/library/runs"), ("PUT", "/library/files"), ("DELETE", "/library/a"),
              ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
     assert {client.request(m, p, headers={"authorization": "Bearer no"}).status_code for m, p in paths} == {401}
     assert client.get("/version").json() == {"contract": 1, "solver": "abc"}
-    plain = TestClient(service.api(Volume(), KEY, None, None, None, None), headers=client.headers)
-    assert plain.get("/library").status_code == plain.get("/version").status_code == 404
 
 
 def test_a_browser_may_call_but_only_with_the_key(modal):

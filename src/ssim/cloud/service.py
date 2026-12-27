@@ -19,7 +19,6 @@ from ssim.cloud.machines import CPU_CORES, GPUS
 # Names the app whose `solve` runs the solver.
 SOLVER_APP = "SSIM_SOLVER_APP"
 MAX_STL = 60 * 1024 * 1024
-RUN_ID = r"[0-9a-f]{8}"
 
 
 def launch(name: str, gpu: str, hours: float) -> str:
@@ -75,10 +74,10 @@ def checked(setup: dict) -> dict:
             "name": re.sub(r"[^\w.-]+", "-", name)[:80].strip("-.") or "can"}
 
 
-def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = None):
+def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     """The ASGI app, on a volume mounted at remote.VOLUME.
 
-    `about` tells an app which version this is. With it, this also keeps the history (library.py).
+    `about` tells an app which version this is. library.py keeps the history.
     """
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
@@ -143,87 +142,11 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = Non
                 return answer({"error": str(error)}, 400)
         return handle
 
-    def runs(_):
-        found = [{k: v for k, v in r.items() if k not in ("key", "call_id")} for r in site.listing(ended)]
-        volume.commit()
-        return answer({"runs": found})
-
-    async def upload(request):
-        given = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if not key or not hmac.compare_digest(given.encode(), key.encode()):
-            return answer({"error": "Not allowed"}, 401)
-        path, size = remote.VOLUME / site.INCOMING / f"{request.path_params['run_id']}.stl", 0
-        path.parent.mkdir(exist_ok=True)
-        with open(path, "wb") as f:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_STL:
-                    break
-                f.write(chunk)
-        if size > MAX_STL:
-            path.unlink()
-            return answer({"error": "The STL is too large"}, 413)
-        volume.commit()
-        return answer({"size": size})
-
     def begin(run_id, setup):
         site.put({"run_id": run_id, "name": f"{setup['name']}-{run_id}", "case": setup["name"], "gpu": setup["gpu"], "site": True,
                   "started": datetime.now(timezone.utc).isoformat(timespec="seconds")}, state="preparing")
         volume.commit()
         prepare(run_id, setup)
-
-    def start(run_id, told):
-        setup = checked(told)
-        if site.record(run_id):
-            return answer({"state": site.record(run_id)["state"]})
-        if not (remote.VOLUME / site.INCOMING / f"{run_id}.stl").exists():
-            raise ValueError("Send the STL first")
-        begin(run_id, setup)
-        return answer({"state": "preparing"}, 202)
-
-    def carry_on(run_id, told):
-        hours = told.get("hours")
-        if not isinstance(hours, (int, float)) or not site.MIN_HOURS <= hours <= site.MAX_HOURS:
-            raise ValueError(f"hours must be from {site.MIN_HOURS} to {site.MAX_HOURS}")
-        return answer({"state": site.resume(run_id, hours, launch)["state"]}, 202)
-
-    def cancel(run_id):
-        found = site.cancel(run_id, stop)
-        volume.commit()
-        return answer({"cancelled": found}, 200 if found else 404)
-
-    def result(run_id):
-        run = site.record(run_id)
-        if run is None:
-            return answer({"error": "No such run"}, 404)
-        if run["state"] != "ready":
-            return answer({"error": f"This run is not ready: {run.get('reason') or run['state']}"}, 409)
-        return FileResponse(remote.VOLUME / run["name"] / remote.RESULT, media_type="application/x-ssim", headers={"Cache-Control": "no-store"})
-
-    def confirm(run_id, told):
-        """The site has the file. A run started on the Mac stays until the Mac has its raw output too."""
-        run = site.record(run_id)
-        if run is None:
-            return answer({"error": "No such run"}, 404)
-        if run["state"] != "ready" or (told.get("size"), told.get("sha256")) != (run["size"], run["sha256"]):
-            return answer({"error": "That is not the file Modal has. Nothing was deleted"}, 409)
-        if run.get("site") or run.get("collected"):
-            site.forget(run)
-        else:
-            site.put(run, stored=True)
-        volume.commit()
-        return answer({"stored": run_id})
-
-    def forget(run_id):
-        run = site.record(run_id)
-        if run and run["state"] in (*site.LIVE, "waiting", "ready"):
-            raise ValueError("This run hasn't ended")
-        if run and run.get("site"):
-            site.forget(run)
-            volume.commit()
-        return answer({"deleted": run_id})
-
-    # The history
 
     def saved(change):
         def work(run_id, *told):
@@ -267,26 +190,17 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = Non
         run = library.need(run_id)
         if library.solver_of(run_id) != about["solver"]:
             raise ValueError("The simulator was updated since this run started, so it can't go on. Start it again")
-        carry_on(run_id, told)
+        hours = told.get("hours")
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not site.MIN_HOURS <= hours <= site.MAX_HOURS:
+            raise ValueError(f"hours must be from {site.MIN_HOURS} to {site.MAX_HOURS}")
+        site.resume(run_id, hours, launch)
         library.put(run, state="queued", reason=None)
 
     def served(which, kind):
         return guarded(lambda run_id: FileResponse(which(run_id), media_type=kind, headers={"Cache-Control": "no-store"}))
 
-    from starlette.convertors import Convertor, register_url_convertor
-
-    class RunId(Convertor):
-        regex = RUN_ID
-
-        def convert(self, value):
-            return value
-
-        def to_string(self, value):
-            return value
-
-    register_url_convertor("run", RunId())
-    one, kept = "/runs/{run_id:run}", "/library/{run_id}"
-    history = [] if about is None else [
+    kept = "/library/{run_id}"
+    routes = [
         Route("/version", guarded(lambda _: answer(about))), Route("/library", guarded(listed)),
         Route("/library/runs", received(MAX_STL + 65536, launched), methods=["POST"]),
         Route("/library/files", received(library.MAX_FILE, lambda data: {"id": library.keep(data)}), methods=["PUT"]),
@@ -297,10 +211,5 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = Non
         Route(f"{kept}/readings", guarded(saved(library.read), True), methods=["POST"]), Route(kept, guarded(saved(library.remove)), methods=["DELETE"]),
     ]
     # Any page may call: without the key it gets nothing, and there are no cookies to borrow.
-    cors = [] if about is None else [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "PUT", "POST", "DELETE"], allow_headers=["authorization", "content-type"], max_age=86400)]
-    return Starlette(middleware=cors, routes=[*history, 
-        Route("/runs", guarded(runs)), Route(f"{one}/can.stl", upload, methods=["PUT"]), Route(one, guarded(start, True), methods=["POST"]),
-        Route(one, guarded(forget), methods=["DELETE"]), Route(f"{one}/cancel", guarded(cancel), methods=["POST"]),
-        Route(f"{one}/resume", guarded(carry_on, True), methods=["POST"]),
-        Route(f"{one}/result.ssim", guarded(result)), Route(f"{one}/confirm", guarded(confirm, True), methods=["POST"]),
-    ])
+    cors = [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "PUT", "POST", "DELETE"], allow_headers=["authorization", "content-type"], max_age=86400)]
+    return Starlette(middleware=cors, routes=routes)

@@ -64,7 +64,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
 @app.function(image=_full, max_containers=1, cpu=2, memory=4096, timeout=1200, scaledown_window=2, **_common)
 def prepare(run_id: str, setup: dict) -> None:
     remote._volume().reload()
-    site.begin(run_id, setup, about()["solver"], launch)
+    site.begin(run_id, setup, about()["solver"], launch, stop)
 
 
 @app.function(image=_small, secrets=[modal.Secret.from_name(NAME)], max_containers=1, scaledown_window=60, **_common)

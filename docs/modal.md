@@ -37,6 +37,8 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 
 `--max-hours` (default 6, at most 23.5) stops the run with a checkpoint. 
 
+Each solver version gets its own app on Modal. Once a run is collected and no other is going, those apps are removed; the next run makes a new one.
+
 **Spending:** nothing stops runs at a total. `ssim spend` shows the total so far: the ledger or Modal's metered cost before credits, whichever is higher. The most a run can cost is `--max-hours` plus 15 minutes. If Modal has to start a run again, it only gets the time that is left, and `ssim run` or `ssim fetch` stops a run that goes past its limit. A container that fails before our code starts is only stopped by one of those two commands, so don't leave a detached run unwatched.
 
 ## Time and cost
@@ -61,11 +63,11 @@ For no bullet, use `--mode kit` and leave out `--handoff` and `--gap-cells`. Wit
 
 ## Run history
 
-This is about runs started from the command line. Runs started on the site are kept by the site, and `ssim runs` leaves them to it.
+This is about runs started from the command line. Runs started in GunCAD Bench are kept by the service in `src/ssim/cloud/`, and `ssim runs` leaves them to it.
 
 The history is a folder of `.ssim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
 
-1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. A run from the site also needs the same physics and solver version. If there is none, the run waits and is packed when one finishes. The command line never starts a bare run for you. The site does.
+1. When a can run finishes, its container packs the `.ssim` with a matching bare run. That is the newest finished one on Modal with the same load, barrel, bullet or no bullet, and grid outside the can. A run from GunCAD Bench also needs the same physics and solver version. If there is none, the run waits and is packed when one finishes. The command line never starts a bare run for you. GunCAD Bench does.
 2. `ssim run` or `ssim runs pull` downloads the file into the folder.
 3. Once a file with the same `run_id` and `content_sha256` is in the folder, everything Modal holds for that run is deleted: the `.ssim`, 3D output, probes and checkpoint. `ssim runs` also does this for a file that got there another way.
 

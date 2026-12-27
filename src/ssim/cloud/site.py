@@ -105,10 +105,10 @@ def _has_bare(pair: str) -> bool:
     return False
 
 
-def begin(run_id: str, setup: dict, solver: str, launch) -> None:
+def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
     """Check the can, write its case, and start it with a bare run if it needs a new one.
 
-    `launch(name, gpu, hours)` starts the solver and returns the call's id.
+    `launch(name, gpu, hours)` starts the solver and returns the call's id. `stop(call_id)` ends one.
     """
     from ssim.cloud import case
     from ssim.cloud.pairing import pair_key
@@ -119,7 +119,7 @@ def begin(run_id: str, setup: dict, solver: str, launch) -> None:
     mine = put(mine, call_id=remote._call_id())
     remote._commit()
     stl = remote.VOLUME / INCOMING / f"{run_id}.stl"
-    made: list[Path] = []
+    calls: list[str] = []
     try:
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
@@ -142,19 +142,24 @@ def begin(run_id: str, setup: dict, solver: str, launch) -> None:
             for role, name, one, hours in wanted:
                 folder = remote.VOLUME / name
                 shutil.copytree(work / "cases" / role, folder)
-                made.append(folder)
-                stop = case.read_inputs(folder / "case.inputs").get("run.stop_time")
+                until = case.read_inputs(folder / "case.inputs").get("run.stop_time")
                 info = {"name": name, **({"title": setup["name"], "material": setup.get("material")} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
                         "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "max_usd": round(most[role], 2), "pair": pair}
                 (folder / "run.json").write_text(json.dumps(info))
                 entry = mine if role == "can" else {"run_id": one, "name": name, "case": "bare", "gpu": gpu, "site": True, "for": run_id}
-                put(entry, state="queued", started=started, stop_ms=float(stop) * 1e3 if stop else None, max_usd=round(most[role], 2), pair=pair)
+                put(entry, state="queued", started=started, stop_ms=float(until) * 1e3 if until else None, max_usd=round(most[role], 2), pair=pair)
             remote._commit()
             for role, name, one, hours in wanted:
-                put(record(one), call_id=launch(name, gpu.lower(), hours))
+                calls.append(launch(name, gpu.lower(), hours))
+                put(record(one), call_id=calls[-1])
             remote._commit()
     except Exception as error:
         text = str(error).strip().splitlines()[-1] if str(error).strip() else type(error).__name__
+        for call in calls:
+            try:
+                stop(call)
+            except Exception as problem:
+                text = f"{text[:150]}. Its bare run may still be going: stop {call} on modal.com ({type(problem).__name__})"
         for run in records():
             if run["run_id"] == run_id or run.get("for") == run_id:
                 put(run, state="failed", reason=text[:300])
@@ -166,16 +171,24 @@ def begin(run_id: str, setup: dict, solver: str, launch) -> None:
 
 def resume(run_id: str, hours: float, launch) -> dict:
     """Go on from the last checkpoint of a run that ran out of time."""
-    mine = record(run_id)
+    mine = before = record(run_id)
     if mine is None or mine["state"] != "stopped":
         raise ValueError("Only a run that ran out of time can go on")
     most = machines.rate(mine["gpu"].lower()) * (hours + remote.GRACE_S / 3600)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     path = remote.VOLUME / mine["name"] / "run.json"
-    path.write_text(json.dumps(json.loads(path.read_text()) | {"started": started, "status": "running", "max_usd": round(most, 2)}))
+    info = path.read_text()
+    path.write_text(json.dumps(json.loads(info) | {"started": started, "status": "running", "max_usd": round(most, 2)}))
     mine = put(mine, state="queued", reason=None, started=started, max_usd=round(most, 2), call_id=None)
     remote._commit()
-    mine = put(mine, call_id=launch(mine["name"], mine["gpu"].lower(), hours))
+    try:
+        call = launch(mine["name"], mine["gpu"].lower(), hours)
+    except Exception as error:
+        path.write_text(info)
+        put(before)
+        remote._commit()
+        raise ValueError(f"Modal didn't start it, so it can still be resumed: {error or type(error).__name__}") from error
+    mine = put(mine, call_id=call)
     remote._commit()
     return mine
 
@@ -193,6 +206,8 @@ def listing(ended) -> list[dict]:
                 run = put(run, state="failed", reason=why[:200])
         elif run["state"] == "preparing" and seconds > PREPARE_S:
             run = put(run, state="failed", reason="Modal never got round to preparing it")
+        elif run["state"] == "queued" and run.get("site") and seconds > PREPARE_S:
+            run = put(run, state="failed", reason="Modal never started it")
         runs.append(run)
     for run in runs:
         if run["state"] == "waiting" and run.get("site"):
