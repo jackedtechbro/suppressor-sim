@@ -2,7 +2,7 @@ import argparse
 import sys
 from collections.abc import Sequence
 
-from ssim import __version__
+from ssim import __version__, contract
 from ssim.acoustics import commands as acoustics
 from ssim.ballistics import commands as ballistics
 from ssim.cloud import commands as cloud
@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     results.register(subparsers)
     rom.register(subparsers)
     acoustics.register(subparsers)
+    contract.register(subparsers)
     return parser
 
 
