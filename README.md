@@ -61,7 +61,8 @@ All pictures here are simulated: 9mm 147 gr subsonic from a 16 in barrel, on a f
 flowchart LR
     L["Cartridge and powder"] --> B["Barrel model"]
     C["Can STL or STEP"] --> G["Geometry check,<br/>mount and barrel added"]
-    B -->|"gas state and<br/>bullet motion"| S["3D flow solver<br/>on a GPU"]
+    B --> H["Gas state and<br/>bullet motion"]
+    H --> S["3D flow solver<br/>on a GPU"]
     G --> S
     S --> P["Sound, heat<br/>and strength"]
     P --> R["One .gcsim file"]

@@ -170,7 +170,7 @@ graph LR
     C --> IB
     P --> IB
     FIT -.-> IB
-    IB -->|"hand-off: gas in the bore,<br/>bullet path x(t)"| FV
+    IB --> HO["Hand-off<br/>gas in the bore,<br/>bullet path x(t)"] --> FV
     G --> CC --> FV
     BC --> FV
     FV --> OUT
