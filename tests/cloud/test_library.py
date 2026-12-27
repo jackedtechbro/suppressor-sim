@@ -54,11 +54,12 @@ def test_every_call_needs_the_key_and_the_site_has_no_history(modal):
     assert plain.get("/library").status_code == plain.get("/version").status_code == 404
 
 
-def test_only_our_page_may_call_from_a_browser(modal):
+def test_a_browser_may_call_but_only_with_the_key(modal):
     client, *_ = modal
-    ask = lambda origin: client.options("/library", headers={"origin": origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization"})
-    assert ask("https://guncadbench.com").headers["access-control-allow-origin"] == "https://guncadbench.com"
-    assert "access-control-allow-origin" not in ask("https://elsewhere.example").headers
+    asked = client.options("/library", headers={"origin": "https://guncadbench.com", "access-control-request-method": "DELETE", "access-control-request-headers": "authorization,content-type"})
+    assert asked.status_code == 200 and asked.headers["access-control-allow-origin"] == "*" and "access-control-allow-credentials" not in asked.headers
+    refused = client.get("/library", headers={"origin": "https://guncadbench.com", "authorization": "Bearer no"})
+    assert refused.status_code == 401 and refused.headers["access-control-allow-origin"] == "*"
 
 
 def test_a_file_is_kept_read_and_removed(modal):

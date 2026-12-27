@@ -19,8 +19,6 @@ from ssim.cloud.machines import CPU_CORES, GPUS
 # Names the app whose `solve` runs the solver.
 SOLVER_APP = "SSIM_SOLVER_APP"
 MAX_STL = 60 * 1024 * 1024
-# Pages that may call this from a browser. The Mac app calls it from its own shell.
-ORIGINS = ["https://guncadbench.com", "https://www.guncadbench.com"]
 RUN_ID = r"[0-9a-f]{8}"
 
 
@@ -297,7 +295,8 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = Non
         Route(f"{kept}/cancel", guarded(saved(stopped)), methods=["POST"]), Route(f"{kept}/resume", guarded(saved(resumed), True), methods=["POST"]),
         Route(f"{kept}/readings", guarded(saved(library.read), True), methods=["POST"]), Route(kept, guarded(saved(library.remove)), methods=["DELETE"]),
     ]
-    cors = [] if about is None else [Middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "PUT", "POST", "DELETE"], allow_headers=["authorization", "content-type"], max_age=86400)]
+    # Any page may call: without the key it gets nothing, and there are no cookies to borrow.
+    cors = [] if about is None else [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "PUT", "POST", "DELETE"], allow_headers=["authorization", "content-type"], max_age=86400)]
     return Starlette(middleware=cors, routes=[*history, 
         Route("/runs", guarded(runs)), Route(f"{one}/can.stl", upload, methods=["PUT"]), Route(one, guarded(start, True), methods=["POST"]),
         Route(one, guarded(forget), methods=["DELETE"]), Route(f"{one}/cancel", guarded(cancel), methods=["POST"]),
