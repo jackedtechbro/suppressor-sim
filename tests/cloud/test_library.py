@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from ssim.cloud import library, remote, site, web
+from ssim.cloud import library, remote, service, site
 
 KEY = "k" * 40
 SAMPLE = Path(__file__).parents[2] / "contract/sample.ssim"
@@ -31,7 +31,7 @@ def modal(tmp_path, monkeypatch):
         calls["launched"].append((name, gpu, hours))
         return "again"
 
-    app = web.api(Volume(), KEY, lambda *a: calls["prepared"].append(a), launch, lambda call: calls["dead"].get(call), calls["stopped"].append, {"contract": 1, "solver": "abc"})
+    app = service.api(Volume(), KEY, lambda *a: calls["prepared"].append(a), launch, lambda call: calls["dead"].get(call), calls["stopped"].append, {"contract": 1, "solver": "abc"})
     return TestClient(app, headers={"authorization": f"Bearer {KEY}"}), tmp_path, calls
 
 
@@ -50,7 +50,7 @@ def test_every_call_needs_the_key_and_the_site_has_no_history(modal):
              ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
     assert {client.request(m, p, headers={"authorization": "Bearer no"}).status_code for m, p in paths} == {401}
     assert client.get("/version").json() == {"contract": 1, "solver": "abc"}
-    plain = TestClient(web.api(Volume(), KEY, None, None, None, None), headers=client.headers)
+    plain = TestClient(service.api(Volume(), KEY, None, None, None, None), headers=client.headers)
     assert plain.get("/library").status_code == plain.get("/version").status_code == 404
 
 

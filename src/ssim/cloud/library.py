@@ -1,6 +1,6 @@
 """The lasting history on a person's own Modal volume: every run, its file, the setup it was started with, and meter readings.
 
-GunCAD Bench talks to it. The old SilentLab site keeps its history at Cloudflare instead and uses only the calls in web.py.
+GunCAD Bench talks to it.
 """
 
 import io

@@ -27,7 +27,7 @@ MODAL = "modal==1.7.1"
 ENTRY = "ssim.cloud.home"
 # STEP files need a 200 MB kernel, and the app only sends STLs.
 LEFT_OUT = {"ssim.geometry.step"}
-FORBIDDEN = ("ssim.rom", "ssim.cloud.app", "ssim.cloud.spend", "ssim.cloud.web")
+FORBIDDEN = ("ssim.rom", "ssim.cloud.app", "ssim.cloud.spend")
 # What NVIDIA's CUDA license, Attachment A, lets an application bring along.
 NVIDIA = ("libcudart.so", "libcurand.so")
 OURS = ("ssim_solver",)

@@ -32,7 +32,6 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim runs cancel <id>` | Same as `ssim stop`, by run id or name |
 | `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
 | `ssim runs confirm <id> <sha256>` | Says the `.ssim` is on this machine, so Modal can delete the run. For files downloaded another way |
-| `ssim runs web` | Puts up the address the site starts and collects runs through; `--off` takes it down. |
 | `ssim spend` | Estimated spend, and what is still running |
 | `ssim pack <can run> <bare run>` | Writes a `.ssim` file for GunCAD Bench. Both runs must reach 5 ms after the bullet leaves the barrel |
 
@@ -86,7 +85,6 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 ### For the web app
 
 - **Matching a file to its run:** every `.ssim` manifest has `run_id` and `content_sha256`. The latter is SHA-256 of the UTF-8 lines `<run_id>`, then `<sha256>  <path>` (two spaces) for each entry of `files` in path order, each ending in a newline. `ssim runs --json` also gives the whole file's `size` and `sha256`, for pending runs that are ready and for finished ones.
-- **SilentLab:** `ssim runs web` is the Modal side of the old web page, kept while that is still online. Its page, Worker and deploy script are in this repo's history up to `2c70080`.
 
 ## How it works
 

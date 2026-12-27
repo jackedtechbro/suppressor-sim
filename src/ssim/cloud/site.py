@@ -1,4 +1,4 @@
-"""Runs started from SilentLab in the browser: everything `ssim run` does on the Mac, done in a Modal container instead."""
+"""Runs started from an app: everything `ssim run` does on the Mac, done in a Modal container instead."""
 
 import hashlib
 import json

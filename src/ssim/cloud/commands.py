@@ -57,11 +57,6 @@ def register(subparsers) -> None:
         a.set_defaults(run=function)
     a.add_argument("sha256", help="content_sha256 from the file's manifest")
 
-    a = actions.add_parser("web", help="put up the address the SilentLab site starts and collects runs through", description=(
-        "Put a small address on your Modal account for the SilentLab site. It keeps the key it has."))
-    a.add_argument("--off", action="store_true", help="take it down again")
-    a.set_defaults(run=_web)
-
     p = subparsers.add_parser("spend", help="estimated Modal spend so far")
     p.set_defaults(run=_spend)
 
@@ -232,7 +227,7 @@ def _check(name: str, folder: Path) -> None:
 
 def _keep(run_id: str, can: bool) -> None:
     """Save the .ssim of the run that just ended. A bare run can have completed other runs, so it takes those."""
-    from ssim.cloud import history, web
+    from ssim.cloud import history
 
     for record in history.confirm_local(history.pending()):
         if record.get("site") or (can and record["run_id"] != run_id):
@@ -243,9 +238,6 @@ def _keep(run_id: str, can: bool) -> None:
             if record.get("stored"):
                 history.clear(record)
                 print(f"{record['name']}: the site already has it")
-            elif web.address():
-                history.put(record | {"collected": True})
-                print(f"{record['name']}: the site will pick it up")
             else:
                 print(f"{record['name']}: saved {history.pull(record)}")
         elif can and record["state"] in ("waiting", "unpacked"):
@@ -328,19 +320,6 @@ def _save(entry, target: Path) -> None:
         for chunk in volume.read_file(entry.path):
             f.write(chunk)
     part.rename(target)
-
-
-def _web(args) -> int:
-    # Set before the module reads it.
-    os.environ["SSIM_DEPLOY"] = "0" if args.off else "1"
-    from ssim.cloud import web
-
-    if args.off:
-        web.stop_app()
-        print("the site can no longer reach Modal")
-    else:
-        print(web.deploy())
-    return 0
 
 
 def _settle() -> None:

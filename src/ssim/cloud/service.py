@@ -1,6 +1,6 @@
 """The run service: starts runs, reports on them and hands over their files. Every call needs its key.
 
-SilentLab's (web.py) and the one in a person's own Modal account (home.py) are both made with `api`.
+home.py puts it up in a person's own Modal account.
 """
 
 import hmac
@@ -78,7 +78,7 @@ def checked(setup: dict) -> dict:
 def api(volume, key: str, prepare, launch, ended, stop, about: dict | None = None):
     """The ASGI app, on a volume mounted at remote.VOLUME.
 
-    `about` tells an app which version this is. With it, this also keeps the history (library.py), for people who have no SilentLab site.
+    `about` tells an app which version this is. With it, this also keeps the history (library.py).
     """
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware

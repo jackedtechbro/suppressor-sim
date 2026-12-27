@@ -24,8 +24,5 @@ Backtrace.*
 .env
 .DS_Store
 
-# The site
-.wrangler/
-.dev.vars
-worker-configuration.d.ts
+# JavaScript
 node_modules/

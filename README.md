@@ -68,4 +68,4 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 
 ## Keep in mind
 
-- **Finished runs are not in this repo.** Runs from GunCAD Bench are in the Modal account they ran in. Runs from the command line, and all runs before the old SilentLab site, are in `~/SilentLab/runs` and nowhere else.
+- **Finished runs are not in this repo.** Runs from GunCAD Bench are in the Modal account they ran in. Runs from the command line are in `~/SilentLab/runs`; runs from the old SilentLab site are in `~/SilentLab/from-the-site`. Neither has another copy.
