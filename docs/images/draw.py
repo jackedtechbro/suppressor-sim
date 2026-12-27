@@ -70,8 +70,8 @@ def outlines(name):
     return out
 
 
-def grid(path, box, h, value):
-    """`value` of each cell on an even grid over box = (z0, z1, x0, x1) in mm. Solid cells take the nearest gas."""
+def grid(path, box, h, value, fill=True):
+    """`value` of each cell on an even grid over box = (z0, z1, x0, x1) in mm. Solid cells take the nearest gas, or stay NaN without `fill`."""
     _, base, boxes = read_slice(path)
     nz, nx = round((box[1] - box[0]) / h), round((box[3] - box[2]) / h)
     z, x = box[0] + h * (np.arange(nz) + 0.5), box[2] + h * (np.arange(nx) + 0.5)
@@ -83,6 +83,8 @@ def grid(path, box, h, value):
         if inside[0].size and inside[1].size:
             found = np.where(b["V"] > 0.02, value(b), np.nan).T
             out[inside] = found[np.ix_(i[inside[0].ravel()], k[inside[1].ravel()])]
+    if not fill:
+        return out, base * 1e3
     empty = np.isnan(out)
     if empty.any():
         out = out[tuple(ndimage.distance_transform_edt(empty, return_distances=False, return_indices=True))]
@@ -254,7 +256,120 @@ def blast():
     save(fig, "blast", 130)
 
 
-ALL = {f.__name__: f for f in (hero, film, steps, fields, mesh, blast)}
+def look(array, z, x, box, h):
+    """Bilinear values of `array` at points in mm"""
+    return ndimage.map_coordinates(array, [(x - box[2]) / h - 0.5, (z - box[0]) / h - 0.5], order=1, mode="nearest")
+
+
+def trace(name, last, h=0.25, parts=25):
+    """Gas carried by the flow on the cut: (ms, bullet base, points per frame, which are propellant gas).
+
+    Velocity is blended between saved slices. A point that would enter metal slides along it instead.
+    """
+    shown = [s for s in slices(name) if s[0] < last]
+    box = (-396, 262, -40, 40)
+    rng = np.random.default_rng(1)
+
+    def load(path):
+        v = [grid(path, box, h, lambda b, k=k: b[k])[0] for k in ("u", "w")]
+        open_, base = grid(path, box, h, lambda b: np.ones_like(b["V"]), fill=False)
+        return *v, np.isnan(open_).astype(float), base
+
+    now = load(shown[0][1])
+    z, x = rng.uniform(box[0], box[1], 400000), rng.uniform(box[2], box[3], 400000)
+    y = grid(shown[0][1], box, h, lambda b: b["Y"])[0]
+    can = run_of(name).geometry
+    gas = look(y, z, x, box, h) > 0.5
+    bore = (np.abs(x) < 4.4) & (z < now[3] - 0.3) & gas
+    air = (z > can["muzzle_z_mm"]) & (z < can["front_z_mm"]) & (np.abs(x) < can["od_mm"] / 2) & ~gas
+    keep = (bore & (rng.random(z.size) < 0.55)) | (air & (rng.random(z.size) < 0.10))
+    keep &= look(now[2], z, x, box, h) < 0.3
+    z, x, gas = z[keep], x[keep], gas[keep]
+    frames = [(shown[0][0], now[3], z.copy(), x.copy())]
+    for (t0, _), (t1, path) in zip(shown, shown[1:]):
+        then = load(path)
+        dt = (t1 - t0) / parts
+        for n in range(parts):
+            f = (n + 0.5) / parts
+            u, w = (look(now[k], z, x, box, h) * (1 - f) + look(then[k], z, x, box, h) * f for k in (0, 1))
+            wall = now[2] if f < 0.5 else then[2]
+            # u is across the bore and w along it; m/s times ms is mm
+            z1, x1 = z + w * dt, x + u * dt
+            hit = look(wall, z1, x1, box, h) > 0.5
+            along = hit & (look(wall, z1, x, box, h) <= 0.5)
+            across = hit & ~along & (look(wall, z, x1, box, h) <= 0.5)
+            z, x = np.where(hit & ~along, z, z1), np.where(hit & ~across, x, x1)
+            if (n + 1) % 5 == 0:
+                frames.append((t0 + (n + 1) * dt, now[3] + (then[3] - now[3]) * (n + 1) / parts, z.copy(), x.copy()))
+        now = then
+    return frames, gas
+
+
+GAS, AIR = "#ff9d3c", "#59b8e6"
+
+
+def dots(ax, name, frames, gas, n, tail=5, size=1.0):
+    _, base, z, x = frames[n]
+    for a in range(max(0, n - tail), n):
+        ends = np.stack([np.column_stack(frames[a][2:]), np.column_stack(frames[a + 1][2:])], 1)
+        for who, colour in ((~gas, AIR), (gas, GAS)):
+            ax.add_collection(LineCollection(ends[who], colors=colour, linewidths=0.6 * size, alpha=0.5 * (a - n + tail + 1) / tail, zorder=2))
+    for who, colour in ((~gas, AIR), (gas, GAS)):
+        ax.scatter(z[who], x[who], s=1.6 * size, c=colour, linewidths=0, zorder=2.5)
+    solids(ax, name, base)
+    ax.set(xlim=(-34, 262), ylim=(-40, 40), xticks=[], yticks=[])
+    for s in ax.spines.values():
+        s.set_visible(False)
+
+
+def particles():
+    """Propellant gas and the can's own air, followed through the shot"""
+    box = (-34, 262, -40, 40)
+    frames, gas = trace("traditional", 1.35)
+    print(gas.sum(), "gas", (~gas).sum(), "air")
+    with tempfile.TemporaryDirectory() as tmp:
+        for n in range(0, len(frames), 5):
+            fig, (ax,) = canvas(9, box, bottom=0.42)
+            dots(ax, "traditional", frames, gas, n)
+            fig.text(0.015, 0.05, f"{frames[n][0]:+.2f} ms", fontsize=14, color=INK)
+            fig.text(0.80, 0.05, "Propellant gas", fontsize=11, color=GAS, ha="right")
+            fig.text(0.985, 0.05, "Air from the can", fontsize=11, color=AIR, ha="right")
+            fig.savefig(f"{tmp}/{n // 5:03d}.png", dpi=100)
+            plt.close(fig)
+        out = HERE / "particles.gif"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "12", "-i", f"{tmp}/%03d.png", "-vf",
+                        "tpad=stop_mode=clone:stop_duration=1,split[a][b];[a]palettegen=max_colors=32:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", str(out)], check=True)
+        print(out.name, out.stat().st_size // 1024, "kB")
+
+
+def streamlines():
+    """Direction and speed of the flow at one moment"""
+    box, h = (-34, 262, -30, 30), 0.25
+    fig, axes = canvas(12, box, rows=2, bottom=0.1, gap=0.5, top=0.62)
+    height = fig.get_figheight()
+    for ax, (name, title) in zip(axes, (("traditional", "Baffled can"), ("flow-through", "Flow-through can"))):
+        t, path = nearest(name, 0.60)
+        (u, base), (w, _) = (grid(path, box, h, lambda b, k=k: b[k], fill=False) for k in ("u", "w"))
+        z, x = box[0] + h * (np.arange(u.shape[1]) + 0.5), box[2] + h * (np.arange(u.shape[0]) + 0.5)
+        speed = np.hypot(u, w)
+        still = ~(speed > 12)
+        lines = ax.streamplot(z, x, np.ma.array(w, mask=still), np.ma.array(u, mask=still), color=np.ma.array(speed, mask=still), cmap=COLD, norm=Normalize(-150, 900),
+                              density=(7, 2.6), linewidth=0.8, arrowsize=0.55, minlength=0.03, zorder=2)
+        solids(ax, name, base)
+        ax.set(xlim=box[:2], ylim=box[2:], xticks=[], yticks=[])
+        for s in ax.spines.values():
+            s.set_visible(False)
+        fig.text(0.012, ax.get_position().y1 + 0.14 / height, f"{title}, {t:.2f} ms", fontsize=13)
+    cax = fig.add_axes([0.72, 1 - 0.3 / height, 0.265, 0.1 / height])
+    c = fig.colorbar(lines.lines, cax=cax, orientation="horizontal", ticks=[0, 300, 600, 900])
+    c.outline.set_visible(False)
+    cax.set_xlim(0, 900)
+    cax.tick_params(length=0, labelsize=9, pad=2)
+    fig.text(0.71, 1 - 0.3 / height, "Speed, m/s", fontsize=11, color=SOFT, ha="right")
+    save(fig, "streamlines", 130)
+
+
+ALL = {f.__name__: f for f in (hero, film, steps, fields, particles, streamlines, mesh, blast)}
 if __name__ == "__main__":
     for name in sys.argv[1:] or ALL:
         ALL[name]()

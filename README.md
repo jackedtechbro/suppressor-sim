@@ -27,6 +27,20 @@ The bullet crosses this can in about half a millisecond. The gas keeps leaving f
 
 ![Four moments of the shot, from the bullet in the barrel to the can emptying](docs/images/steps.png)
 
+### Following the gas
+
+![Animation of propellant gas and air particles moving through the can](docs/images/particles.gif)
+
+Orange is propellant gas from the barrel, blue is the air that was in the can. The gas shoots down the bore, and each baffle peels some off into a swirl that traps it.
+
+![Streamlines through a baffled can and a flow-through can, coloured by speed](docs/images/streamlines.png)
+
+Streamlines show which way the gas is heading at one instant. The fast jet stays in the bore while the chambers turn slowly beside it.
+
+*Both are traced from the solver's saved velocities on the flat cut, so they leave out movement across it. That matters more in the flow-through can, whose passages aren't the same all the way round. The particles follow the average flow, without the small-scale mixing the turbulence model adds, and how many are drawn says nothing about density.*
+
+### One moment, four ways
+
 The solver stores the full state of the gas, so one moment can be looked at in several ways:
 
 ![The same moment as pressure, temperature, Mach number and density change](docs/images/fields.png)
