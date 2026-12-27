@@ -1,6 +1,6 @@
 # suppressor-sim
 
-**A 3D simulation of one shot through a suppressor, with the bullet moving through it.**
+**An open-source 3D gas-flow (CFD) solver for firearm suppressors, with the moving bullet in the simulation.** It is written in C++ on AMReX and runs on NVIDIA GPUs.
 
 ![Cutaway of a baffled suppressor with hot gas filling the chambers and the bullet just past the front cap](docs/images/hero.png)
 
