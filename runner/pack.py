@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SRC = ROOT / "src"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 # Pinned: the installer uses Modal's sign-in, which has no public Python call.
 MODAL = "modal==1.7.1"
 ENTRY = "ssim.cloud.home"
@@ -31,6 +31,7 @@ FORBIDDEN = ("ssim.rom", "ssim.cloud.app", "ssim.cloud.spend")
 # What NVIDIA's CUDA license, Attachment A, lets an application bring along.
 NVIDIA = ("libcudart.so", "libcurand.so")
 OURS = ("ssim_solver",)
+NOTICES = (ROOT / "LICENSE", ROOT / "LICENSE-EXCEPTION.md", HERE / "licenses/AMReX.txt", HERE / "licenses/NOTICE.txt")
 
 
 def _file(module: str) -> Path | None:
@@ -66,7 +67,7 @@ def solver(compiled: Path, out: Path) -> tuple[Path, dict]:
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"gcbench-simulate-solver-{commit}.tar.gz"
     with open(archive, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, compresslevel=6, filename="") as packed, tarfile.open(fileobj=packed, mode="w") as tar:
-        for path in [*files, *sorted((HERE / "licenses").iterdir())]:
+        for path in [*files, *NOTICES]:
             entry = tarfile.TarInfo(path.name if path in files else f"licenses/{path.name}")
             entry.size, entry.mode = path.stat().st_size, 0o755 if path in files else 0o644
             with open(path, "rb") as f:
@@ -92,13 +93,15 @@ def stage(told: dict, out: Path) -> Path:
     contract = json.loads((ROOT / "contract/version.json").read_text())["contract"]
     (payload / "about.json").write_text(json.dumps({"contract": contract, "runner": VERSION, "solver": told["commit"]}))
     (payload / "solver.json").write_text(json.dumps(told))
-    shutil.copytree(HERE / "licenses", out / "licenses")
+    for path in NOTICES:
+        _copy(path, out / "licenses" / path.name)
     shutil.copy(HERE / "README.md", out / "README.md")
     (out / "pyproject.toml").write_text(f'''[project]
 name = "gcbench-simulate"
 version = "{VERSION}"
 description = "Sets up GunCAD Bench's suppressor simulator in your own Modal account"
 readme = "README.md"
+license = "AGPL-3.0-or-later"
 license-files = ["licenses/*"]
 requires-python = ">=3.11,<3.15"
 dependencies = ["{MODAL}"]

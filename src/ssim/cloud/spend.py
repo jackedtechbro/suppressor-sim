@@ -6,7 +6,7 @@ from pathlib import Path
 from ssim.cloud.app import ROOT
 from ssim.cloud.machines import cost, rate  # noqa: F401
 
-LEDGER = ROOT / "docs/modal-spend.md"
+LEDGER = ROOT / "runs/modal-spend.md"
 BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
 HEADER = """# Modal spend
 
@@ -28,6 +28,7 @@ def record(case: str, gpu: str, seconds: float, result: str, ledger: Path = LEDG
     text = ledger.read_text() if ledger.exists() else HEADER
     minutes = f"{seconds / 60:.1f} min" if seconds < 5400 else f"{seconds / 3600:.2f} h"
     row = f"| {datetime.now():%Y-%m-%d %H:%M} | {case} | {gpu.upper()} | {minutes} | ${cost(gpu, seconds):.2f} | {result} |\n"
+    ledger.parent.mkdir(exist_ok=True)
     ledger.write_text(text + row)
 
 

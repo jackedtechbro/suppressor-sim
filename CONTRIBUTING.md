@@ -44,7 +44,13 @@ Building the solver is described in [solver/README.md](solver/README.md). Full 3
 
 **Data files** in `data/` need a source for every number. Mark a guess as an estimate.
 
-**Code from elsewhere** needs a licence that allows it, and an entry in [THIRD_PARTY.md](THIRD_PARTY.md).
+**Code from elsewhere** needs a licence that allows it, and an entry in [THIRD_PARTY.md](THIRD_PARTY.md). It has to be compatible with the AGPL.
+
+## Licence of your work
+
+You keep the copyright. By opening a pull request you agree that your work is under this repo's licence, [AGPL 3.0 or later](LICENSE) with its [CUDA permission](LICENSE-EXCEPTION.md). Whatever ends up in `contract/`, including data generated into it, is also under the [MIT licence](contract/LICENSE). Only send work you have the right to share.
+
+There is no separate agreement to sign. GunCAD Bench gets no special rights to your code: it runs the solver as a separate program.
 
 ## What never goes in
 

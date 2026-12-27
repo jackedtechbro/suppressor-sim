@@ -1,7 +1,7 @@
-GunCAD Bench simulator
-Copyright 2026 GunCAD Bench. All rights reserved.
+suppressor-sim, packaged for GunCAD Bench
+Copyright 2026 The suppressor-sim authors
 
-You may install and run this software in your own Modal account to simulate your own designs, and keep and share the results. You may not redistribute it, sell it, or reverse engineer the compiled solver, except where the law allows that regardless.
+This is free software under the GNU Affero General Public License, version 3 or later, with an additional permission for NVIDIA's CUDA libraries. See LICENSE and LICENSE-EXCEPTION.md. The source is at https://github.com/jjjrmy/suppressor-sim, at the commit named in the solver's file name.
 
 It comes with no warranty. Its results are estimates that have not been checked against a measured suppressor. Don't use them to decide whether something is safe to build or fire.
 

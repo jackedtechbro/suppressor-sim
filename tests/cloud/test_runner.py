@@ -36,7 +36,7 @@ def test_only_what_a_run_needs_is_in_it(compiled, tmp_path):
     files = [str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()]
     assert not [f for f in files if f.endswith((".cpp", ".H", ".h", ".ts", ".mjs", ".stl")) or "/rom/" in f or "handoffs" in f]
     assert not [f for f in files if f.endswith(".py") and "bad-idea" in (out / f).read_text().lower().replace(" ", "-")]
-    assert {"licenses/AMReX.txt", "licenses/NOTICE.txt"} <= set(files)
+    assert {"licenses/LICENSE", "licenses/LICENSE-EXCEPTION.md", "licenses/AMReX.txt", "licenses/NOTICE.txt"} <= set(files)
     about = json.loads((out / "src/gcbench_simulate/payload/about.json").read_text())
     assert about == {"contract": json.loads((ROOT / "contract/version.json").read_text())["contract"], "runner": pack.VERSION, "solver": "abc1234"}
 
@@ -52,7 +52,7 @@ def test_the_app_loads_from_the_download_with_nothing_but_modal(compiled, tmp_pa
     archive, told = pack.solver(compiled, tmp_path)
     assert pack.solver(compiled, tmp_path / "again")[1] == told
     with tarfile.open(archive) as tar:
-        assert tar.getnames() == ["ssim_solver", "licenses/AMReX.txt", "licenses/NOTICE.txt"] and tar.getmember("ssim_solver").mode == 0o755
+        assert tar.getnames() == ["ssim_solver", "licenses/LICENSE", "licenses/LICENSE-EXCEPTION.md", "licenses/AMReX.txt", "licenses/NOTICE.txt"] and tar.getmember("ssim_solver").mode == 0o755
     out = pack.stage(told | {"url": "https://example.com/solver.tar.gz"}, tmp_path / "out")
     code = """
 import sys

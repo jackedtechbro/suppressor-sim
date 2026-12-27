@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "SilentLab's instant estimate: a chamber-chain blowdown model",
+  "description": "The instant estimate: a chamber-chain blowdown model",
   "exports": { ".": { "types": "./src/index.ts", "default": "../src/ssim/rom/rom.mjs" } },
   "scripts": {
     "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=../src/ssim/rom/rom.mjs",

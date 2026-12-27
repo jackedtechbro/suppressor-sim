@@ -1,11 +1,9 @@
-/** SilentLab's instant estimate. Everything here is an estimate fitted to a few 3D runs; docs/rom.md says how far to trust it. */
+/** The instant estimate. Everything here is an estimate fitted to a few 3D runs; docs/rom.md says how far to trust it. */
 
 import calibration from './calibration.json' with { type: 'json' }
 import table from './loads.json' with { type: 'json' }
-import { type NearestMeasured, nearestMeasured } from './measured.ts'
 import { type Can, type Shot, type Trace, simulate } from './model.ts'
 
-export { type CanShape, type MeasuredCan, type NearestMeasured, measuredCans, nearestMeasured } from './measured.ts'
 export type { Can, Chamber, Detail, Opening, Passage, Shot, Trace } from './model.ts'
 
 export interface LoadInfo {
@@ -50,7 +48,6 @@ export interface Estimate {
   exit_peak_g_per_s: number
   muzzle_velocity_m_per_s: number
   trace: Trace
-  nearest_measured: NearestMeasured | null
   /** True when the setup is unlike the 3D runs behind the fit, so the bands are wider. */
   extrapolated: boolean
   notes: string[]
@@ -129,7 +126,6 @@ export function estimate(setup: Setup): Estimate {
   }
   const push = trace.breech_impulse_Pa_s / bare.breech_impulse_Pa_s
   const pushBand = Math.max(BAND.least_push, Math.abs(push - 1) * BAND.push) * wide
-  const front = can.front_z_mm ?? can.chambers[can.chambers.length - 1].z_to_mm
   return {
     kind: 'estimate',
     exit_dB: dB(calibration.exit), side_dB: dB(calibration.side),
@@ -141,10 +137,6 @@ export function estimate(setup: Setup): Estimate {
     exit_peak_g_per_s: trace.exit_peak_kg_per_s * 1e3,
     muzzle_velocity_m_per_s: shot.exit_v_m_per_s,
     trace,
-    nearest_measured: nearestMeasured({
-      cartridge: setup.cartridge, subsonic: shot.exit_v_m_per_s < SOUND_M_PER_S, length_mm: front - Math.min(0, can.rear_z_mm ?? 0),
-      od_mm: can.max_od_mm ?? can.od_mm ?? 38, baffles: can.chambers.length - 1, flow_through: can.chamber_passages.length > 0,
-    }),
     extrapolated, notes,
   }
 }

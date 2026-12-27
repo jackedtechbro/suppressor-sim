@@ -194,8 +194,29 @@ That uses a made-up can. For your own, make the folder with `uv run ssim geometr
 | `rom/` | Source of the instant estimate |
 | `data/` | Cartridges, powders, threads, mounts and hand-offs |
 | `reference/` | Published jet data and earlier OpenFOAM results |
-| `docs/` | One page per part, the [report](docs/report/report.md) on the method, and the [project plan](docs/plan/plan.md) with its research |
+| `docs/` | One page per part, the [report](docs/report/report.md) on the method, and the [references](docs/references.md) |
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting problems and making changes, and [AGENTS.md](AGENTS.md) for coding agents.
+
+## Credits and references
+
+- **[Bad Idea Labs `physics-core`](https://github.com/cameronpsutcliff/bad-idea-labs)** by [cameronpsutcliff](https://github.com/cameronpsutcliff): the instant estimate is adapted from its chamber model.
+- **[AMReX](https://github.com/AMReX-Codes/amrex)**: the grid, refinement and GPU framework the 3D solver is built on.
+- **IBHVG2**, from the US Army's research laboratories: the barrel model follows its published method.
+- **NASA's [Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/)**: the jet measurements the solver is tested against.
+- **SAAMI, Shooters World, PIBS, Gordon's Reloading Tool, JBM Ballistics and Ballistics by the Inch**: cartridge, powder and velocity data.
+
+Code and data are credited in full in [THIRD_PARTY.md](THIRD_PARTY.md), and the papers are in [docs/references.md](docs/references.md). None of these projects endorses this one.
+
+## Licence
+
+Copyright 2026 The suppressor-sim authors. **[GNU AGPL 3.0 or later](LICENSE)**, with a [permission for NVIDIA's CUDA libraries](LICENSE-EXCEPTION.md): you may use, change and share it, but if you hand out a version, or let people use a changed one over a network, you must give them its full source under the same licence.
+
+Two parts differ:
+
+- [`contract/`](contract/) is under the [MIT licence](contract/LICENSE), so any program can work with the solver.
+- `rom/src/gas.ts`, `rom/src/model.ts` and the bundle built from them, `src/ssim/rom/rom.mjs`, are adapted from Bad Idea Labs and **not licensed for reuse yet** ([details](THIRD_PARTY.md#bad-idea-labs-physics-core)).
+
+It comes with no warranty. Don't use its results to decide whether something is safe to build or fire.

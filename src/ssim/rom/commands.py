@@ -73,10 +73,6 @@ def _run(args) -> int:
     print("  blowdown time              " + (f"{r['blowdown_ms']:.1f} ms" if r["blowdown_ms"] else "over 5 ms"))
     print(f"  peak flow out of the can   {r['exit_peak_g_per_s']:.0f} g/s")
     print("  chamber peaks              " + ", ".join(f"{c['id']} {c['value']:.0f}" for c in r["chamber_peaks_kPa"]) + " kPa")
-    if near := r["nearest_measured"]:
-        c = near["can"]
-        print(f"  nearest measured can       {c['name']}, {near['similarity']} % alike outside; third-party scores (0-100): "
-              f"muzzle {c['muzzle']}, ear {c['ear']}, overall {c['overall']}")
     for note in r["notes"]:
         print(f"  note: {note}")
     return 0

@@ -2,6 +2,8 @@
 
 What another program needs to set up runs, start them and read their results. GunCAD Bench keeps a copy of this folder and nothing else from this repo.
 
+**This folder is under the [MIT licence](LICENSE)**, unlike the rest of the repo, so any program may copy it, open or closed. Such a program should download the solver's installer from this repo and talk to it over the network, not build the solver's code in.
+
 | File | What it is |
 |---|---|
 | `version.json` | `contract` goes up when something here changes meaning or goes away. New optional fields don't raise it. `format` is the `.gcsim` format. `solver_version` goes up when the same setup can give different figures |
