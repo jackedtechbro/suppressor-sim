@@ -113,10 +113,17 @@ def retire() -> None:
     """Remove the apps of every solver version. Only for when no run is going: a run still waiting for a GPU looks idle."""
     command = [sys.executable, "-m", "modal", "app"]
     try:
-        found = subprocess.run([*command, "list", "--json"], capture_output=True, text=True, check=True, timeout=60)
-        # It can colour even what it writes to a pipe.
-        for one in json.loads(re.sub(r"\x1b\[[0-9;]*m", "", found.stdout)):
-            if re.fullmatch(r"ssim-[0-9a-f]{7,}", one["description"]) and one["state"] == "deployed" and one["tasks"] == "0":
-                subprocess.run([*command, "stop", one["app_id"], "--yes"], capture_output=True, check=True, timeout=60)
+        # Modal still counts a container for a while after its run has ended.
+        for wait in (10, 20, 30, 0):
+            found = subprocess.run([*command, "list", "--json"], capture_output=True, text=True, check=True, timeout=60)
+            # It can colour even what it writes to a pipe.
+            apps = [one for one in json.loads(re.sub(r"\x1b\[[0-9;]*m", "", found.stdout))
+                    if re.fullmatch(r"ssim-[0-9a-f]{7,}", one["description"]) and one["state"] == "deployed"]
+            for one in apps:
+                if one["tasks"] == "0":
+                    subprocess.run([*command, "stop", one["app_id"], "--yes"], capture_output=True, check=True, timeout=60)
+            if all(one["tasks"] == "0" for one in apps):
+                break
+            time.sleep(wait)
     except (subprocess.SubprocessError, ValueError, KeyError) as error:
         print(f"the solver's app is still on Modal ({type(error).__name__}). It costs nothing while it is idle")
