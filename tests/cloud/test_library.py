@@ -1,0 +1,157 @@
+"""The history GunCAD Bench uses, on a folder in place of Modal's volume."""
+
+import json
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from ssim.cloud import library, remote, site, web
+
+KEY = "k" * 40
+SAMPLE = Path(__file__).parents[2] / "contract/sample.ssim"
+SETUP = {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "threadLen": 12.7, "unit": "mm", "axis": "z", "flip": False,
+         "mount": None, "gpu": "H100", "hours": 1, "name": "my can"}
+FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "mount": "Direct thread", "built_in": True}}
+READING = {"place": "m1", "weight": "A", "what": "can", "shots": [131.2, 132], "note": "calm"}
+
+
+class Volume:
+    def reload(self): ...
+    def commit(self): ...
+
+
+@pytest.fixture
+def modal(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote, "VOLUME", tmp_path)
+    monkeypatch.setattr(remote, "_commit", lambda: None)
+    calls = {"prepared": [], "launched": [], "stopped": [], "dead": {}}
+
+    def launch(name, gpu, hours):
+        calls["launched"].append((name, gpu, hours))
+        return "again"
+
+    app = web.api(Volume(), KEY, lambda *a: calls["prepared"].append(a), launch, lambda call: calls["dead"].get(call), calls["stopped"].append, {"contract": 1, "solver": "abc"})
+    return TestClient(app, headers={"authorization": f"Bearer {KEY}"}), tmp_path, calls
+
+
+def start(client, setup=SETUP, facts=FACTS):
+    return client.post("/library/runs", content=json.dumps({"setup": setup, "facts": facts, "app": {"setup": {"cal": "9mm"}}}).encode() + b"\nSTL\nbytes")
+
+
+def only(client):
+    [run] = client.get("/library").json()["runs"]
+    return run
+
+
+def test_every_call_needs_the_key_and_the_site_has_no_history(modal):
+    client, *_ = modal
+    paths = [("GET", p) for p in ("/version", "/library", "/library/a/file", "/library/a/can", "/library/a/setup")] + [("POST", "/library/runs"), ("PUT", "/library/files"), ("DELETE", "/library/a"),
+             ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
+    assert {client.request(m, p, headers={"authorization": "Bearer no"}).status_code for m, p in paths} == {401}
+    assert client.get("/version").json() == {"contract": 1, "solver": "abc"}
+    plain = TestClient(web.api(Volume(), KEY, None, None, None, None), headers=client.headers)
+    assert plain.get("/library").status_code == plain.get("/version").status_code == 404
+
+
+def test_only_our_page_may_call_from_a_browser(modal):
+    client, *_ = modal
+    ask = lambda origin: client.options("/library", headers={"origin": origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization"})
+    assert ask("https://guncadbench.com").headers["access-control-allow-origin"] == "https://guncadbench.com"
+    assert "access-control-allow-origin" not in ask("https://elsewhere.example").headers
+
+
+def test_a_file_is_kept_read_and_removed(modal):
+    client, root, _ = modal
+    data = SAMPLE.read_bytes()
+    run_id = client.put("/library/files", content=data).json()["id"]
+    run = only(client)
+    assert run["id"] == run_id and run["state"] == "saved" and run["size"] == len(data) and float(run["dB"].split()[0]) > 5 and run["levels"]["can"]["m1_A"] < run["levels"]["bare"]["m1_A"]
+    assert client.put("/library/files", content=data).json()["id"] == run_id and only(client)
+    assert client.get(f"/library/{run_id}/file").content == data
+    assert client.post(f"/library/{run_id}/readings", json=READING).status_code == 200
+    assert client.post(f"/library/{run_id}/readings", json=READING | {"shots": [20]}).status_code == 400
+    [reading] = client.get("/library").json()["readings"]
+    assert reading["shots"] == [131.2, 132] and reading["run"] == run_id
+    client.delete(f"/library/readings/{reading['id']}")
+    assert client.get("/library").json()["readings"] == []
+    client.post(f"/library/{run_id}/readings", json=READING)
+    assert client.delete(f"/library/{run_id}").status_code == 200
+    assert client.get("/library").json() == {"runs": [], "readings": [], "modal": {"connected": True}} and not (root / library.FOLDER / run_id).exists()
+
+
+@pytest.mark.parametrize("bad", [b"", b"not a zip", SAMPLE.read_bytes()[:5000]])
+def test_other_files_are_refused(modal, bad):
+    client, *_ = modal
+    assert client.put("/library/files", content=bad).status_code == 400 and client.get("/library").json()["runs"] == []
+
+
+@pytest.mark.parametrize("run_id", ["..", "%2e%2e", "readings.json", "a%2Fb"])
+def test_ids_never_leave_the_folder(modal, run_id):
+    client, root, _ = modal
+    (root / "keep").write_text("x")
+    assert client.delete(f"/library/{run_id}").status_code in (400, 404, 405) and (root / "keep").exists()
+
+
+def test_a_run_from_start_to_its_file(modal):
+    client, root, calls = modal
+    run_id = start(client).json()["id"]
+    [(prepared, setup)] = calls["prepared"]
+    assert prepared == run_id and setup["hours"] == 1 and (root / site.INCOMING / f"{run_id}.stl").read_bytes() == b"STL\nbytes"
+    assert only(client)["state"] == "preparing" and only(client)["watchable"]
+    assert client.get(f"/library/{run_id}/can").content == b"STL\nbytes" and client.get(f"/library/{run_id}/setup").json() == {"setup": {"cal": "9mm"}}
+    assert client.delete(f"/library/{run_id}").status_code == 400
+    site.put(site.record(run_id), state="running", t_ms=1.5, stop_ms=7.5)
+    assert only(client)["live"]["t_ms"] == 1.5
+    name = site.record(run_id)["name"]
+    (root / name).mkdir()
+    (root / name / remote.RESULT).write_bytes(remade(run_id))
+    site.put(site.record(run_id), state="ready")
+    run = only(client)
+    assert run["state"] == "saved" and "live" not in run and not run["watchable"]
+    assert client.get(f"/library/{run_id}/file").content == remade(run_id) and client.get(f"/library/{run_id}/can").status_code == 404
+    assert not (root / name).exists() and site.record(run_id) is None
+
+
+def remade(run_id):
+    """The sample file with another run's ID"""
+    import io
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(SAMPLE) as z, zipfile.ZipFile(out, "w") as made:
+        made.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(json.loads(z.read("manifest.json")) | {"run_id": run_id}))
+    return out.getvalue()
+
+
+def test_cancelled_failed_stopped_and_lost(modal):
+    client, root, calls = modal
+    run_id = start(client).json()["id"]
+    assert client.post(f"/library/{run_id}/cancel").status_code == 200
+    assert only(client)["state"] == "cancelled" and site.record(run_id) is None
+    assert client.post(f"/library/{run_id}/cancel").status_code == 400
+    client.delete(f"/library/{run_id}")
+
+    run_id = start(client).json()["id"]
+    site.put(site.record(run_id), state="stopped", reason="ran out of time")
+    (root / site.record(run_id)["name"]).mkdir()
+    (root / site.record(run_id)["name"] / "run.json").write_text("{}")
+    assert only(client)["state"] == "stopped"
+    assert client.post(f"/library/{run_id}/resume", json={"hours": 9}).status_code == 400
+    assert client.post(f"/library/{run_id}/resume", json={"hours": 1}).status_code == 200 and calls["launched"] and only(client)["state"] == "queued"
+    calls["dead"]["again"] = "OutOfMemory: too big"
+    assert only(client)["state"] == "failed" and "OutOfMemory" in only(client)["reason"]
+    client.delete(f"/library/{run_id}")
+
+    run_id = start(client).json()["id"]
+    (root / remote.PENDING / f"{run_id}.json").unlink()
+    assert only(client)["state"] == "preparing"
+    library.put(library.get(run_id), started="2026-01-01T00:00:00+00:00")
+    assert only(client)["reason"] == "Modal has no record of this run"
+
+
+@pytest.mark.parametrize("change", [{"hours": 99}, {"cal": "50 cal"}, {"mount": "../x"}])
+def test_a_bad_setup_starts_nothing(modal, change):
+    client, _, calls = modal
+    assert start(client, SETUP | change).status_code == 400 and start(client, facts={}).status_code == 400
+    assert not calls["prepared"] and client.get("/library").json()["runs"] == []

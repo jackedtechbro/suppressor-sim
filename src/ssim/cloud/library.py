@@ -1,0 +1,243 @@
+"""The lasting history on a person's own Modal volume: every run, its file, the setup it was started with, and meter readings.
+
+GunCAD Bench talks to it. SilentLab keeps its history at Cloudflare instead (site/src/library.ts) and uses only the calls in web.py.
+"""
+
+import io
+import json
+import math
+import os
+import re
+import shutil
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ssim.cloud import remote, site
+
+FOLDER = "_library"
+RECORD, FILE, CAN, SETUP = "run.json", "result.ssim", "can.stl", "setup.json"
+READINGS = "readings.json"
+FORMAT = "ssim/1"
+GOING = ("sending", "preparing", "queued", "running", "packing", "waiting", "ready")
+ID = r"[\w-][\w.-]{0,119}"
+MAX_FILE = 200 * 1024 * 1024
+# How long after its start a run may be missing from Modal's own records.
+LOST_S = 120
+LEVELS = {"m1_A": "spl_1m_dBA", "m1_Z": "spl_1m_dB", "ear_A": "spl_ear_dBA", "ear_Z": "spl_ear_dB"}
+
+
+def _root() -> Path:
+    return remote.VOLUME / FOLDER
+
+
+def folder(run_id: str) -> Path:
+    if not re.fullmatch(ID, run_id) or run_id == READINGS:
+        raise ValueError("This is not a run's ID")
+    return _root() / run_id
+
+
+def get(run_id: str) -> dict | None:
+    path = folder(run_id) / RECORD
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def need(run_id: str) -> dict:
+    run = get(run_id)
+    if run is None:
+        raise LookupError("This run is no longer in the history")
+    return run
+
+
+def _write(path: Path, value) -> None:
+    """Whole or not at all, so a container that dies midway leaves the old one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_name(path.name + ".new")
+    fresh.write_text(json.dumps(value))
+    os.replace(fresh, path)
+
+
+def put(run: dict, **changes) -> dict:
+    run = {k: v for k, v in (run | changes).items() if v is not None}
+    _write(folder(run["id"]) / RECORD, run)
+    return run
+
+
+# --- files ------------------------------------------------------------------------------------------------------------
+
+def _number(value) -> float | None:
+    if isinstance(value, str):
+        found = re.match(r"-?[\d.]+", value)
+        value = float(found[0]) if found and found[0].strip("-.") else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+
+
+def _word(value) -> str:
+    if not isinstance(value, str) or not 0 < len(value) <= 200:
+        raise ValueError
+    return value
+
+
+def facts(file) -> dict:
+    """What the history shows of a results file, from its manifest. The app checks the rest when it opens the file."""
+    try:
+        with zipfile.ZipFile(file) as z:
+            if z.getinfo("manifest.json").file_size > 4e6:
+                raise ValueError
+            m = json.loads(z.read("manifest.json"))
+        can, bare, setup, mount = m["results"]["can"], m["results"]["bare"], m["setup"], m["setup"]["mount"]
+        started = datetime.fromisoformat(m["started"].replace("Z", "+00:00"))
+        if m["format"] != FORMAT or not re.fullmatch(ID, m["run_id"]) or _number(setup["barrel"]) is None:
+            raise ValueError
+        built_in, cost = m["can"].get("built_in"), can.get("cost_usd")
+        if cost is None:
+            cost = ((m.get("solver") or {}).get("can") or {}).get("cost_usd")
+        level = lambda side: {k: n for k, name in LEVELS.items() if (n := _number(side.get(name))) is not None}
+        return {
+            "id": m["run_id"], "name": _word(m["name"]), "bullet": (m.get("solver") or {}).get("mode") == "bullet", "gpu": "A100" if setup.get("gpu") == "A100" else "H100",
+            "started": started.isoformat(), "old": m.get("sample_data") is not False,
+            "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(mount["name"]),
+                      "built_in": built_in if built_in is not None else m["can"].get("can_thread") == setup["thread"]},
+            "dB": can.get("front_dB") or None, "side_dB": can.get("side_dB") or None, "cost": _number(cost), "levels": {"can": level(can), "bare": level(bare)},
+        }
+    except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile):
+        raise ValueError("This is not a simulation results file, or it is damaged") from None
+
+
+def keep(data: bytes) -> str:
+    """Adds a results file. The same run again replaces its file."""
+    found = facts(io.BytesIO(data))
+    was = get(found["id"])
+    if was and was["state"] in GOING:
+        raise ValueError("This run is still going")
+    place = folder(found["id"])
+    place.mkdir(parents=True, exist_ok=True)
+    fresh = place / (FILE + ".new")
+    fresh.write_bytes(data)
+    os.replace(fresh, place / FILE)
+    put(found, state="saved", size=len(data))
+    return found["id"]
+
+
+def file(run_id: str) -> Path:
+    path = folder(run_id) / FILE
+    if need(run_id)["state"] != "saved" or not path.exists():
+        raise LookupError("This run has no results file")
+    return path
+
+
+def watched(run_id: str, name: str) -> Path:
+    """The STL or the setup of a run in progress"""
+    path = folder(run_id) / name
+    if need(run_id)["state"] not in GOING or not path.exists():
+        raise LookupError("This run can't be shown while it runs")
+    return path
+
+
+def remove(run_id: str) -> None:
+    """Takes a run out of the history, with its file and its readings"""
+    if need(run_id)["state"] in GOING:
+        raise ValueError("This run is still going. Cancel it first")
+    pending = site.record(run_id)
+    if pending:
+        site.forget(pending)
+    _write(_root() / READINGS, [r for r in _readings() if r["run"] != run_id])
+    shutil.rmtree(folder(run_id))
+
+
+# --- runs -------------------------------------------------------------------------------------------------------------
+
+def add(run_id: str, told: dict, stl: bytes) -> None:
+    """A run about to start: what the app says of it, and the STL and setup to show it with while it runs"""
+    given, setup = told["facts"], told["facts"]["setup"]
+    run = {"id": run_id, "name": _word(given["name"]), "bullet": True, "gpu": given["gpu"], "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "old": False,
+           "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(setup["mount"]), "built_in": bool(setup["built_in"])}}
+    place = folder(run_id)
+    place.mkdir(parents=True, exist_ok=True)
+    (place / CAN).write_bytes(stl)
+    _write(place / SETUP, told["app"])
+    put(run, state="preparing")
+
+
+def _ended(run: dict, state: str, reason: str | None, cost: float | None = None) -> None:
+    put(run, state=state, reason=reason or "No reason was given", live=None, cost=cost if cost is not None else run.get("cost"))
+    for name in (CAN, SETUP):
+        (folder(run["id"]) / name).unlink(missing_ok=True)
+
+
+def _collect(run: dict, pending: dict) -> None:
+    """Moves a packed file into the history. The raw output goes last, so a cut-off move can be repeated."""
+    packed, place = remote.VOLUME / pending["name"] / remote.RESULT, folder(run["id"])
+    if packed.exists():
+        found = facts(packed)
+        if found["id"] != run["id"]:
+            raise ValueError(f"The file made for {run['id']} belongs to {found['id']}")
+        size = packed.stat().st_size
+        os.replace(packed, place / FILE)
+        put(found, state="saved", size=size, cost=found["cost"] if found["cost"] is not None else pending.get("cost_usd"))
+    elif not (place / FILE).exists():
+        _ended(run, "failed", "It finished, but its results file is missing", pending.get("cost_usd"))
+    for name in (CAN, SETUP):
+        (place / name).unlink(missing_ok=True)
+    site.forget(pending)
+
+
+def _age(run: dict) -> float:
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
+
+
+def sync(ended) -> None:
+    """Brings the history up to date with what the runs themselves have noted"""
+    pending = {r["run_id"]: r for r in site.listing(ended) if not r.get("for")}
+    for run_id, now in pending.items():
+        run = get(run_id)
+        if run is None or run["state"] not in (*GOING, "stopped"):
+            continue
+        state = now["state"]
+        if state == "ready":
+            _collect(run, now)
+        elif state == "unpacked":
+            _ended(run, "failed", f"It finished, but its results file could not be made. Modal still has the raw results. {now.get('reason') or ''}".strip(), now.get("cost_usd"))
+        elif state in ("failed", "cancelled"):
+            _ended(run, state, now.get("reason"), now.get("cost_usd"))
+            site.forget(now)
+        else:
+            put(run, state=state, reason=now.get("reason"), live={k: now[k] for k in ("t_ms", "stop_ms", "elapsed_s", "cost_usd") if now.get(k) is not None})
+    for run in _all():
+        if run["state"] in GOING and run["id"] not in pending and _age(run) > LOST_S:
+            _ended(run, "failed", "Modal has no record of this run")
+
+
+def _all() -> list[dict]:
+    return [json.loads(f.read_text()) for f in _root().glob(f"*/{RECORD}")]
+
+
+def history(ended) -> dict:
+    sync(ended)
+    runs = [run | {"watchable": run["state"] in GOING and (folder(run["id"]) / SETUP).exists()} for run in _all()]
+    return {"runs": sorted(runs, key=lambda r: datetime.fromisoformat(r["started"]), reverse=True), "readings": _readings(), "modal": {"connected": True}}
+
+
+# --- meter readings ---------------------------------------------------------------------------------------------------
+
+def _readings() -> list[dict]:
+    path = _root() / READINGS
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def read(run_id: str, told: dict) -> None:
+    if need(run_id)["state"] != "saved":
+        raise ValueError("This run has no results yet")
+    shots, note = told.get("shots"), told.get("note", "")
+    if told.get("place") not in ("m1", "ear") or told.get("weight") not in ("A", "Z") or told.get("what") not in ("can", "bare") or not isinstance(note, str):
+        raise ValueError("Say where the meter was, its weighting and what was fired")
+    if not isinstance(shots, list) or not 0 < len(shots) <= 100 or not all(isinstance(n, (int, float)) and not isinstance(n, bool) and 60 <= n <= 200 for n in shots):
+        raise ValueError("Readings must be from 60 to 200 dB")
+    kept = _readings()
+    new = {"id": max((r["id"] for r in kept), default=0) + 1, "run": run_id, "at": round(datetime.now(timezone.utc).timestamp() * 1000),
+           "place": told["place"], "weight": told["weight"], "what": told["what"], "shots": shots, "note": note[:300]}
+    _write(_root() / READINGS, [new, *kept])
+
+
+def unread(reading: int) -> None:
+    _write(_root() / READINGS, [r for r in _readings() if r["id"] != reading])
