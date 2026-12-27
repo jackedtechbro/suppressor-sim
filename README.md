@@ -54,6 +54,8 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 | `app/` | SilentLab, the results viewer (React, Vite, Three.js) |
 | `site/` | The Cloudflare Worker behind SilentLab: sign-in, run history, files and meter readings |
 | `src/ssim/` | The `ssim` command and everything in Python |
+| `runner/` | The download that sets the solver up in someone's own Modal account, for GunCAD Bench ([how to make it](runner/pack.py)) |
+| `contract/` | What GunCAD Bench needs to know about the solver and its files |
 | `solver/` | The 3D solver, its tests and [results](solver/RESULTS.md) |
 | `rom/` | Source of the instant estimate |
 | `data/` | Cartridges, powders, threads, mounts and hand-offs |

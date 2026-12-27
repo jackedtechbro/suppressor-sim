@@ -1,0 +1,12 @@
+GunCAD Bench simulator
+Copyright 2026 GunCAD Bench. All rights reserved.
+
+You may install and run this software in your own Modal account to simulate your own designs, and keep and share the results. You may not redistribute it, sell it, or reverse engineer the compiled solver, except where the law allows that regardless.
+
+It comes with no warranty. Its results are estimates that have not been checked against a measured suppressor. Don't use them to decide whether something is safe to build or fire.
+
+This software contains:
+
+AMReX, copyright The Regents of the University of California, through Lawrence Berkeley National Laboratory, and its other contributors. See AMReX.txt.
+
+NVIDIA CUDA runtime libraries, copyright NVIDIA Corporation, distributed under the CUDA Toolkit End User License Agreement (https://docs.nvidia.com/cuda/eula/). They may only be used with this software, on systems with NVIDIA GPUs.
