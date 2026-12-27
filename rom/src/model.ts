@@ -4,7 +4,7 @@
  * The chain (conservative mass and energy per chamber, orifice links, positivity limiter, Heun steps) is adapted from
  * Bad Idea Labs `physics-core` by cameronpsutcliff (src/transient-1d.ts),
  * https://github.com/cameronpsutcliff/bad-idea-labs at decebd0de5f2976c9090bae5590541816866dc1c.
- * Used with the author's permission; see THIRD_PARTY.md. The 1D barrel, the bullet, the two gases, the jet that carries
+ * Published under the AGPL 3.0 or later with the author's permission; see THIRD_PARTY.md. The 1D barrel, the bullet, the two gases, the jet that carries
  * through the bores and the side channels are ours.
  */
 

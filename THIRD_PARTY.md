@@ -13,7 +13,7 @@ The instant estimate (`ssim rom`) started from this project by **[cameronpsutcli
 
 `src/ssim/rom/rom.mjs` is built from these files.
 
-**These three files are not covered by this repository's licence.** The author allowed this project to use the code with credit, but the source has no licence. Until the author agrees to one, nobody else has permission to reuse these files.
+**Permission:** on December 27, 2026 the author agreed to these adapted parts being published under the AGPL 3.0 or later, as long as they are credited in the README. Keep that credit there. This covers the adapted parts only, not the rest of `physics-core`.
 
 ## Library
 

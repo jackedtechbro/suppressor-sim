@@ -29,6 +29,7 @@ uv run ssim geometry plain --out runs/plain    # a made-up can to try things on
 - **After changing `data/`, materials, loads or prices,** run `uv run ssim contract`. `VERSION` in `src/ssim/contract.py` goes up only when something a reader relies on changes meaning or goes away.
 - **Fields in a `.gcsim` file are only added,** never renamed or removed.
 - **Credit what you use.** Published methods, data and code go in `THIRD_PARTY.md` or `docs/references.md`, with the licence. Code must be compatible with the AGPL.
+- **Keep the Bad Idea Labs credit in the README.** Its author allowed the instant estimate on that condition.
 - **Keep GunCAD Bench separate.** It may copy `contract/` (MIT) and nothing else. Never copy code from its private repo into this one.
 - Units: mm in geometry files, SI in the solver and the hand-off. Field names end in their unit, such as `_mm` or `_Pa`. The bore is the z axis, with +z toward the exit.
 - Comments say why, in one line. No history or dates in them.
