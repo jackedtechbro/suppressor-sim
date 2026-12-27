@@ -70,8 +70,8 @@ At 1 m to the side, subsonic 9 mm, no suppressor:
 | [Finnish suppressor trials 1999](http://guns.connect.fi/rs/trial1999.html), MP5, 312 m/s | 225 mm | 155 dB (152 dB at the shooter) |
 | [PEW Science 6.85](https://pewscience.com/sound-signature-reviews-free/sss-6-85-research-supplement-unsuppressed-subguns), HK SP5 | 8.9 in | 162.4 dB |
 | The same, SP5K | 5.8 in | 164.5 dB |
-| Our run `first-bare-bullet`, 147 gr | 16 in | 147 to 151 dB |
+| Our run `bare-r1`, 147 gr | 16 in | 151.3 dB |
 
-- **Ours isn't from the integral yet.** That run has no recording surface. It's the peak 300 mm to the side, 2340 Pa, carried to 1 m: 151 dB if it falls as 1/r, 147 dB if it keeps falling as it did from 150 to 300 mm.
+- **Ours is from the integral** over the surface the solver recorded.
 - **The barrels differ.** The barrel model gives 9.3 MPa at the muzzle for 8.9 in and 3.8 MPa for 16 in. PEW's two barrels show how the level follows that pressure. Carrying that trend on to 16 in, which is a guess from two points, gives about 3 dB less: roughly 152 dB on the Finnish scale and 159 dB on PEW's.
-- **So ours is 1 to 12 dB low**, and the published figures are 7 dB apart. The likely cause on our side is the grid: 4 mm cells at that distance round off the sharp front of the blast, and that takes most from the peak. It affects bare and suppressed runs alike, but not equally.
+- **So ours is about 1 to 8 dB low**, and the published figures are 7 dB apart. The likely cause on our side is the grid: 4 mm cells at that distance round off the sharp front of the blast, and that takes most from the peak. It affects bare and suppressed runs alike, but not equally.

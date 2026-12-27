@@ -27,18 +27,18 @@ uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-x
 
 | Can | Bullet | Exit | 300 mm to the side | Push on the bolt |
 |---|---|---|---|---|
-| `advanced-v1` (flow-through) | yes, with friction, heat and spin | 9.3 | 17.4 | 1.02x |
-| | yes, without them | 10.7 | 17.9 | 1.10x |
+| **`advanced-v1` (flow-through)** | **yes, current solver** | **9.2** | **17.3** | **1.02x** |
+| | yes, no friction, heat or spin | 10.7 | 17.9 | 1.10x |
 | | no | 15.4 | 18.4 | 1.08x |
-| `traditional` | yes, with friction, heat and spin | 14.6 | 23.9 | 1.34x |
-| | yes, without them | 15.4 | 23.1 | 1.52x |
+| **`traditional`** | **yes, current solver** | **15.3** | **24.3** | **1.34x** |
+| | yes, no friction, heat or spin | 15.4 | 23.1 | 1.52x |
 | | no | 19.3 | 22.6 | 1.53x |
 
-Only compare rows of the same kind:
+The current rows are from December 27 (solver version 2, `bare-r1`, `traditional-r1` and `advanced-v1-r1`). Only compare rows of the same kind:
 
-- **Push** is the bolt-face impulse over the whole run, about 7.4 ms. For `traditional` it was still rising at the end (with friction, 1.24x after 5 ms), so its final figure is higher.
+- **Push** is the bolt-face impulse over the whole run, about 7.4 ms. For `traditional` it was still rising at the end (1.24x after 5 ms in the current run), so its final figure is higher.
 - **The rows without a bullet** start from an estimated muzzle state, with one ideal gas standing in for both propellant gas and air.
-- **The runs with a bullet** started with 3% more propellant gas than the barrel model gives, because their barrel had no chamber and a slightly wide bore. That is fixed, but no can has been run since, so don't compare new runs with these.
+- **The older rows with a bullet** started with 3% more propellant gas than the barrel model gives, because their barrel had no chamber and a slightly wide bore.
 
 ## What to trust
 
