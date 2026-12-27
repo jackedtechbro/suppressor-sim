@@ -16,7 +16,7 @@ from ssim.cloud.service import SOLVER_APP, api, ended, launch, stop
 # The app, its volume and its secret all have this name.
 NAME = "gcbench-simulate"
 KEY, ABOUT = "GCBENCH_SIMULATE_KEY", "GCBENCH_SIMULATE_ABOUT"
-# In the download: solver/, data/ and about.json sit beside the package.
+# In the download: solver/, data/, about.json and solver.json sit beside the package.
 PAYLOAD = Path(__file__).resolve().parents[2]
 PACKAGES = ("numpy==2.5.5", "scipy==1.18.1", "trimesh==5.2.6", "manifold3d==4.0.0", "networkx==3.7", "pyyaml==6.0.5")
 
@@ -26,13 +26,25 @@ def about() -> dict:
     return json.loads(os.environ.get(ABOUT) or (PAYLOAD / "about.json").read_text())
 
 
+def _with_solver(image: modal.Image) -> modal.Image:
+    """Modal fetches the compiled solver itself, so nobody uploads it. GCBENCH_SIMULATE_SOLVER names a local copy instead."""
+    told, folder = json.loads((PAYLOAD / "solver.json").read_text()), remote.binary(True).parent
+    local = os.environ.get("GCBENCH_SIMULATE_SOLVER")
+    if local:
+        image = image.add_local_file(local, "/tmp/solver.tar.gz", copy=True)
+    elif told.get("url"):
+        image = image.run_commands(f"curl -fsSL --retry 3 -o /tmp/solver.tar.gz '{told['url']}'")
+    else:
+        raise ValueError("this build of the installer doesn't say where its solver is")
+    return image.run_commands(f"echo '{told['sha256']}  /tmp/solver.tar.gz' | sha256sum -c - && mkdir -p {folder} && tar -xzf /tmp/solver.tar.gz -C {folder} && rm /tmp/solver.tar.gz")
+
+
 def _images():
     settings = {"SSIM_VOLUME": NAME, SOLVER_APP: NAME, ABOUT: json.dumps(about())}
     small = modal.Image.debian_slim(python_version="3.12").pip_install("starlette==1.11.2").env(settings)
     # The solver was built on this Ubuntu, so it needs a C library at least as new.
-    full = (modal.Image.from_registry("ubuntu:24.04", add_python="3.12").apt_install("libstdc++6", "libgomp1").pip_install(*PACKAGES)
-            .env(settings | {"LD_LIBRARY_PATH": str(remote.binary(True).parent)})
-            .add_local_dir(PAYLOAD / "solver/bin", str(remote.binary(True).parent), copy=True).run_commands(f"chmod +x {remote.binary(True)}")
+    full = _with_solver(modal.Image.from_registry("ubuntu:24.04", add_python="3.12").apt_install("libstdc++6", "libgomp1", "ca-certificates", "curl").pip_install(*PACKAGES))
+    full = (full.env(settings | {"LD_LIBRARY_PATH": str(remote.binary(True).parent)})
             .add_local_dir(PAYLOAD / "solver/tools", "/solver/tools").add_local_dir(PAYLOAD / "data", "/data"))
     return small.add_local_python_source("ssim"), full.add_local_python_source("ssim")
 

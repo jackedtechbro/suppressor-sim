@@ -215,17 +215,17 @@ def main() -> int:
         args.run(tell, args)
         return 0
     except KeyboardInterrupt:
-        why = "Stopped"
+        why, kind = "Stopped", None
     except Problem as problem:
-        why = str(problem)
+        why, kind = str(problem), None
     except Exception as error:
         import modal
 
         if isinstance(error, modal.exception.AuthError):
-            why = "Modal didn't accept the sign-in. Sign in again"
+            why, kind = "Modal didn't accept the sign-in. Sign in again", "auth"
         else:
-            why = f"{type(error).__name__}: {error}"
-    print(json.dumps({"error": why}) if args.json else f"\n{why}", file=sys.stdout if args.json else sys.stderr, flush=True)
+            why, kind = f"{type(error).__name__}: {error}", None
+    print(json.dumps({"error": why, "code": kind}) if args.json else f"\n{why}", file=sys.stdout if args.json else sys.stderr, flush=True)
     return 1
 
 

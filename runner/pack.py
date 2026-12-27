@@ -1,15 +1,20 @@
-"""Makes the download: a wheel with the installer, the compiled solver and only the Python a run needs.
+"""Makes the two downloads in runner/dist: the compiled solver, and a small wheel with the installer and only the Python a run needs.
 
-    uv run python runner/pack.py BIN     BIN is the folder runner/compiled.py fills
+    uv run python runner/pack.py BIN [URL]
+
+BIN is the folder runner/compiled.py fills. URL is where the solver will be published. Without it, the wheel only works with GCBENCH_SIMULATE_SOLVER set to the solver file.
 
 The C++ source, the instant estimate (Bad Idea Labs code) and NVIDIA's developer kit stay out.
 """
 
 import ast
+import gzip
+import hashlib
 import json
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -25,7 +30,7 @@ LEFT_OUT = {"ssim.geometry.step"}
 FORBIDDEN = ("ssim.rom", "ssim.cloud.app", "ssim.cloud.spend", "ssim.cloud.web")
 # What NVIDIA's CUDA license, Attachment A, lets an application bring along.
 NVIDIA = ("libcudart.so", "libcurand.so")
-OURS = ("ssim_solver", "solver.json")
+OURS = ("ssim_solver",)
 
 
 def _file(module: str) -> Path | None:
@@ -51,8 +56,27 @@ def modules(entry: str = ENTRY) -> dict[str, Path]:
     return found
 
 
-def stage(compiled: Path, out: Path) -> Path:
-    """Lays the package out in `out`"""
+def solver(compiled: Path, out: Path) -> tuple[Path, dict]:
+    """The solver, NVIDIA's libraries and the notices in one archive. The same files always give the same archive."""
+    commit = json.loads((compiled / "solver.json").read_text())["commit"]
+    files = sorted(p for p in compiled.iterdir() if p.name != "solver.json")
+    for path in files:
+        if path.name not in OURS and not path.name.startswith(NVIDIA):
+            raise SystemExit(f"{path.name} isn't on the list of files the download may contain")
+    out.mkdir(parents=True, exist_ok=True)
+    archive = out / f"gcbench-simulate-solver-{commit}.tar.gz"
+    with open(archive, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, compresslevel=6, filename="") as packed, tarfile.open(fileobj=packed, mode="w") as tar:
+        for path in [*files, *sorted((HERE / "licenses").iterdir())]:
+            entry = tarfile.TarInfo(path.name if path in files else f"licenses/{path.name}")
+            entry.size, entry.mode = path.stat().st_size, 0o755 if path in files else 0o644
+            with open(path, "rb") as f:
+                tar.addfile(entry, f)
+    with open(archive, "rb") as f:
+        return archive, {"commit": commit, "sha256": hashlib.file_digest(f, "sha256").hexdigest()}
+
+
+def stage(told: dict, out: Path) -> Path:
+    """Lays the wheel out in `out`. `told` says which solver it installs, its hash and its address."""
     package = out / "src/gcbench_simulate"
     payload = package / "payload"
     shutil.copytree(HERE / "gcbench_simulate", package, ignore=shutil.ignore_patterns("__pycache__"))
@@ -65,14 +89,9 @@ def stage(compiled: Path, out: Path) -> Path:
     _copy(SRC / "ssim/thermal/materials.yaml", payload / "ssim/thermal/materials.yaml")
     shutil.copytree(ROOT / "data", payload / "data", ignore=shutil.ignore_patterns("handoffs", ".DS_Store"))
     _copy(ROOT / "solver/tools/make_case.py", payload / "solver/tools/make_case.py")
-    for path in sorted(compiled.iterdir()):
-        if path.name not in OURS and not path.name.startswith(NVIDIA):
-            raise SystemExit(f"{path.name} isn't on the list of files the download may contain")
-        if path.name != "solver.json":
-            _copy(path, payload / "solver/bin" / path.name)
     contract = json.loads((ROOT / "contract/version.json").read_text())["contract"]
-    solver = json.loads((compiled / "solver.json").read_text())["commit"]
-    (payload / "about.json").write_text(json.dumps({"contract": contract, "runner": VERSION, "solver": solver}))
+    (payload / "about.json").write_text(json.dumps({"contract": contract, "runner": VERSION, "solver": told["commit"]}))
+    (payload / "solver.json").write_text(json.dumps(told))
     shutil.copytree(HERE / "licenses", out / "licenses")
     shutil.copy(HERE / "README.md", out / "README.md")
     (out / "pyproject.toml").write_text(f'''[project]
@@ -100,10 +119,14 @@ def _copy(path: Path, to: Path) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
+    archive, told = solver(Path(sys.argv[1]), HERE / "dist")
+    if len(sys.argv) == 3:
+        told["url"] = sys.argv[2]
+    print(f"{archive.name}: {archive.stat().st_size / 1e6:.0f} MB, sha256 {told['sha256']}")
     with tempfile.TemporaryDirectory() as temporary:
-        folder = stage(Path(sys.argv[1]), Path(temporary) / "gcbench-simulate")
+        folder = stage(told, Path(temporary) / "gcbench-simulate")
         subprocess.run(["uv", "build", "--wheel", "--out-dir", str(HERE / "dist"), str(folder)], check=True)
 
 

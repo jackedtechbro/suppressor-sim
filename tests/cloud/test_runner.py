@@ -4,6 +4,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,7 @@ def compiled(tmp_path):
 
 
 def test_only_what_a_run_needs_is_in_it(compiled, tmp_path):
-    out = pack.stage(compiled, tmp_path / "out")
+    out = pack.stage(pack.solver(compiled, tmp_path)[1], tmp_path / "out")
     files = [str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()]
     assert not [f for f in files if f.endswith((".cpp", ".H", ".h", ".ts", ".mjs", ".stl")) or "/rom/" in f or "handoffs" in f]
     assert not [f for f in files if f.endswith(".py") and "bad-idea" in (out / f).read_text().lower().replace(" ", "-")]
@@ -43,12 +44,16 @@ def test_only_what_a_run_needs_is_in_it(compiled, tmp_path):
 def test_other_libraries_are_refused(compiled, tmp_path):
     (compiled / "libcupti.so.12").write_text("x")
     with pytest.raises(SystemExit, match="libcupti"):
-        pack.stage(compiled, tmp_path / "out")
+        pack.solver(compiled, tmp_path)
 
 
 def test_the_app_loads_from_the_download_with_nothing_but_modal(compiled, tmp_path):
     """In a fresh Python that can't see this checkout, or any package the installer doesn't ask for"""
-    out = pack.stage(compiled, tmp_path / "out")
+    archive, told = pack.solver(compiled, tmp_path)
+    assert pack.solver(compiled, tmp_path / "again")[1] == told
+    with tarfile.open(archive) as tar:
+        assert tar.getnames() == ["ssim_solver", "licenses/AMReX.txt", "licenses/NOTICE.txt"] and tar.getmember("ssim_solver").mode == 0o755
+    out = pack.stage(told | {"url": "https://example.com/solver.tar.gz"}, tmp_path / "out")
     code = """
 import sys
 sys.path[:0] = [sys.argv[1]]
