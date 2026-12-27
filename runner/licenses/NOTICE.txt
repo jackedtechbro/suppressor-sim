@@ -1,7 +1,7 @@
 suppressor-sim, packaged for GunCAD Bench
 Copyright 2026 The suppressor-sim authors
 
-This is free software under the GNU Affero General Public License, version 3 or later, with an additional permission for NVIDIA's CUDA libraries. See LICENSE and LICENSE-EXCEPTION.md. The source is at https://github.com/jjjrmy/suppressor-sim, at the commit named in the solver's file name.
+This is free software under the GNU Affero General Public License, version 3 or later, with an additional permission for NVIDIA's CUDA libraries. See LICENSE and LICENSE-EXCEPTION.md. The full source is at https://github.com/jjjrmy/suppressor-sim, under the release tag these files were downloaded from.
 
 It comes with no warranty. Its results are estimates that have not been checked against a measured suppressor. Don't use them to decide whether something is safe to build or fire.
 
