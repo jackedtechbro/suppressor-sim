@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1162" height="1092" viewBox="0 0 1162 1092" fill="#000000" role="img" aria-labelledby="logo-title logo-description">
+<title id="logo-title">INFLNK — secondary boxed logo</title>
+<desc id="logo-description">Reference-matched rectangular badge with heavy oblique vertical INFLNK lettering in the left compartment and oversized stepped layers integrated with the right frame. Lettering has 46 units of equal padding on every side. Black editable filled vector paths, transparent background.</desc>
+<g id="secondary-badge" inkscape:groupmode="layer" inkscape:label="INFLNK reference badge" transform="translate(20 20)"><g id="badge-frame" inkscape:groupmode="layer" inkscape:label="Heavy rectangular frame and divider"><g fill-rule="evenodd"><path id="outer-rectangular-frame" d="M0 0H1122V1052H0Z M40 40V1012H1082V40Z"/></g><path id="left-compartment-divider" d="M280.17869 40H320.17869V1012H280.17869Z"/></g>
+<g id="integrated-layer-symbol" inkscape:groupmode="layer" inkscape:label="Oversized stepped layers integrated into the frame"><path id="badge-layer-1" d="M320.07869,461 763.2587,98 1082.1,98 1082.1,377 921.14913,377 739.57514,532 320.07869,532Z"/>
+<path id="badge-layer-2" d="M320.07869,649 750.43011,649 939.89862,488 1082.1,488 1082.1,601 939.89862,601 757.33781,759 320.07869,759Z"/>
+<path id="badge-layer-3" d="M320.07869,875 771.15322,875 960.62173,709 1082.1,709 1082.1,821 979.37122,821 790.88953,984 320.07869,984Z"/></g>
+<g id="vertical-inflnk" inkscape:groupmode="layer" inkscape:label="INFLNK — vertical outlined reference lettering"><path id="badge-letter-K" d="M86,86 159.58534,174.70561 234.17869,120.27262 234.17869,172.68958 168.6575,222.08247 234.17869,246.27491 234.17869,288.61168 86,233.17068 86,192.84994 147.48912,215.02635 86,137.40893Z"/>
+<path id="badge-letter-N2" d="M86,250.30699 234.17869,306.75601 234.17869,343.04467 142.44903,378.32532 234.17869,413.60596 234.17869,455.94273 86,399.4937 86,357.15693 170.67354,321.87629 86,290.62772Z"/>
+<path id="badge-letter-L" d="M199.90607,458.96678 234.17869,471.063 234.17869,586.98511 86,530.53608 86,489.20733 199.90607,531.5441Z"/>
+<path id="badge-letter-F" d="M86,547.67239 118.25659,559.76861 118.25659,637.38603 143.45704,646.45819 143.45704,569.8488 175.71363,581.94502 175.71363,659.56243 234.17869,681.73883 234.17869,726.09164 86,666.61856Z"/>
+<path id="badge-letter-N1" d="M86,685.7709 234.17869,745.24399 234.17869,781.53265 141.44101,818.82932 234.17869,856.126 234.17869,900.47881 86,837.98167 86,796.65292 171.68156,760.36426 86,726.09164Z"/>
+<path id="badge-letter-I" d="M86,857.13402 234.17869,919.63116 234.17869,966 86,902.49485Z"/></g></g>
+</svg>

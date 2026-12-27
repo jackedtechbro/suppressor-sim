@@ -218,3 +218,21 @@ Copyright 2026 The suppressor-sim authors. **[GNU AGPL 3.0 or later](LICENSE)**,
 One part differs: [`contract/`](contract/) is under the [MIT licence](contract/LICENSE), so any program can work with the solver.
 
 It comes with no warranty. Don't use its results to decide whether something is safe to build or fire.
+
+---
+
+<div align="center">
+
+Sponsored by
+
+<a href="https://guncadbench.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsors/guncad-bench-dark.svg"><img src="docs/images/sponsors/guncad-bench-light.svg" alt="GunCAD Bench" height="44"></picture></a>
+
+in conjunction with
+
+<a href="https://infolink.tech/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsors/inflnk-dark.svg"><img src="docs/images/sponsors/inflnk-light.svg" alt="INFLNK" height="64"></picture></a>
+
+Compute partner
+
+<a href="https://rend.ai/"><img src="docs/images/sponsors/rend.svg" alt="" height="48"><br><b>Rend</b></a>
+
+</div>
