@@ -1,12 +1,13 @@
-import json
 import math
 
 import pytest
 
-from conftest import EXAMPLES
 from ssim.geometry import mesh as meshes
+from ssim.geometry import plain
 from ssim.geometry.prep import inspect, prepare
 from ssim.geometry.solids import tube
+
+IDS = ["BC", "B1", "B2", "B3", "B4"]
 
 
 def area(r_out, r_in=0.0):
@@ -67,22 +68,18 @@ def test_vent_opens_to_the_outside(tmp_path):
     assert g["chambers"][2]["openings"] == [{"to": "outside", "area_mm2": pytest.approx(area(3), rel=0.1)}]
 
 
-def test_examples():
-    path = EXAMPLES / "traditional"
-    total = json.loads((path / "geometry.json").read_text())["volumes_mm3"]["total_mm3"]
-    g = prepare(path / "can.stl", "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7).geometry
-    assert [c["id"] for c in g["chambers"]] == ["BC", "B1", "B2", "B3", "B4", "B5", "B6"]
-    assert sum(c["volume_mm3"] for c in g["chambers"]) == pytest.approx(total, rel=0.01)
-    flow = prepare(EXAMPLES / "advanced-final" / "can.stl", "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7).geometry
-    assert len(flow["chambers"]) == 7
-    # Its outer channel runs the length of the can and reaches back behind the muzzle.
-    channel = flow["chamber_passages"][0]
-    assert channel["connects"] == ["BC", "B1", "B2", "B3", "B4", "B5", "B6", "outside"] and channel["gas_from_mm"] < flow["muzzle_z_mm"]
+def test_plain_cans(plain_can, tmp_path):
+    g = prepare(plain_can, "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7).geometry
+    assert [c["id"] for c in g["chambers"]] == IDS
+    assert sum(c["volume_mm3"] for c in g["chambers"]) == pytest.approx(plain.gas_mm3(), rel=0.01)
+    vented = plain.prepared(tmp_path, "vented").geometry
+    assert {tuple(p["connects"]) for p in vented["chamber_passages"]} == {("BC", "B1"), ("B1", "B2")}
+    assert [c["open_to"] for c in vented["chambers"]] == [[], [], [], [], ["outside"]]
 
 
 def test_before_a_mount_is_chosen(hub_can):
     report = inspect(hub_can)
-    assert [c["id"] for c in report["chambers"]] == ["BC", "B1", "B2", "B3", "B4", "B5", "B6"]
+    assert [c["id"] for c in report["chambers"]] == IDS
 
 
 def test_bare_has_none():

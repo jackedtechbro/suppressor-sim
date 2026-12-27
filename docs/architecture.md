@@ -33,7 +33,7 @@ Field names carry their unit as a suffix.
 
 ### Geometry
 
-The ForgeCAD export is used unchanged. `flowthrough-9mm/export-cfd.sh` in the ForgeCAD project is the reference exporter, and `examples/geometry/` holds three of its outputs.
+`ssim geometry prep` writes this folder from a can file. `ssim geometry plain` writes one for a made-up can.
 
 | File | Contents |
 |---|---|

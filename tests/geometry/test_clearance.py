@@ -4,7 +4,6 @@ import math
 import numpy as np
 import pytest
 
-from conftest import EXAMPLES
 from ssim.ballistics.bullet import Bullet
 from ssim.ballistics.data import cartridge_ids, load_cartridge
 from ssim.cli import main
@@ -15,7 +14,6 @@ from ssim.geometry.library import load_mount, load_threads
 from ssim.geometry.prep import inspect, prepare
 
 THREADS = load_threads()
-CAN = EXAMPLES / "traditional" / "can.stl"
 DIRECT = dict(barrel_thread="1/2x28", thread_length_mm=12.7)
 # Near enough a plain cylinder, 9 mm wide and 20 mm long.
 SLUG = Bullet("slug", 0.01, 0.009, 0.020, "flat", 1e-9, 0.0089999)
@@ -77,8 +75,8 @@ def test_verdict_limits():
     assert [verdict(g) for g in (-0.1, 0, 0.01, TIGHT_BELOW_MM - 0.01, TIGHT_BELOW_MM, 1)] == ["fail", "fail", "tight", "tight", "pass", "pass"]
 
 
-def test_prep_reports_the_worst_case(tmp_path):
-    result = prepare(CAN, "9mm-luger", 406.4, **DIRECT)
+def test_prep_reports_the_worst_case(plain_can, tmp_path):
+    result = prepare(plain_can, "9mm-luger", 406.4, **DIRECT)
     result.write(tmp_path)
     g = json.loads((tmp_path / "geometry.json").read_text())
     c, spots = g["clearance"], g["bore_clearance"]
@@ -92,17 +90,17 @@ def test_prep_reports_the_worst_case(tmp_path):
     assert c["verdict"] == "tight" and "worst_case_tight" in codes(result) and result.ok
 
 
-def test_overrides():
-    exact = prepare(CAN, "9mm-luger", 406.4, load_id="147-xtp-ultimate-max", runout_mm=0, yaw_deg=0, **DIRECT)
+def test_overrides(plain_can):
+    exact = prepare(plain_can, "9mm-luger", 406.4, load_id="147-xtp-ultimate-max", runout_mm=0, yaw_deg=0, **DIRECT)
     assert all(s["worst_gap_per_side_mm"] == pytest.approx(s["clearance_per_side_mm"], abs=1.1e-3) for s in exact.geometry["bore_clearance"])
     assert exact.geometry["clearance"]["verdict"] == "pass" and not exact.geometry["estimated"]
-    crooked = prepare(CAN, "9mm-luger", 406.4, runout_mm=0.6, **DIRECT)
+    crooked = prepare(plain_can, "9mm-luger", 406.4, runout_mm=0.6, **DIRECT)
     c = crooked.geometry["clearance"]
     assert c["runout_at_front_mm"] == 0.6 and c["runout_source"] == "user" and c["verdict"] == "fail"
     # It might touch, so it warns; only a centered bullet that hits stops the export.
     assert crooked.ok and "worst_case_contact" in codes(crooked)
     with pytest.raises(ValueError, match="runout"):
-        prepare(CAN, "9mm-luger", 406.4, runout_mm=-1, **DIRECT)
+        prepare(plain_can, "9mm-luger", 406.4, runout_mm=-1, **DIRECT)
 
 
 def test_mount_bore_ignores_joints_ahead_of_it(hub_can):
@@ -117,13 +115,13 @@ def test_bare_muzzle_has_no_clearance():
     assert prepare(None, "9mm-luger", 406.4, **DIRECT).geometry["clearance"] is None
 
 
-def test_inspect(hub_can, capsys):
-    plain = inspect(CAN)
+def test_inspect(plain_can, hub_can, capsys):
+    plain = inspect(plain_can)
     assert plain["clearance"] is None and plain["bore_clearance"] is None
-    full = prepare(CAN, "9mm-luger", 406.4, **DIRECT).geometry
-    assert main(["geometry", "inspect", str(CAN), "--cartridge", "9mm-luger", "--json"]) == 0
+    full = prepare(plain_can, "9mm-luger", 406.4, **DIRECT).geometry
+    assert main(["geometry", "inspect", str(plain_can), "--cartridge", "9mm-luger", "--json"]) == 0
     seen = json.loads(capsys.readouterr().out)
     assert seen["bore_clearance"] == full["bore_clearance"]
     assert seen["clearance"]["worst_gap_per_side_mm"] == full["clearance"]["worst_gap_per_side_mm"]
     assert [j["kind"] for j in inspect(hub_can, cartridge_id="9mm-luger")["clearance"]["joints"]] == ["direct_thread", "hub_thread"]
-    assert main(["geometry", "inspect", str(CAN), "--yaw", "1"]) == 2
+    assert main(["geometry", "inspect", str(plain_can), "--yaw", "1"]) == 2

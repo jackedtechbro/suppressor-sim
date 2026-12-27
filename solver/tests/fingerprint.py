@@ -1,4 +1,4 @@
-"""Hash the output of three short cases, to show that a refactor changed nothing: fingerprint.py <solver binary>"""
+"""Hash the output of three short cases, to show that a refactor changed nothing: uv run python fingerprint.py <solver binary>"""
 import hashlib
 import subprocess
 import sys
@@ -7,15 +7,21 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-G = "examples/geometry"
+sys.path.insert(0, str(ROOT / "src"))
+from ssim.geometry import plain  # noqa: E402
+
+TMP = tempfile.TemporaryDirectory()
+G = TMP.name
+for name in ("plain", None):
+    plain.prepared(Path(G) / (name or "bare"), name)
 BOX = ["geometry.coord_sys=0", "geometry.is_periodic=0 0 0", "amr.v=0", "amrex.v=0", "run.slice_dt=1", "run.diag_int=5"]
 CASES = {
     # An STL can, four levels, turbulence, 3D output.
     "can": BOX + ["amr.n_cell=16 16 32", "amr.max_level=2", "amr.blocking_factor=8", "geometry.prob_lo=-0.032 -0.032 0.03",
-                  "geometry.prob_hi=0.032 0.032 0.158", f"solid.stl={G}/advanced-final/barrel.stl {G}/advanced-final/can.stl",
+                  "geometry.prob_hi=0.032 0.032 0.158", f"solid.stl={G}/plain/barrel.stl {G}/plain/can.stl",
                   "refine.zones=a b", "refine.a.cyl=0.027 0 0.2", "refine.a.level=1", "refine.b.cyl=0.012 0.05 0.1", "refine.b.level=2",
                   "init.regions=g", "init.g.cyl=0.0056 0 0.06", "init.g.p=3e6", "init.g.T=900", "init.g.w=300", "init.g.Y=1", "turb.model=ke",
-                  "probe.names=p q", "probe.p=1e-4 1e-4 0.08", "probe.q=0.02 1e-4 0.1", "field.box=-0.02 -0.02 0.05 0.02 0.02 0.1",
+                  "probe.names=p q", "probe.p=1e-4 1e-4 0.08", "probe.q=0.012 1e-4 0.1", "field.box=-0.02 -0.02 0.05 0.02 0.02 0.1",
                   "run.max_step=60", "run.stop_time=1"],
     # The hand-off, two gases and the bullet leaving the muzzle.
     "bullet": BOX + ["amr.n_cell=16 16 48", "amr.max_level=2", "amr.blocking_factor=8", "geometry.prob_lo=-0.032 -0.032 -0.12",

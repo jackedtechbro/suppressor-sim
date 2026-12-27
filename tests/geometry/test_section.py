@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from conftest import EXAMPLES
 from ssim.cli import main
 from ssim.geometry import mesh as meshes
+from ssim.geometry import plain
 from ssim.geometry.mesh import GeometryError
 from ssim.geometry.prep import prepare
 from ssim.geometry.section import read_section
@@ -103,18 +103,18 @@ def test_bad_drawings(tmp_path):
         read_section(dark)
 
 
-def test_a_real_can_survives_the_round_trip(tmp_path):
-    """Draw the traditional can's section, read it back, and prepare it like any can."""
-    solid = meshes.read_solid(EXAMPLES / "traditional" / "can.stl")
+def test_a_can_survives_the_round_trip(tmp_path):
+    """Draw the plain can's section, read it back, and prepare it like any can."""
+    solid = plain.solid()
     cut = solid.rotate([90, 0, 0]).slice(0)
     loops = [[(-y, x) for x, y in loop] for loop in cut.to_polygons()]
     loops = [l for l in loops if np.mean([r for _, r in l]) > 0]
-    section = read_section(draw(tmp_path / "can.png", loops, scale=12), length_mm=178)
+    section = read_section(draw(tmp_path / "can.png", loops, scale=12), length_mm=160)
     assert section.solid().volume() == pytest.approx(solid.volume(), rel=0.015)
     section.write(tmp_path / "out")
     result = prepare(tmp_path / "out" / "section.stl", "9mm-luger", 406.4, barrel_thread="1/2x28", thread_length_mm=12.7)
     assert result.ok and result.geometry["muzzle_z_mm"] == pytest.approx(12.7, abs=0.15)
-    assert len(result.geometry["chambers"]) == 7
+    assert len(result.geometry["chambers"]) == 5
 
 
 def test_command_line(tmp_path, capsys):

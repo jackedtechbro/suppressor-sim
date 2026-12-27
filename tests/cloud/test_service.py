@@ -3,19 +3,21 @@
 import json
 import subprocess
 import sys
+import tempfile
+from functools import cache
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
 from ssim.cloud import remote, service, site
+from ssim.geometry import plain
 
 KEY = "k" * 40
 AUTH = {"authorization": f"Bearer {KEY}"}
 SETUP = {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "threadLen": 12.7, "unit": "mm", "axis": "z", "flip": False,
          "mount": None, "gpu": "H100", "hours": 1, "name": "my can.stl", "material": "ti64_lpbf"}
 FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "mount": "Direct thread", "built_in": True}}
-STL = (Path(__file__).parents[2] / "examples/geometry/traditional/can.stl").read_bytes()
 
 
 class Volume:
@@ -41,8 +43,14 @@ def modal(tmp_path, monkeypatch):
     return client, tmp_path, calls
 
 
+@cache
+def stl() -> bytes:
+    with tempfile.TemporaryDirectory() as tmp:
+        return plain.write_stl(Path(tmp) / "can.stl").read_bytes()
+
+
 def start(client, **changes):
-    return client.post("/library/runs", content=json.dumps({"setup": SETUP | changes, "facts": FACTS, "app": {}}).encode() + b"\n" + STL)
+    return client.post("/library/runs", content=json.dumps({"setup": SETUP | changes, "facts": FACTS, "app": {}}).encode() + b"\n" + stl())
 
 
 def begin(modal, **changes):

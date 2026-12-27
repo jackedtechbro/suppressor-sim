@@ -38,13 +38,14 @@ GPUs want fewer, bigger boxes than CPUs: add `--set amr.max_grid_size=128 --set 
 From the repo root:
 
 ```sh
-python3 solver/tools/make_case.py examples/geometry/bare solver/runs/kit-bare.inputs
+uv run ssim geometry plain bare --out runs/bare
+python3 solver/tools/make_case.py runs/bare solver/runs/kit-bare.inputs
 python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
 `make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-free-bullet`, `--no-rifling`, `--no-record` and `--wall-K 0` (heat only) turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning. Unknown settings and values are refused too.
 
-The OpenFOAM kit's own barrel was a plain 9.0 mm tube. For an exact comparison with it, take `examples/geometry/` from commit `ed61adf`.
+The OpenFOAM kit's own barrel was a plain 9.0 mm tube, so this one isn't an exact match for it.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
@@ -78,4 +79,4 @@ The log says what set each time step: the place, its cell size, and the step the
 
 `python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart` and `records`.
 
-`python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `python3 solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.
+`python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `uv run python solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

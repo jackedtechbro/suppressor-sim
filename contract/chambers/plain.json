@@ -1,0 +1,257 @@
+{
+  "style": "uploaded",
+  "units": "mm",
+  "od_mm": 40.0,
+  "length_mm": 160.0,
+  "bore_mm": 10.197,
+  "muzzle_z_mm": 12.7,
+  "front_z_mm": 160.0,
+  "rear_z_mm": 0.0,
+  "barrel_length_mm": 406.4,
+  "barrel_bore_mm": 8.917,
+  "barrel_od_mm": 12.7,
+  "barrel_body_od_mm": 19.05,
+  "barrel_shoulder_z_mm": 0.0,
+  "barrel_chamber_length_mm": 13.64,
+  "barrel_chamber_bore_mm": 7.168,
+  "location_in_fluid_mm": [
+    7.31,
+    27.13,
+    181.7
+  ],
+  "cartridge": {
+    "id": "9mm-luger",
+    "bullet_diameter_mm": 9.017,
+    "load": null
+  },
+  "mount": {
+    "barrel_thread": "1/2x28",
+    "barrel_thread_length_mm": 12.7,
+    "can_seat_z_mm": 0.0,
+    "stack": []
+  },
+  "bore_clearance": [
+    {
+      "where": "bore 1",
+      "z_mm": 33.0,
+      "diameter_mm": 10.197,
+      "clearance_per_side_mm": 0.59,
+      "status": "ok",
+      "runout_mm": 0.133,
+      "worst_gap_per_side_mm": 0.26,
+      "verdict": "pass"
+    },
+    {
+      "where": "bore 2",
+      "z_mm": 66.0,
+      "diameter_mm": 10.197,
+      "clearance_per_side_mm": 0.59,
+      "status": "ok",
+      "runout_mm": 0.177,
+      "worst_gap_per_side_mm": 0.216,
+      "verdict": "pass"
+    },
+    {
+      "where": "bore 3",
+      "z_mm": 92.0,
+      "diameter_mm": 10.197,
+      "clearance_per_side_mm": 0.59,
+      "status": "ok",
+      "runout_mm": 0.212,
+      "worst_gap_per_side_mm": 0.182,
+      "verdict": "pass"
+    },
+    {
+      "where": "bore 4",
+      "z_mm": 118.0,
+      "diameter_mm": 10.197,
+      "clearance_per_side_mm": 0.59,
+      "status": "ok",
+      "runout_mm": 0.246,
+      "worst_gap_per_side_mm": 0.147,
+      "verdict": "tight"
+    },
+    {
+      "where": "bore 5",
+      "z_mm": 157.0,
+      "diameter_mm": 10.197,
+      "clearance_per_side_mm": 0.59,
+      "status": "ok",
+      "runout_mm": 0.298,
+      "worst_gap_per_side_mm": 0.095,
+      "verdict": "tight"
+    }
+  ],
+  "clearance": {
+    "verdict": "tight",
+    "worst_gap_per_side_mm": 0.095,
+    "worst_at": "bore 5",
+    "worst_z_mm": 157.0,
+    "centered_gap_per_side_mm": 0.59,
+    "tight_below_mm": 0.15,
+    "bullet": "xtp-147",
+    "bullet_length_mm": 16.637,
+    "yaw_deg": 1.5,
+    "yaw_source": "default",
+    "swept_radius_mm": 4.705,
+    "runout_at_front_mm": 0.302,
+    "runout_source": "default",
+    "joints": [
+      {
+        "where": "barrel",
+        "kind": "direct_thread",
+        "z_mm": 0.0,
+        "offset_mm": 0.0889,
+        "tilt_deg": 0.0764,
+        "estimate": false,
+        "note": "SAAMI Z299.6 limits: thread within .0035 in of the bore, shoulder square within .0010 in over 19.1 mm"
+      }
+    ]
+  },
+  "chambers": [
+    {
+      "id": "BC",
+      "z_from_mm": 12.7,
+      "z_to_mm": 34.5,
+      "volume_mm3": 18895.9,
+      "bore_mm": 10.197,
+      "gas_from_mm": 12.2,
+      "gas_to_mm": 34.2,
+      "probe_mm": [
+        -11.2,
+        -0.4,
+        18.0
+      ],
+      "open_to": [],
+      "openings": []
+    },
+    {
+      "id": "B1",
+      "z_from_mm": 34.5,
+      "z_to_mm": 67.5,
+      "volume_mm3": 27444.0,
+      "bore_mm": 10.197,
+      "gas_from_mm": 34.6,
+      "gas_to_mm": 67.4,
+      "probe_mm": [
+        -11.2,
+        -0.4,
+        42.0
+      ],
+      "open_to": [],
+      "openings": []
+    },
+    {
+      "id": "B2",
+      "z_from_mm": 67.5,
+      "z_to_mm": 93.5,
+      "volume_mm3": 20945.2,
+      "bore_mm": 10.197,
+      "gas_from_mm": 67.8,
+      "gas_to_mm": 93.4,
+      "probe_mm": [
+        -11.2,
+        -0.4,
+        74.8
+      ],
+      "open_to": [],
+      "openings": []
+    },
+    {
+      "id": "B3",
+      "z_from_mm": 93.5,
+      "z_to_mm": 119.5,
+      "volume_mm3": 20949.0,
+      "bore_mm": 10.197,
+      "gas_from_mm": 93.8,
+      "gas_to_mm": 119.4,
+      "probe_mm": [
+        -11.2,
+        -0.4,
+        100.8
+      ],
+      "open_to": [],
+      "openings": []
+    },
+    {
+      "id": "B4",
+      "z_from_mm": 119.5,
+      "z_to_mm": 158.5,
+      "volume_mm3": 32906.5,
+      "bore_mm": 10.197,
+      "gas_from_mm": 119.8,
+      "gas_to_mm": 158.2,
+      "probe_mm": [
+        -11.2,
+        -0.4,
+        126.8
+      ],
+      "open_to": [],
+      "openings": []
+    }
+  ],
+  "chamber_passages": [],
+  "estimated": [
+    "chamber (for the 115-xtp-ultimate-start load)",
+    "bullet yaw",
+    "mount runout"
+  ],
+  "files": {
+    "can": "can.stl",
+    "barrel": "barrel.stl"
+  },
+  "source": {
+    "file": "can.stl",
+    "sha256": "14f163eacda52e1762f888abbffce1ac7b284c59c9db0fb717ae2e5f1597c637",
+    "units": "mm",
+    "units_sure": true,
+    "exit_direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "mount_end_sure": true,
+    "solids": null
+  },
+  "warnings": [
+    "only 0.10 mm is left at bore 5 (z = 157.0 mm) with 1.5 degrees of bullet tilt and 0.30 mm of runout at the front"
+  ],
+  "mesh_check": {
+    "barrel": {
+      "triangles": 2048,
+      "open_edges": 0,
+      "nonmanifold_edges": 0,
+      "signed_volume_mm3": 90417.3,
+      "bbox_mm": [
+        [
+          -9.525,
+          -9.525,
+          -399.7
+        ],
+        [
+          9.525,
+          9.525,
+          12.7
+        ]
+      ]
+    },
+    "can": {
+      "triangles": 6144,
+      "open_edges": 0,
+      "nonmanifold_edges": 0,
+      "signed_volume_mm3": 77943.8,
+      "bbox_mm": [
+        [
+          -20.0,
+          -20.0,
+          0.0
+        ],
+        [
+          20.0,
+          20.0,
+          160.0
+        ]
+      ]
+    }
+  }
+}

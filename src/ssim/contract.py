@@ -4,7 +4,7 @@ GunCAD Bench keeps a pinned copy. contract/README.md says what each file is.
 """
 
 import json
-import shutil
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -13,14 +13,13 @@ from ssim import EXTENSION, SOLVER_VERSION
 from ssim.ballistics.data import load_cartridge
 from ssim.ballistics.units import GRAIN
 from ssim.cloud import site, spend
-from ssim.geometry import clearance
+from ssim.geometry import clearance, plain
 from ssim.results.pack import FORMAT
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "contract"
 # Goes up when something a reader or the run service relies on changes or goes away. New optional fields don't count.
 VERSION = 1
-CHAMBERS = ("traditional", "advanced-v1")
 FRACTIONS = {"1/2": "½", "5/8": "⅝", "3/8": "⅜", "3/4": "¾"}
 MOUNT_DEFAULTS = {"rear_overhang_mm": 0, "rear_bore_mm": 20, "nose_length_mm": 0}
 
@@ -95,16 +94,18 @@ def data() -> dict:
 def files() -> dict[str, str]:
     """The generated files by name. The rest of the folder is written by hand."""
     version = {"contract": VERSION, "format": FORMAT, "extension": EXTENSION, "solver_version": SOLVER_VERSION}
-    return {"version.json": json.dumps(version, indent=2) + "\n", "data.json": json.dumps(data(), ensure_ascii=False, indent=1) + "\n",
-            **{f"chambers/{n}.json": (ROOT / f"examples/geometry/{n}/geometry.json").read_text() for n in CHAMBERS}}
+    return {"version.json": json.dumps(version, indent=2) + "\n", "data.json": json.dumps(data(), ensure_ascii=False, indent=1) + "\n"}
 
 
 def write(out: Path = OUT) -> None:
     for name, text in files().items():
-        (out / name).parent.mkdir(parents=True, exist_ok=True)
         (out / name).write_text(text)
-    for name in CHAMBERS:
-        shutil.copyfile(ROOT / f"examples/geometry/{name}/can.stl", out / f"chambers/{name}.stl")
+    for name in plain.NAMES:
+        with tempfile.TemporaryDirectory() as tmp:
+            plain.prepared(Path(tmp), name)
+            (out / "chambers").mkdir(exist_ok=True)
+            for made in ("can.stl", "geometry.json"):
+                (out / "chambers" / f"{name}{Path(made).suffix}").write_bytes((Path(tmp) / made).read_bytes())
 
 
 def _run(args) -> int:

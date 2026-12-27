@@ -1,0 +1,23 @@
+name: Physics or accuracy
+description: A method, constant or claim looks wrong, or measurements disagree
+labels: [physics]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What looks wrong?
+      description: Link the file, page or figure.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What should it be, and how do you know?
+      description: A paper, a standard, a calculation or a measurement.
+    validations:
+      required: true
+  - type: textarea
+    id: measured
+    attributes:
+      label: If you measured it
+      description: Cartridge and load, barrel length, meter or sensor, sample rate, where it was placed, number of shots, and the raw values. Only share what you are free to publish.

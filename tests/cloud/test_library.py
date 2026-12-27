@@ -1,19 +1,32 @@
 """The history GunCAD Bench uses, on a folder in place of Modal's volume."""
 
+import io
 import json
-from pathlib import Path
+import zipfile
 
 import pytest
 from starlette.testclient import TestClient
 
 from ssim.cloud import library, remote, service, site
+from ssim.results.pack import FORMAT
 
 KEY = "k" * 40
-SAMPLE = Path(__file__).parents[2] / "contract/sample.gcsim"
 SETUP = {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "threadLen": 12.7, "unit": "mm", "axis": "z", "flip": False,
          "mount": None, "gpu": "H100", "hours": 1, "name": "my can"}
 FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "mount": "Direct thread", "built_in": True}}
 READING = {"place": "m1", "weight": "A", "what": "can", "shots": [131.2, 132], "note": "calm"}
+
+
+def results(run_id="72455f36"):
+    """A results file with only what the history reads"""
+    side = lambda level: {"front_dB": "15.3 dB", "side_dB": "24.3 dB", "spl_1m_dBA": level, "spl_ear_dBA": level + 5}
+    manifest = {"format": FORMAT, "run_id": run_id, "name": "Plain", "started": "2026-12-26T02:47:34.000Z", "sample_data": False,
+                "can": {"file": "can/plain.stl", "can_thread": "1/2x28", "built_in": True}, "setup": SETUP | {"mount": {"name": "Direct thread"}},
+                "results": {"can": side(130.0) | {"cost_usd": 2.7}, "bare": side(150.0)}, "solver": {"mode": "bullet"}}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest))
+    return out.getvalue()
 
 
 class Volume:
@@ -62,7 +75,7 @@ def test_a_browser_may_call_but_only_with_the_key(modal):
 
 def test_a_file_is_kept_read_and_removed(modal):
     client, root, _ = modal
-    data = SAMPLE.read_bytes()
+    data = results()
     run_id = client.put("/library/files", content=data).json()["id"]
     run = only(client)
     assert run["id"] == run_id and run["state"] == "saved" and run["size"] == len(data) and float(run["dB"].split()[0]) > 5 and run["levels"]["can"]["m1_A"] < run["levels"]["bare"]["m1_A"]
@@ -79,7 +92,7 @@ def test_a_file_is_kept_read_and_removed(modal):
     assert client.get("/library").json() == {"runs": [], "readings": [], "modal": {"connected": True}} and not (root / library.FOLDER / run_id).exists()
 
 
-@pytest.mark.parametrize("bad", [b"", b"not a zip", SAMPLE.read_bytes()[:5000]])
+@pytest.mark.parametrize("bad", [b"", b"not a zip", results()[:300]])
 def test_other_files_are_refused(modal, bad):
     client, *_ = modal
     assert client.put("/library/files", content=bad).status_code == 400 and client.get("/library").json()["runs"] == []
@@ -104,23 +117,12 @@ def test_a_run_from_start_to_its_file(modal):
     assert only(client)["live"]["t_ms"] == 1.5
     name = site.record(run_id)["name"]
     (root / name).mkdir()
-    (root / name / remote.RESULT).write_bytes(remade(run_id))
+    (root / name / remote.RESULT).write_bytes(results(run_id))
     site.put(site.record(run_id), state="ready")
     run = only(client)
     assert run["state"] == "saved" and "live" not in run and not run["watchable"]
-    assert client.get(f"/library/{run_id}/file").content == remade(run_id) and client.get(f"/library/{run_id}/can").status_code == 404
+    assert client.get(f"/library/{run_id}/file").content == results(run_id) and client.get(f"/library/{run_id}/can").status_code == 404
     assert not (root / name).exists() and site.record(run_id) is None
-
-
-def remade(run_id):
-    """The sample file with another run's ID"""
-    import io
-    import zipfile
-
-    out = io.BytesIO()
-    with zipfile.ZipFile(SAMPLE) as z, zipfile.ZipFile(out, "w") as made:
-        made.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(json.loads(z.read("manifest.json")) | {"run_id": run_id}))
-    return out.getvalue()
 
 
 def test_cancelled_failed_stopped_and_lost(modal):

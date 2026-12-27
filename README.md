@@ -173,8 +173,11 @@ You need [uv](https://docs.astral.sh/uv/), and Node.js 22 or newer for the insta
 
 ```sh
 uv sync
-uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-xtp-ultimate-max
+uv run ssim geometry plain --out runs/plain
+uv run ssim rom runs/plain --cartridge 9mm-luger --load 147-xtp-ultimate-max
 ```
+
+That uses a made-up can. For your own, make the folder with `uv run ssim geometry prep my-can.stl --cartridge 9mm-luger --out runs/my-can` ([docs/geometry.md](docs/geometry.md)).
 
 **Full 3D run** on a rented GPU: see [docs/modal.md](docs/modal.md). This costs money, and nothing stops runs at a total. `ssim spend` shows it so far.
 
@@ -190,6 +193,9 @@ uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-x
 | `contract/` | What GunCAD Bench needs to know about the solver and its files |
 | `rom/` | Source of the instant estimate |
 | `data/` | Cartridges, powders, threads, mounts and hand-offs |
-| `examples/geometry/` | `bare`, `traditional`, `advanced-v1` and the older `advanced-final` |
 | `reference/` | Published jet data and earlier OpenFOAM results |
 | `docs/` | One page per part, the [report](docs/report/report.md) on the method, and the [project plan](docs/plan/plan.md) with its research |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting problems and making changes, and [AGENTS.md](AGENTS.md) for coding agents.

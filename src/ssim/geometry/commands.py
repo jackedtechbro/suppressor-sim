@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ssim.ballistics.data import cartridge_ids
 from ssim.geometry import mesh as meshes
+from ssim.geometry import plain
 from ssim.geometry.clearance import DEFAULT_YAW_DEG
 from ssim.geometry.library import (
     DATA_DIR, GENERIC_ADAPTERS, build_mount, form_schema, generic_mount, load_mount, load_threads, read_entries,
@@ -50,6 +51,10 @@ def register(subparsers) -> None:
     p.add_argument("--exit", choices=EXITS, default="right", help="which side of the drawing the bullet leaves by")
     p.add_argument("--invert", action="store_true", help="the metal is lighter than the background")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--out", type=Path, required=True)
+
+    p = _command(commands, "plain", _plain, "Write a made-up 9mm can to try the commands on: can.stl, barrel.stl and geometry.json.")
+    p.add_argument("name", choices=(*plain.NAMES, "bare"), nargs="?", default="plain")
     p.add_argument("--out", type=Path, required=True)
 
     mounts = subparsers.add_parser("mounts", help="threads, adapters and mounts")
@@ -123,6 +128,12 @@ def _inspect(args) -> int:
     _print_chambers(report)
     for note in report["notes"]:
         print(f"  note: {note}")
+    return 0
+
+
+def _plain(args) -> int:
+    plain.prepared(args.out, None if args.name == "bare" else args.name)
+    print(f"wrote {args.out}")
     return 0
 
 

@@ -13,8 +13,8 @@ secret run --env MODAL_TOKEN_ID --env MODAL_TOKEN_SECRET -- uv run ssim ...
 ## Run a case
 
 ```sh
-# From a geometry folder. Options after -- go to solver/tools/make_case.py.
-ssim run --modal examples/geometry/advanced-final --name adv-147 --gpu h100 --max-hours 6 -- \
+# From a folder `ssim geometry prep` wrote. Options after -- go to solver/tools/make_case.py.
+ssim run --modal runs/my-can --name my-can-147 --gpu h100 --max-hours 6 -- \
   --mode bullet --handoff data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json --gap-cells 2
 
 # From a finished solver input file, with its grid unchanged.
@@ -54,7 +54,7 @@ Measured on an H100, 9mm 147 gr, 16 in barrel, 7.5 ms, 1 mm cells in the can, 9 
 The H100 does 2.0 to 2.9e8 cell-steps/s and the 80 GB A100 about 2.0e8, for about the same cost per run. Modal's own figure is about 3% higher. Use these settings, the same for the can and its bare run:
 
 ```sh
-ssim run --modal examples/geometry/advanced-v1 --name my-run --max-hours 2.5 --set amr.max_grid_iterations=100 -- \
+ssim run --modal runs/my-can --name my-run --max-hours 2.5 --set amr.max_grid_iterations=100 -- \
   --mode bullet --handoff data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json --gap-cells 2 \
   --base 0.032 --jet-level 5 --near-level 4 --far-level 3
 ```

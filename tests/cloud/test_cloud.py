@@ -6,27 +6,33 @@ import pytest
 
 from ssim.cloud import case, remote, spend
 from ssim.cloud.app import ROOT
+from ssim.geometry import plain
 
-BARE = ROOT / "examples/geometry/bare"
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("bare")
+    plain.prepared(folder, None)
+    return folder
 
 
-def test_case_folder_has_no_outside_paths(tmp_path):
-    p = case.prepare(BARE, tmp_path / "run", ["--stop", "0.001"], ["run.cfl=0.3"], gpu=True)
+def test_case_folder_has_no_outside_paths(bare, tmp_path):
+    p = case.prepare(bare, tmp_path / "run", ["--stop", "0.001"], ["run.cfl=0.3"], gpu=True)
     assert p["solid.stl"] == "geometry/barrel.stl" and p["run.out"] == "out" and p["run.cfl"] == "0.3"
     assert case.read_inputs(tmp_path / "run/case.inputs") == p
     assert (tmp_path / "run/geometry/geometry.json").exists()
     assert str(ROOT) not in (tmp_path / "run/case.inputs").read_text()
 
 
-def test_inputs_file_keeps_its_grid(tmp_path):
+def test_inputs_file_keeps_its_grid(bare, tmp_path):
     source = tmp_path / "a.inputs"
-    source.write_text("amr.grid_eff = 0.95 # note\nsolid.stl = examples/geometry/bare/barrel.stl\n")
+    source.write_text(f"amr.grid_eff = 0.95 # note\nsolid.stl = {bare}/barrel.stl\n")
     assert case.prepare(source, tmp_path / "run", [], [], gpu=True)["amr.grid_eff"] == "0.95"
 
 
-def test_bad_case_leaves_nothing_behind(tmp_path):
+def test_bad_case_leaves_nothing_behind(bare, tmp_path):
     with pytest.raises(ValueError):
-        case.prepare(BARE, tmp_path / "run", [], ["nonsense"], gpu=True)
+        case.prepare(bare, tmp_path / "run", [], ["nonsense"], gpu=True)
     assert not (tmp_path / "run").exists()
 
 
