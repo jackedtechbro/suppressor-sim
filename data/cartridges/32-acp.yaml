@@ -1,0 +1,83 @@
+id: 32-acp
+name: .32 ACP
+
+dimensions:
+  case_capacity_grH2O: 9.25
+  case_length_in: 0.68
+  max_average_pressure_psi: 20500
+  bore_diameter_in: 0.304
+  groove_diameter_in: 0.311
+  bore_groove_area_in2: 0.0748
+  twist_in: 16
+  twist_direction: left
+  test_barrel_in: 3.82
+  default_barrel_in: 4.0
+
+# Resistance is a pressure on the bore area.
+model:
+  start_pressure_MPa: 5
+  engraving_pressure_MPa: 28.77
+  engraving_length_mm: 5
+  bore_friction_MPa: 11.61
+  primer_gas_mg: 3
+  heat_loss_factor: 1.188
+  burn_rate_multiplier: 0.9557
+
+provenance:
+  case_capacity_grH2O: { kind: published, source: xxl, note: "To the case mouth. Neither SAAMI nor CIP gives one" }
+  case_length_in: { kind: published, source: saami, note: "PDF page 40, maximum" }
+  max_average_pressure_psi: { kind: published, source: saami, note: "PDF page 20, transducer. CIP allows 1600 bar (23200 psi), and the loads below use that limit" }
+  bore_diameter_in: { kind: published, source: saami, note: "PDF page 40, minimum barrel" }
+  groove_diameter_in: { kind: published, source: saami, note: "PDF page 40, minimum barrel" }
+  bore_groove_area_in2: { kind: published, source: saami, note: "PDF page 40, minimum barrel" }
+  twist_in: { kind: published, source: saami, note: "PDF page 40, minimum barrel. The load data used 9.44 in" }
+  twist_direction: { kind: published, source: saami, note: "PDF page 40, minimum barrel; SAAMI allows either direction" }
+  test_barrel_in: { kind: published, source: lovex, note: "97 mm" }
+  default_barrel_in: { kind: estimated, note: "The SAAMI test barrel, and close to common pistols" }
+  start_pressure_MPa: { kind: estimated, note: "Assumed bullet pull and first contact" }
+  engraving_pressure_MPa: { kind: fitted, note: "To the loads below" }
+  engraving_length_mm: { kind: estimated, note: "Assumed, about one bearing length" }
+  bore_friction_MPa: { kind: fitted, note: "To the loads below" }
+  primer_gas_mg: { kind: estimated, note: "Assumed; its effect is absorbed by the fitted burn rate" }
+  heat_loss_factor: { kind: fitted, note: "Multiplier on Nordheim convective loss, to the loads below" }
+  burn_rate_multiplier: { kind: fitted, note: "Multiplier on the powder burn rate in this case. The powder itself was kept as fitted to 9mm" }
+
+sources:
+  saami:
+    title: SAAMI Z299.3-2022, centerfire pistol and revolver
+    url: https://saami.org/wp-content/uploads/2025/05/SAAMI-Z299.3-2022-Centerfire-Pistol-Revolver-Approved-12-13-2022.pdf
+  lovex:
+    title: Lovex Reloading Guide by Explosia (2019). D036 is the powder Shooters World sells as Auto Pistol
+    url: https://www.lhs-germany.de/fileadmin/media/Mediathek/Pulver/2019/LOVEX_Reloading-Guide_by_Explosia_2019.pdf
+  xxl:
+    title: XXL Reloading, .32 ACP (7.65 Browning) specifications
+    url: https://www.xxlreloading.com/caliber-load-data/.32-acp-(7.65-browning)
+  jbm:
+    title: JBM Ballistics bullet length list (archived 2020-12-26)
+    url: https://web.archive.org/web/20201226105529/http://www.jbmballistics.com/ballistics/lengths/lengths.shtml
+  bbti:
+    title: Ballistics By The Inch, results by barrel length
+    url: http://www.ballisticsbytheinch.com/32auto.html
+
+# Nose shape is estimated from bullet type. It sets the outline the solver sees.
+bullets:
+  fmj-73:
+    name: Sellier & Bellot FMJ 73 gr
+    weight_gr: 73
+    diameter_in: 0.312
+    length_in: 0.453
+    length_kind: estimated
+    length_note: "Sierra's 71 gr FMJ is 0.443 in the JBM list; 2 gr of lead core adds about 0.01"
+    nose: { shape: round, length_in: 0.24, meplat_in: 0.08 }
+    base: { shape: flat }
+
+# Velocities were measured 5 m from the muzzle and are used as muzzle velocities, about 1 % low.
+loads:
+  - { id: 73-fmj-auto-start, bullet: fmj-73, powder: sw-auto-pistol, charge_gr: 3.55, overall_length_in: 0.984, velocity_fps: 886, pressure_psi: null, source: lovex, page: "p. 12" }
+  - { id: 73-fmj-auto-max, bullet: fmj-73, powder: sw-auto-pistol, charge_gr: 4.4, overall_length_in: 0.984, velocity_fps: 1050, pressure_psi: 23100, source: lovex, page: "p. 12" }
+
+# A similar factory round from several barrel lengths. They fix how much speed a longer barrel adds. Single lengths scatter by about 5 %.
+barrel_gains:
+  - { load: 73-fmj-auto-max, round: Winchester 71 gr FMJ, barrel_in: 8, reference_in: 4, velocity_fps: 996, reference_velocity_fps: 939, source: bbti }
+  - { load: 73-fmj-auto-max, round: Winchester 71 gr FMJ, barrel_in: 12, reference_in: 4, velocity_fps: 944, reference_velocity_fps: 939, source: bbti }
+  - { load: 73-fmj-auto-max, round: Winchester 71 gr FMJ, barrel_in: 16, reference_in: 4, velocity_fps: 891, reference_velocity_fps: 939, source: bbti }

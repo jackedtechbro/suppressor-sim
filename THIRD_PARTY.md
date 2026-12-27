@@ -24,6 +24,8 @@ The Python and TypeScript packages it installs keep their own licences. They are
 | SAAMI Z299.1, Z299.3 and Z299.4 | Chambers, bores and maximum pressures |
 | SAAMI Z299.6-2025 | Microphone positions and thread tolerances |
 | Shooters World load data | Charges, velocities and pressures the barrel model is fitted to |
+| Lovex Reloading Guide (Explosia) | .32 ACP charges, velocities and pressures |
+| XXL Reloading | .32 ACP case volume |
 | PIBS propellant table (Unlicense) | Starting values for powders |
 | Gordon's Reloading Tool community data (CC0) | 9mm case volume |
 | JBM Ballistics | Bullet lengths |

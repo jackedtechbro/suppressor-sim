@@ -5,7 +5,7 @@ import pytest
 from ssim.ballistics.data import DATA_DIR, cartridge_ids, load_cartridge, load_powder
 from ssim.ballistics.fit import evaluate, published
 
-CALIBERS = {"9mm-luger", "300-blk", "22-lr", "223-rem", "45-acp", "40-sw", "10mm-auto"}
+CALIBERS = {"9mm-luger", "300-blk", "22-lr", "223-rem", "32-acp", "45-acp", "40-sw", "10mm-auto"}
 # Fitted loads still outside 5 % velocity or 10 % pressure, by less than 1 % each. See docs/measurements.md.
 KNOWN_MISSES = {
     "9mm-luger": {"147-xtp-auto-max"},

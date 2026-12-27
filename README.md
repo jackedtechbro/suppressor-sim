@@ -160,7 +160,7 @@ This is from our survey in December 2026, not a benchmark. We didn't run every c
 - **Tested:** shock tubes, moving pistons, narrow gaps, pipe friction and heat, and free jets against published measurements. With a similar flux scheme and no turbulence model, bare-muzzle blast peaks came within 15% of OpenFOAM's.
 - **Grid:** the check used two cell sizes. That shows the answer moves little, not that it has settled.
 - **Left out:** bullet tilt and baffle strikes, powder still burning after the hand-off, flash, and most of the air the bullet pushes ahead of it in the barrel.
-- **Loads:** data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .45 ACP, .40 S&W and 10mm. Only 9mm 147 gr has been run in 3D.
+- **Loads:** data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .32 ACP, .45 ACP, .40 S&W and 10mm. Only 9mm 147 gr has been run in 3D.
 
 Every check and known limit is in [solver/VALIDATION.md](solver/VALIDATION.md).
 

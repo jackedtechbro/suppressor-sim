@@ -31,6 +31,7 @@ LOADS = {
     ".22 LR": ("22-lr", {"40 gr": "40-minimag-16in"}),
     "5.56": ("223-rem", {"55 gr": "55-fmj-tactical-max"}),
     ".45 ACP": ("45-acp", {"230 gr": "230-xtp-ultimate-max"}),
+    ".32 ACP": ("32-acp", {"73 gr": "73-fmj-auto-max"}),
     ".40": ("40-sw", {"180 gr": "180-xtp-ultimate-max"}),
     "10mm": ("10mm-auto", {"180 gr": "180-xtp-ultimate-max"}),
 }

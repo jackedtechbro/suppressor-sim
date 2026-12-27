@@ -20,10 +20,11 @@ The model is calibrated to published load data only. In order of value:
 
 .223 `62-m855-tactical-start` is 10.6 % fast. It is left out of the fit because its published speed doesn't agree with the other loads.
 
-Two fits are weaker than their misses suggest:
+Three fits are weaker than their misses suggest:
 
 - **.22 LR** has 3 published speeds, no pressures and an assumed charge, so many settings fit equally well.
-- **.300 BLK** needs 4 to 5 times the bore friction of the other cartridges. That has no physical explanation yet, so it probably hides an error elsewhere.
+- **.32 ACP** has 2 published loads of one bullet and one pressure. Before any fitting, with the powder as fitted to 9mm, it came out 7 to 8 % fast and 15 % high on pressure. Its bore friction is fitted to a longer barrel losing speed, and single barrel lengths in that data scatter by about 5 %, so trust it least in barrels over 8 in. The loads follow the CIP pressure limit, which is 13 % above SAAMI's. From a 4 in barrel only 58 % of the powder has burnt when the 3D run starts, and the 3D run leaves out the rest.
+- **.300 BLK** needs 4 to 5 times the bore friction of most other cartridges, and .32 ACP 2 to 4 times. That has no physical explanation yet, so it probably hides an error elsewhere.
 
 ## CSV formats
 
