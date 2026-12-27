@@ -203,7 +203,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting problems and making changes
 
 ## Credits and references
 
-- **[Bad Idea Labs `physics-core`](https://github.com/cameronpsutcliff/bad-idea-labs)** by [cameronpsutcliff](https://github.com/cameronpsutcliff): the instant estimate is adapted from its chamber model, with the author's permission.
+- **Bad Idea Labs `physics-core`** by [Cameron Sutcliff](https://www.cameronsutcliff.com/): the instant estimate is adapted from its chamber model.
 - **[AMReX](https://github.com/AMReX-Codes/amrex)**: the grid, refinement and GPU framework the 3D solver is built on.
 - **IBHVG2**, from the US Army's research laboratories: the barrel model follows its published method.
 - **NASA's [Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/)**: the jet measurements the solver is tested against.

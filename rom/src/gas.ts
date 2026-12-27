@@ -1,9 +1,8 @@
 /*!
  * Compressible flow through an orifice.
  *
- * Adapted from Bad Idea Labs `physics-core` by cameronpsutcliff (src/transient-1d.ts, src/data/catalog.ts),
- * https://github.com/cameronpsutcliff/bad-idea-labs at decebd0de5f2976c9090bae5590541816866dc1c.
- * Published under the AGPL 3.0 or later with the author's permission; see THIRD_PARTY.md.
+ * Adapted from Bad Idea Labs `physics-core` by Cameron Sutcliff, https://www.cameronsutcliff.com/
+ * See THIRD_PARTY.md.
  */
 
 export interface Gas {

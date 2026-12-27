@@ -2,9 +2,7 @@
 
 ## Bad Idea Labs `physics-core`
 
-The instant estimate (`ssim rom`) started from this project by **[cameronpsutcliff](https://github.com/cameronpsutcliff)**: its chain of chambers and its flow between them. Thank you.
-
-- **Source:** https://github.com/cameronpsutcliff/bad-idea-labs, commit `decebd0de5f2976c9090bae5590541816866dc1c`
+The instant estimate (`ssim rom`) started from this project by **[Cameron Sutcliff](https://www.cameronsutcliff.com/)**: its chain of chambers and its flow between them. Thank you.
 
 | Ours | Adapted from |
 |---|---|
@@ -12,8 +10,6 @@ The instant estimate (`ssim rom`) started from this project by **[cameronpsutcli
 | `rom/src/model.ts` | The chamber chain in `src/transient-1d.ts`. The 1D barrel, the bullet, the two gases, the jet through the bores and the side channels are ours |
 
 `src/ssim/rom/rom.mjs` is built from these files.
-
-**Permission:** on December 27, 2026 the author agreed to these adapted parts being published under the AGPL 3.0 or later, as long as they are credited in the README. Keep that credit there. This covers the adapted parts only, not the rest of `physics-core`.
 
 ## Library
 

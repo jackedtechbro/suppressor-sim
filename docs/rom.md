@@ -1,6 +1,6 @@
 # Instant estimate
 
-**Credit:** the chamber model at its core is adapted from Bad Idea Labs `physics-core` by [cameronpsutcliff](https://github.com/cameronpsutcliff). See [THIRD_PARTY.md](../THIRD_PARTY.md#bad-idea-labs-physics-core).
+**Credit:** the chamber model at its core is adapted from Bad Idea Labs `physics-core` by [Cameron Sutcliff](https://www.cameronsutcliff.com/). See [THIRD_PARTY.md](../THIRD_PARTY.md#bad-idea-labs-physics-core).
 
 A fast model of the gas in a can. It answers in 10 to 50 ms with `ssim rom`. **It's an estimate, and must always be labelled as one.** It uses published values only: nothing in it is fitted to our 3D runs or checked against a measured can.
 

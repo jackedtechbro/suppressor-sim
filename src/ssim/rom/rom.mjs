@@ -519,16 +519,14 @@ export {
 /*!
  * Compressible flow through an orifice.
  *
- * Adapted from Bad Idea Labs `physics-core` by cameronpsutcliff (src/transient-1d.ts, src/data/catalog.ts),
- * https://github.com/cameronpsutcliff/bad-idea-labs at decebd0de5f2976c9090bae5590541816866dc1c.
- * Published under the AGPL 3.0 or later with the author's permission; see THIRD_PARTY.md.
+ * Adapted from Bad Idea Labs `physics-core` by Cameron Sutcliff, https://www.cameronsutcliff.com/
+ * See THIRD_PARTY.md.
  */
 /*!
  * Blowdown of a barrel through a chain of chambers, in SI units.
  *
  * The chain (conservative mass and energy per chamber, orifice links, positivity limiter, Heun steps) is adapted from
- * Bad Idea Labs `physics-core` by cameronpsutcliff (src/transient-1d.ts),
- * https://github.com/cameronpsutcliff/bad-idea-labs at decebd0de5f2976c9090bae5590541816866dc1c.
- * Published under the AGPL 3.0 or later with the author's permission; see THIRD_PARTY.md. The 1D barrel, the bullet, the two gases, the jet that carries
+ * Bad Idea Labs `physics-core` by Cameron Sutcliff, https://www.cameronsutcliff.com/
+ * See THIRD_PARTY.md. The 1D barrel, the bullet, the two gases, the jet that carries
  * through the bores and the side channels are ours.
  */
