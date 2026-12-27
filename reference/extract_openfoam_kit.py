@@ -1,13 +1,12 @@
 """Copy probe histories and metrics out of the OpenFOAM kit: python3 extract_openfoam_kit.py <kit root>"""
 import csv
 import json
-import shutil
 import sys
 from pathlib import Path
 
 import numpy as np
 
-RUNS = {"bare": "bare-coarse-147", "advanced-final": "advanced-coarse-147-final"}
+RUNS = {"bare": "bare-coarse-147"}
 STEP = 2e-6  # s
 
 
@@ -46,8 +45,6 @@ def main(kit):
             if hasattr(np, "trapezoid") else float(np.trapz(bore_p[:, 1] - pa, bore_p[:, 0]) * variant["bore_area_m2"])
         summary[name] = s
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    for f in ("comparison.csv", "probes.csv", "compare/ranking.md"):
-        shutil.copy(kit / "results/final-vs-bare" / f, out / Path(f).name)
 
 
 if __name__ == "__main__":

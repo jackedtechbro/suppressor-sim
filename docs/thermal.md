@@ -70,7 +70,7 @@ These are temperatures to stop at, not proof of strength. Emissivity is measured
 | Cooling of metal that conducts perfectly, against `exp(-hAt/mc)` | Within 0.5% |
 | 30 shots with cooling between, against the exact geometric series | Within 1%, and the same limit round |
 | Heat spreading along a bar, against the exact cosine decay | Within 1% |
-| Metal volume from the STL | Within 1% on tubes and baffles, 0.4% on `traditional`, 0.1% on `advanced-v1` |
+| Metal volume from the STL | Within 1% on tubes, baffles and two whole cans |
 
 ## Can strength
 

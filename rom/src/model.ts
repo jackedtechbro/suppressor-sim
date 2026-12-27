@@ -63,7 +63,7 @@ export interface Can {
 }
 
 export interface Coefficients {
-  /** Flow through the inner bores over the ideal for gas at rest. Above 1, because the gas arrives moving. */
+  /** Flow through the inner bores over the ideal for gas at rest, without the share the jet carries straight through. */
   bore: number
   /** The same for the front bore, into open air. */
   front: number

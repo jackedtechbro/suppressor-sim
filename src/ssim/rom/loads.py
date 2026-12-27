@@ -13,7 +13,7 @@ import numpy as np
 from ssim.ballistics.data import cartridge_ids, load_cartridge, load_powder
 from ssim.ballistics.handoff import build
 from ssim.ballistics.units import INCH
-from ssim.rom.reference import AIR
+from ssim.rom.inputs import AIR
 
 OUT = Path(__file__).resolve().parents[3] / "rom/src/loads.json"
 RANGES_IN = {"223-rem": (7, 24), "300-blk": (5, 24)}

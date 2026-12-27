@@ -8,8 +8,7 @@
   "scripts": {
     "build": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=../src/ssim/rom/rom.mjs",
     "typecheck": "tsc",
-    "test": "node --test test/*.test.ts",
-    "fit": "node scripts/fit.ts"
+    "test": "node --test test/*.test.ts"
   },
   "devDependencies": { "@types/node": "^24", "esbuild": "^0.27", "typescript": "^5.9" }
 }

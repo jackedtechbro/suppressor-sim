@@ -3,5 +3,5 @@
     "target": "es2023", "module": "nodenext", "strict": true, "noEmit": true, "resolveJsonModule": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "types": ["node"], "lib": ["es2023", "dom"]
   },
-  "include": ["src", "test", "scripts"]
+  "include": ["src", "test"]
 }

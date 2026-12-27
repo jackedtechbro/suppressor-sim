@@ -34,6 +34,14 @@ What the simulator is built on. Code and data we use, with their licences, are i
 | Microphone positions | MIL-STD-1474E; SAAMI Z299.6-2025 |
 | Cooling between shots | Churchill and Chu, *Int. J. Heat Mass Transfer* 18, 1975 |
 
+## Instant estimate
+
+| Used for | Source |
+|---|---|
+| Chain of chambers and orifice flow | Bad Idea Labs `physics-core`, see [THIRD_PARTY.md](../THIRD_PARTY.md#bad-idea-labs-physics-core) |
+| Blast from the power leaving the can | Fansler, "Description of muzzle blast by modified ideal scaling models", *Shock and Vibration* 5, 1998, [doi 10.1155/1998/640253](https://doi.org/10.1155/1998/640253) |
+| Flow through sharp-edged holes, and how far a jet holds together | Textbook values: contraction 0.61, core about 6 diameters |
+
 ## Measurements the solver is tested against
 
 | Test | Source |

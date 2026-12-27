@@ -463,8 +463,8 @@ def test_case_names_the_load_and_the_can(tmp_path):
     assert (m["setup"]["cal"], m["setup"]["load"], m["setup"]["thread"], m["can"]["read_thread"]) == ("9mm", "147 gr subsonic", "1/2x28", "1/2x28")
     assert m["can"]["name"] == "My Can v2.stl" and m["can"]["file"] == "can/My-Can-v2.stl" and m["solver"]["notes"] == []
     path.write_text(json.dumps(g))
-    (can / "run.json").write_text(json.dumps(json.loads((can / "run.json").read_text()) | {"case": "advanced-v1"}))
-    assert pack(Run(can), Run(bare))[1]["can"]["name"] == "advanced-v1.stl"
+    (can / "run.json").write_text(json.dumps(json.loads((can / "run.json").read_text()) | {"case": "my-can"}))
+    assert pack(Run(can), Run(bare))[1]["can"]["name"] == "my-can.stl"
 
 
 def test_the_solver_version_says_which_figures_are_out_of_date():

@@ -2,7 +2,7 @@
 
 **Nothing here has been checked against a measured suppressor.** These checks compare the solver with exact solutions, textbook formulas, published jet measurements and itself.
 
-`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 26 test cases pass on an NVIDIA H100 at `da2b10d`.
+`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 26 test cases pass on an NVIDIA H100 at `8b2b589`. The files of release v1.4.1 call that commit `da2b10d`, its name before the history was cleaned.
 
 A few checks needed a whole suppressor. **Those designs aren't published, so you can't repeat them here.** They are marked, and only what they say about the solver is given.
 
@@ -88,7 +88,7 @@ The solver refuses to start if a zone that should be fine was left coarse.
 
 ## Against OpenFOAM
 
-Early runs without a bullet or a turbulence model were compared with `rhoCentralFoam`. Its data is in `reference/openfoam-kit/`.
+Early runs without a bullet or a turbulence model were compared with `rhoCentralFoam`. The bare-muzzle data is in `reference/openfoam-kit/`.
 
 - **Bare muzzle: agrees.** With a similar flux scheme, peaks are within 15% at every probe and arrivals within 4%. Bolt impulse is 143.1 mN s against 142.1.
 - **Bare muzzle, straight ahead: differs with our usual flux.** OpenFOAM's first blast at 150 mm is 34.5 kPa, against 13 to 15 kPa here. Its jet lacks the normal shock that forms about 30 mm from the muzzle.

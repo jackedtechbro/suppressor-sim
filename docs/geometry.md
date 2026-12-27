@@ -152,7 +152,7 @@ It also agrees with common practice. For a 9mm bullet in a 178 mm direct-thread 
 
 - **How it's split:** the gas is cut into 0.4 mm cells and closed off at the tightest part of each bore. A chamber is what a 3.2 mm ball can reach from the axis, plus its own dead-end corners. Anything narrower that links chambers is a passage.
 - **Opening areas** are the narrowest cut across the opening, added up over all its ports. In a passage, the search goes 4 mm in from the chamber.
-- **Accuracy:** the volumes of `traditional` add up to within 1 % of the CAD figure. Opening areas are within 10 % on simple test shapes. Small angled ports vary more: identical baffles in `advanced-v1` differ by up to 17 %.
+- **Accuracy:** the chamber volumes of a baffled can added up to within 1 % of the CAD figure. Opening areas are within 10 % on simple test shapes. Small angled ports vary more: identical baffles in one flow-through can differed by up to 17 %.
 - **GunCAD Bench has its own copy** in `packages/sim/src/chambers.ts`. After a change here, run `ssim contract` and copy the contract over; its tests compare the two.
 - **`inspect` assumes a mount**, because none is chosen yet: a typical adapter in a HUB can, or a barrel with a typical thread length. The blast chamber changes with the real mount, and the rest don't.
 
@@ -215,4 +215,4 @@ All are optional for the solver.
 - The mount is centered on the bore axis.
 - Boosters and pistons aren't modelled.
 - The space between a quick-detach device and its mount is modelled as solid, because nobody publishes its shape.
-- An auto-detected seat is only as good as the STL. In `advanced-final`, the can's metal starts 0.5 mm behind the adapter's real face, so the automatic muzzle is 44.1 mm instead of 44.6 mm. `--seat-z 31.9` gives 44.6 mm.
+- An auto-detected seat is only as good as the STL. If the can's metal starts 0.5 mm behind the adapter's real face, the automatic muzzle is 0.5 mm off too. `--seat-z` sets it by hand.

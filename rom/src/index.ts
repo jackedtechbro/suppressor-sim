@@ -1,8 +1,7 @@
-/** The instant estimate. Everything here is an estimate fitted to a few 3D runs; docs/rom.md says how far to trust it. */
+/** The instant estimate. It uses published values only and has not been checked against measurements; see docs/rom.md. */
 
-import calibration from './calibration.json' with { type: 'json' }
 import table from './loads.json' with { type: 'json' }
-import { type Can, type Shot, type Trace, simulate } from './model.ts'
+import { type Can, type Coefficients, type Shot, type Trace, simulate } from './model.ts'
 
 export type { Can, Chamber, Detail, Opening, Passage, Shot, Trace } from './model.ts'
 
@@ -16,12 +15,6 @@ export interface LoadInfo {
   default_barrel_in: number
 }
 
-export interface Range {
-  value: number
-  low: number
-  high: number
-}
-
 export interface Setup {
   can: Can & { front_z_mm?: number; od_mm?: number; max_od_mm?: number; rear_z_mm?: number | null }
   cartridge: string
@@ -29,35 +22,30 @@ export interface Setup {
   barrel_in: number
   /** Overrides the load table, for a hand-off made by the barrel model. */
   shot?: Shot
-  /** For a can with no 3D run behind the fit, so the bands are wider. */
-  new_shape?: boolean
   /** Moments in ms after the bullet leaves the barrel, to get `trace.detail` for drawing the flow */
   moments?: readonly number[]
 }
 
 export interface Estimate {
   kind: 'estimate'
-  /** How much quieter than a bare muzzle, averaged over the probes around the exit. */
-  exit_dB: Range
-  /** The same 300 mm to the side of the muzzle. */
-  side_dB: Range
+  /** How much weaker the peak blast is than a bare muzzle's at the same distance, from the peak power leaving the can. */
+  blast_dB: number
   /** Push on the bolt over a bare muzzle's. */
-  push: Range
+  push: number
   blowdown_ms: number | null
-  chamber_peaks_kPa: (Range & { id: string; at_ms: number })[]
+  chamber_peaks_kPa: { id: string; value: number; at_ms: number }[]
   exit_peak_g_per_s: number
   muzzle_velocity_m_per_s: number
   trace: Trace
-  /** True when the setup is unlike the 3D runs behind the fit, so the bands are wider. */
-  extrapolated: boolean
   notes: string[]
 }
 
-// From the held-out runs in docs/rom.md, which miss by up to 2.5 dB, 27 % of the extra push and 22 % of a peak.
-const BAND = { dB: 4, push: 0.35, least_push: 0.05, peak: 0.25 }
-const WIDER = 1.5
+/** Published values: 0.61 is the contraction of a sharp-edged hole, and a round jet keeps its core for about 6 diameters. */
+export const coefficients: Coefficients = { bore: 0.61, front: 0.61, side: 0.61, carry: 6, heat: 0 }
+
+// Fansler 1998, table 4: peak blast falls as (distance / scale)^-1.1, and the scale grows with the square root of the power.
+const BLAST_EXPONENT = 1.1
 const SOUND_M_PER_S = 343
-const FITTED = { cartridge: '9mm-luger', barrel_in: [12, 20] }
 
 const air = table.air
 
@@ -95,7 +83,7 @@ export function withMuzzle<T extends Can>(can: T, muzzle_z_mm: number): T {
 let lastBare: { key: string; trace: Trace } | null = null
 function bareTrace(shot: Shot): Trace {
   const key = JSON.stringify(shot)
-  if (lastBare?.key !== key) lastBare = { key, trace: simulate(shot, null, calibration.coefficients) }
+  if (lastBare?.key !== key) lastBare = { key, trace: simulate(shot, null, coefficients) }
   return lastBare.trace
 }
 
@@ -109,34 +97,19 @@ export function estimate(setup: Setup): Estimate {
   const tight = can.chambers.find((c) => c.bore_mm <= bullet)
   if (tight) throw new Error(`the ${bullet.toFixed(2)} mm bullet doesn't fit the ${tight.bore_mm.toFixed(2)} mm bore after ${tight.id}`)
 
-  const trace = simulate(shot, can, calibration.coefficients, 5, setup.moments), bare = bareTrace(shot)
-  const barrel_in = shot.barrel_length_m / 0.0254
-  const stretch = setup.cartridge !== FITTED.cartridge || barrel_in < FITTED.barrel_in[0] || barrel_in > FITTED.barrel_in[1]
-  const extrapolated = stretch || !!setup.new_shape
-  if (setup.new_shape) notes.push("No 3D run of this shape is behind the guess, so its ranges are wider. The chambers were read from the STL.")
-  if (stretch) notes.push('The 3D runs behind this are all 9mm from a 16 in barrel, so this setup is a stretch.')
+  const trace = simulate(shot, can, coefficients, 5, setup.moments), bare = bareTrace(shot)
   if (can.chamber_passages.some((p) => !p.openings?.length)) notes.push("This suppressor's side channels have no opening sizes, so they are left out.")
   if (shot.exit_v_m_per_s > SOUND_M_PER_S) notes.push("The bullet is supersonic. Its crack isn't part of these figures.")
 
-  const wide = extrapolated ? WIDER : 1
-  const less = 10 * Math.log10(bare.exit_power_W / trace.exit_power_W)
-  const dB = (line: typeof calibration.exit): Range => {
-    const value = Math.max(0, line.bullet + line.slope * less)
-    return { value, low: Math.max(0, value - BAND.dB * wide), high: value + BAND.dB * wide }
-  }
-  const push = trace.breech_impulse_Pa_s / bare.breech_impulse_Pa_s
-  const pushBand = Math.max(BAND.least_push, Math.abs(push - 1) * BAND.push) * wide
   return {
     kind: 'estimate',
-    exit_dB: dB(calibration.exit), side_dB: dB(calibration.side),
-    push: { value: push, low: push - pushBand, high: push + pushBand },
+    blast_dB: BLAST_EXPONENT * 10 * Math.log10(bare.exit_power_W / trace.exit_power_W),
+    push: trace.breech_impulse_Pa_s / bare.breech_impulse_Pa_s,
     blowdown_ms: trace.blowdown_ms,
-    chamber_peaks_kPa: trace.chambers.map((c) => ({
-      id: c.id, value: c.peak_kPa, low: c.peak_kPa * (1 - BAND.peak * wide), high: c.peak_kPa * (1 + BAND.peak * wide), at_ms: c.peak_ms,
-    })),
+    chamber_peaks_kPa: trace.chambers.map((c) => ({ id: c.id, value: c.peak_kPa, at_ms: c.peak_ms })),
     exit_peak_g_per_s: trace.exit_peak_kg_per_s * 1e3,
     muzzle_velocity_m_per_s: shot.exit_v_m_per_s,
     trace,
-    extrapolated, notes,
+    notes,
   }
 }

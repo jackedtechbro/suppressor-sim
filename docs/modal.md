@@ -48,8 +48,8 @@ Measured on an H100, 9mm 147 gr, 16 in barrel, 7.5 ms, 1 mm cells in the can, 9 
 | Run | No bullet | With the bullet |
 |---|---|---|
 | Bare muzzle | 15 min, $1.19 | 18 min, $1.45 |
-| `traditional` | 30 min, $2.37 | 45 min, $3.58 |
-| `advanced-v1` | 86 min, $6.78 | 139 min, $11.01 |
+| A baffled can | 30 min, $2.37 | 45 min, $3.58 |
+| A flow-through can | 86 min, $6.78 | 139 min, $11.01 |
 
 The H100 does 2.0 to 2.9e8 cell-steps/s and the 80 GB A100 about 2.0e8, for about the same cost per run. Modal's own figure is about 3% higher. Use these settings, the same for the can and its bare run:
 

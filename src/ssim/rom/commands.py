@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ssim.ballistics.data import cartridge_ids, load_cartridge
 from ssim.ballistics.units import INCH
-from ssim.rom.reference import can_of, shot_of_handoff
+from ssim.rom.inputs import can_of, shot_of_handoff
 
 RUNNER = Path(__file__).with_name("cli.mjs")
 SHAPE = ("front_z_mm", "rear_z_mm", "od_mm", "max_od_mm")
@@ -63,13 +63,9 @@ def _run(args) -> int:
         print(json.dumps(r, indent=1))
         return 0
 
-    def band(x: dict, digits: int) -> str:
-        return f"{x['value']:.{digits}f}  ({x['low']:.{digits}f} to {x['high']:.{digits}f})"
-
-    print(f"ESTIMATE, not a 3D run: {cartridge} {load}, {barrel:.1f} in barrel")
-    print(f"  quieter than bare, exit    {band(r['exit_dB'], 0)} dB")
-    print(f"  quieter than bare, side    {band(r['side_dB'], 0)} dB")
-    print(f"  push on the bolt           {band(r['push'], 2)} x bare")
+    print(f"ESTIMATE, unchecked and not a 3D run: {cartridge} {load}, {barrel:.1f} in barrel")
+    print(f"  peak blast                 {r['blast_dB']:.0f} dB below bare")
+    print(f"  push on the bolt           {r['push']:.2f} x bare")
     print("  blowdown time              " + (f"{r['blowdown_ms']:.1f} ms" if r["blowdown_ms"] else "over 5 ms"))
     print(f"  peak flow out of the can   {r['exit_peak_g_per_s']:.0f} g/s")
     print("  chamber peaks              " + ", ".join(f"{c['id']} {c['value']:.0f}" for c in r["chamber_peaks_kPa"]) + " kPa")
