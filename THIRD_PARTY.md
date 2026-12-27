@@ -37,7 +37,7 @@ The exact page behind each number is in its file under `data/`.
 
 ## Logos
 
-The GunCAD Bench, INFLNK and Rend logos in `docs/images/sponsors/` belong to their owners. They are not covered by this repository's licence.
+The GunCAD Bench, INFLK and Rend logos in `docs/images/sponsors/` belong to their owners. They are not covered by this repository's licence.
 
 ## Published methods
 

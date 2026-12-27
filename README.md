@@ -225,14 +225,14 @@ It comes with no warranty. Don't use its results to decide whether something is 
 
 Sponsored by
 
-<a href="https://guncadbench.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsors/guncad-bench-dark.svg"><img src="docs/images/sponsors/guncad-bench-light.svg" alt="GunCAD Bench" height="44"></picture></a>
+<a href="https://guncadbench.com/"><img src="docs/images/sponsors/guncad-bench.png" alt="GunCAD Bench. Design. Build. Simulate." width="100%"></a>
 
 in conjunction with
 
-<a href="https://infolink.tech/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsors/inflnk-dark.svg"><img src="docs/images/sponsors/inflnk-light.svg" alt="INFLNK" height="64"></picture></a>
+<a href="https://infolink.tech/inflk"><img src="docs/images/sponsors/inflk.png" alt="INFLK, the defense systems division of InfoLink Technology Group" width="100%"></a>
 
 Compute partner
 
-<a href="https://rend.ai/"><img src="docs/images/sponsors/rend.svg" alt="" height="48"><br><b>Rend</b></a>
+<a href="https://rend.ai/"><img src="docs/images/sponsors/rend.png" alt="Rend. Say the word. Rend makes it." width="100%"></a>
 
 </div>
