@@ -16,6 +16,8 @@ from pathlib import Path
 PAYLOAD = Path(__file__).resolve().parent / "payload"
 PAGE = "https://guncadbench.com/simulate"
 WAKE_S = 120
+# home.py puts it in the service, so a deploy with a new one always replaces the running container, which holds the old key.
+STAMP = "GCBENCH_SIMULATE_STAMP"
 
 
 class Problem(Exception):
@@ -98,6 +100,24 @@ def _version(address: str, key: str) -> dict:
             time.sleep(3)
 
 
+def _refused(address: str, key: str) -> bool:
+    """Whether the service has stopped taking a key: refused several times in a row, as an old container can linger for a moment"""
+    ask = urllib.request.Request(f"{address}/version", headers={"authorization": f"Bearer {key}"})
+    end, refused = time.monotonic() + WAKE_S, 0
+    while time.monotonic() < end:
+        try:
+            with urllib.request.urlopen(ask, timeout=60):
+                refused = 0
+        except urllib.error.HTTPError as error:
+            refused = refused + 1 if error.code == 401 else 0
+        except (urllib.error.URLError, TimeoutError):
+            refused = 0
+        if refused == 3:
+            return True
+        time.sleep(3)
+    return False
+
+
 # --- commands ---------------------------------------------------------------------------------------------------------
 
 def sign_in(tell: Teller, args) -> None:
@@ -154,8 +174,32 @@ def update(tell: Teller, args) -> None:
     tell.end("Updated. Connected devices keep working.", address=_address(home), version=home.about())
 
 
-def _deploy(tell: Teller, home, modal) -> None:
-    tell.step("Installing the solver. The first time takes a few minutes")
+def reset_key(tell: Teller, args) -> None:
+    """Disconnects every device. Runs and files stay, and a run that is going goes on."""
+    import modal
+
+    _need_sign_in(tell)
+    os.environ[STAMP] = secrets.token_hex(8)
+    home = _home()
+    address = _address(home)
+    if address is None:
+        raise Problem("The simulator isn't installed in this Modal account")
+    old, key = os.environ.get(home.KEY), secrets.token_urlsafe(32)
+    tell.step("Changing the key")
+    _put_key(home, key)
+    _deploy(tell, home, modal, "Restarting the simulator with the new key")
+    tell.step("Checking that the old key no longer works")
+    version = _version(address, key)
+    # Without the old key there is nothing to try.
+    off = _refused(address, old) if old else None
+    word = code(address, key)
+    warning = "\n\nThe old key still worked a moment ago. Run this again if it matters." if off is False else ""
+    tell.end(f"\nEvery device is disconnected. Open this link on each one you want to connect again:\n\n  {PAGE}#{word}{warning}",
+             address=address, key=key, code=word, version=version, old_key_off=off)
+
+
+def _deploy(tell: Teller, home, modal, doing: str = "Installing the solver. The first time takes a few minutes") -> None:
+    tell.step(doing)
     if tell.as_json:
         home.app.deploy()
     else:
@@ -197,6 +241,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
     for name, run, about in (("install", install, "install or repair it, and print the link that connects a device"), ("update", update, "install this version, keeping connected devices"),
+                             ("reset-key", reset_key, "change the key, which disconnects every device"),
                              ("status", status, "say whether it is installed"), ("remove", remove, "remove it"), ("sign-in", sign_in, None)):
         command = commands.add_parser(name, **({"help": about} if about else {}))
         command.set_defaults(run=run)

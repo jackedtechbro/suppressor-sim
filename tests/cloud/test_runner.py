@@ -79,3 +79,23 @@ def test_the_connection_code_can_be_read_back():
     word = main.code("https://me--gcbench-simulate-web.modal.run", "k" * 43)
     body = word.removeprefix("gcs1.")
     assert json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))) == {"a": "https://me--gcbench-simulate-web.modal.run", "k": "k" * 43}
+
+
+def test_a_key_is_off_only_once_it_is_refused_every_time(monkeypatch):
+    import urllib.error
+
+    main = load("runner_main", ROOT / "runner/gcbench_simulate/__main__.py")
+    codes = iter([401, None, 401, 503, 401, 401, 401])
+
+    class Answer:
+        __enter__ = __exit__ = lambda self, *_: None
+
+    def answer(ask, timeout):
+        code = next(codes)
+        if code is None:
+            return Answer()
+        raise urllib.error.HTTPError(ask.full_url, code, "", {}, None)
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", answer)
+    monkeypatch.setattr(main.time, "sleep", lambda _: None)
+    assert main._refused("https://example.com", "old") and next(codes, "all used") == "all used"

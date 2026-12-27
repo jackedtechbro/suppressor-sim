@@ -11,6 +11,7 @@ uvx --from PATH_OR_URL_OF_THE_WHEEL gcbench-simulate install
 It signs you in to Modal, installs the solver and prints a link. Open the link on each device you want to use. Keep it private, because anyone with it can start runs you pay for.
 
 - **Update:** `gcbench-simulate update`
+- **Disconnect every device:** `gcbench-simulate reset-key` changes the key and prints a new link. Do this if the link got out.
 - **Remove:** `gcbench-simulate remove` keeps your runs and files. Add `--files` to delete them too.
 
 Modal needs a payment method before it lets an account use GPUs. Each run has a time limit. GunCAD Bench shows what a run usually costs and the most it can cost before you start it, and lets you cap it lower.

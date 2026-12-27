@@ -42,6 +42,9 @@ def _with_solver(image: modal.Image) -> modal.Image:
 def _images():
     settings = {"SSIM_VOLUME": NAME, SOLVER_APP: NAME, ABOUT: json.dumps(about())}
     small = modal.Image.debian_slim(python_version="3.12").pip_install("starlette==1.11.2").env(settings)
+    # Only there to make a deploy differ from the last one, see the installer's reset-key.
+    if stamp := os.environ.get("GCBENCH_SIMULATE_STAMP"):
+        small = small.env({"GCBENCH_SIMULATE_STAMP": stamp})
     # The solver was built on this Ubuntu, so it needs a C library at least as new.
     full = _with_solver(modal.Image.from_registry("ubuntu:24.04", add_python="3.12").apt_install("libstdc++6", "libgomp1", "ca-certificates", "curl").pip_install(*PACKAGES))
     full = (full.env(settings | {"LD_LIBRARY_PATH": str(remote.binary(True).parent)})
