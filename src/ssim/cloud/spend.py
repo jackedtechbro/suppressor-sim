@@ -3,13 +3,11 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ssim.cloud.app import CPU_CORES, MEMORY_GIB, ROOT
+from ssim.cloud.app import ROOT
+from ssim.cloud.machines import cost, rate  # noqa: F401
 
 LEDGER = ROOT / "docs/modal-spend.md"
 BEGAN = datetime(2026, 12, 24, tzinfo=timezone.utc)
-# Dollars per hour, modal.com/pricing, 2026-12-24.
-GPU_RATE = {"h100": 4.291, "a100": 2.689, "cpu": 0.0}
-CORE_RATE, GIB_RATE = 0.0472, 0.00799
 HEADER = """# Modal spend
 
 Costs are estimates: container time at Modal's list prices for the GPU, CPU cores and memory. Modal's own figure runs a few percent higher, and `ssim spend` shows whichever is higher.
@@ -17,14 +15,6 @@ Costs are estimates: container time at Modal's list prices for the GPU, CPU core
 | Date | Case | GPU | Wall time | Est. cost | Result |
 |---|---|---|---|---|---|
 """
-
-
-def rate(gpu: str) -> float:
-    return GPU_RATE[gpu] + CPU_CORES[gpu] * CORE_RATE + MEMORY_GIB * GIB_RATE
-
-
-def cost(gpu: str, seconds: float) -> float:
-    return rate(gpu) * seconds / 3600
 
 
 def spent(ledger: Path = LEDGER, since: datetime | None = None) -> float:

@@ -14,7 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path("/repo")
-VOLUME_NAME = "ssim-runs"
+# A person's own Modal account uses another one (home.py).
+VOLUME_NAME = os.environ.get("SSIM_VOLUME", "ssim-runs")
 VOLUME = Path("/runs")
 SCRATCH = Path("/tmp/work")
 SYNC_S = 120
@@ -234,7 +235,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
 
 
 def _close(case: Path, info: dict, result: dict, text: str) -> None:
-    from ssim.cloud.spend import cost
+    from ssim.cloud.machines import cost
 
     wall = info.get("wall_s", 0) + result["wall_s"]
     info |= {"status": result["status"], "wall_s": round(wall, 1), "cost_usd": round(cost(info["gpu"].lower(), wall), 2),

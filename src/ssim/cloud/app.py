@@ -11,14 +11,12 @@ from pathlib import Path
 import modal
 
 from ssim.cloud import remote
+from ssim.cloud.machines import CPU_CORES, GPUS, MEMORY_GIB
 
 ROOT = Path(__file__).resolve().parents[3]
 # A resumed run sets this to the solver version it started with.
 SOLVER_REF = os.environ.get("SSIM_SOLVER_REF", "HEAD")
 
-GPUS = {"h100": "H100", "a100": "A100-80GB", "cpu": None}
-CPU_CORES = {"h100": 4, "a100": 4, "cpu": 8}
-MEMORY_GIB = 32
 # Leaves room under Modal's 24 h limit for the last checkpoint.
 MAX_HOURS = 23.5
 GRACE_S = remote.GRACE_S

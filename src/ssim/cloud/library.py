@@ -159,6 +159,13 @@ def add(run_id: str, told: dict, stl: bytes) -> None:
     put(run, state="preparing")
 
 
+def solver_of(run_id: str) -> str | None:
+    """The solver version a run started with. Another version can't read its checkpoint."""
+    pending = site.record(run_id)
+    path = remote.VOLUME / pending["name"] / "run.json" if pending else None
+    return json.loads(path.read_text()).get("solver_commit") if path and path.exists() else None
+
+
 def _ended(run: dict, state: str, reason: str | None, cost: float | None = None) -> None:
     put(run, state=state, reason=reason or "No reason was given", live=None, cost=cost if cost is not None else run.get("cost"))
     for name in (CAN, SETUP):

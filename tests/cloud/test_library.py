@@ -135,9 +135,11 @@ def test_cancelled_failed_stopped_and_lost(modal):
     run_id = start(client).json()["id"]
     site.put(site.record(run_id), state="stopped", reason="ran out of time")
     (root / site.record(run_id)["name"]).mkdir()
-    (root / site.record(run_id)["name"] / "run.json").write_text("{}")
+    (root / site.record(run_id)["name"] / "run.json").write_text('{"solver_commit": "old"}')
     assert only(client)["state"] == "stopped"
     assert client.post(f"/library/{run_id}/resume", json={"hours": 9}).status_code == 400
+    assert "updated" in client.post(f"/library/{run_id}/resume", json={"hours": 1}).json()["error"]
+    (root / site.record(run_id)["name"] / "run.json").write_text('{"solver_commit": "abc"}')
     assert client.post(f"/library/{run_id}/resume", json={"hours": 1}).status_code == 200 and calls["launched"] and only(client)["state"] == "queued"
     calls["dead"]["again"] = "OutOfMemory: too big"
     assert only(client)["state"] == "failed" and "OutOfMemory" in only(client)["reason"]

@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ssim.cloud import remote, spend
+from ssim.cloud import machines, remote
 
 INCOMING = "_incoming"
 # From docs/modal.md, "Time and cost": the settings every can and its bare run share.
@@ -121,7 +121,7 @@ def begin(run_id: str, setup: dict, solver: str, launch) -> None:
             if not _has_bare(pair):
                 bare_id = hashlib.sha256(f"bare {run_id}".encode()).hexdigest()[:8]
                 wanted.insert(0, ("bare", f"bare-{bare_id}", bare_id, BARE_HOURS))
-            most = {role: spend.rate(gpu.lower()) * (hours + remote.GRACE_S / 3600) for role, _, _, hours in wanted}
+            most = {role: machines.rate(gpu.lower()) * (hours + remote.GRACE_S / 3600) for role, _, _, hours in wanted}
             started = datetime.now(timezone.utc).isoformat(timespec="seconds")
             for role, name, one, hours in wanted:
                 folder = remote.VOLUME / name
@@ -153,7 +153,7 @@ def resume(run_id: str, hours: float, launch) -> dict:
     mine = record(run_id)
     if mine is None or mine["state"] != "stopped":
         raise ValueError("Only a run that ran out of time can go on")
-    most = spend.rate(mine["gpu"].lower()) * (hours + remote.GRACE_S / 3600)
+    most = machines.rate(mine["gpu"].lower()) * (hours + remote.GRACE_S / 3600)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     path = remote.VOLUME / mine["name"] / "run.json"
     path.write_text(json.dumps(json.loads(path.read_text()) | {"started": started, "status": "running", "max_usd": round(most, 2)}))
@@ -187,7 +187,7 @@ def listing(ended) -> list[dict]:
     for run in runs:
         seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds() if run.get("started") else 0
         run["elapsed_s"] = round(seconds)
-        run["cost_usd"] = round(spend.cost(run["gpu"].lower(), seconds), 2) if run["state"] in ("running", "packing") else run.get("cost_usd")
+        run["cost_usd"] = round(machines.cost(run["gpu"].lower(), seconds), 2) if run["state"] in ("running", "packing") else run.get("cost_usd")
     return runs
 
 
@@ -203,7 +203,7 @@ def cancel(run_id: str, stop) -> bool:
             stop(run["call_id"])
         if run["state"] in ("queued", "running", "packing"):
             seconds = (datetime.now(timezone.utc) - datetime.fromisoformat(run["started"])).total_seconds()
-            run = run | {"cost_usd": round(spend.cost(run["gpu"].lower(), seconds), 2)}
+            run = run | {"cost_usd": round(machines.cost(run["gpu"].lower(), seconds), 2)}
         put(run, state="cancelled", reason="cancelled")
     return True
 

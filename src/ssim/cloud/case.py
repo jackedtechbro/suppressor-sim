@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ssim.cloud.app import ROOT
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def read_inputs(path: Path) -> dict[str, str]:
