@@ -193,7 +193,3 @@ uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-x
 | `examples/geometry/` | `bare`, `traditional`, `advanced-v1` and the older `advanced-final` |
 | `reference/` | Published jet data and earlier OpenFOAM results |
 | `docs/` | One page per part, the [report](docs/report/report.md) on the method, and the [project plan](docs/plan/plan.md) with its research |
-
-## Keep in mind
-
-- **Finished runs are not in this repo.** Runs from GunCAD Bench are in the Modal account they ran in. Runs from the command line are in `~/SilentLab/runs`; runs from the old SilentLab site are in `~/SilentLab/from-the-site`. Neither has another copy.
