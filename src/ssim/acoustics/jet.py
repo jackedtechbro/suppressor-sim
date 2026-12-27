@@ -4,6 +4,8 @@ Level: the circular-jet correlation of Stone, NASA TM X-71618 (1974), as given i
 
     141 + 10 log[(V/c)^7.5 / (1 + 0.01 (V/c)^4.5)] + 10 log(A/r^2) + 10 w log(rho/rho0) + ambient and convection terms
 
+That report's own newer fit reads about 2.5 dB lower at V/c = 0.5 and 0.8 dB lower at 2.
+
 Spectrum: table I(a) of NASA TM-2009-215524, the same for every direction from straight back to 100 degrees off the back.
 Only turbulent mixing is counted. Screech and shock noise would add to it when the jet leaves above ambient pressure.
 """

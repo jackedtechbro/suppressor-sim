@@ -4,7 +4,7 @@
 
 ## Method
 
-- **Equations:** compressible flow with a turbulence model for jet mixing. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction.
+- **Equations:** compressible flow with a turbulence model for jet mixing. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction. The no-bullet cases (`--mode kit`) copy the OpenFOAM kit instead: one ideal gas for everything.
 - **Scheme:** HLLC, MUSCL-Hancock with van Leer or minmod slopes. `run.scheme=rk2` uses SSP-RK2 instead, for static geometry only. A cell drops to first order where an edge state would approach vacuum.
 - **Turbulence:** `turb.model=ke` is a k-epsilon model with Sarkar's compressibility correction. `none` solves plain Euler. `make_case.py` uses `ke`.
 - **Walls:** each cell holds 8 x 8 x 8 sub-cells. They give its open volume and the open area of each face. Wall area comes from the difference between opposite faces, so a gas at rest stays at rest. Only the largest connected pocket in a cell is kept, so a wall thinner than a cell doesn't leak.
@@ -13,9 +13,9 @@
 - **Bullet speed:** the barrel model sets it up to the muzzle, because it knows the friction in the bore. After that, with `bullet.free=1`, gas pressure and friction on the bullet's surface change it each step. It only moves along the bore: no tilt, no sideways drift, no contact with a baffle. Far from the exit the cells are too coarse for the drag of the air, so read its speed near the exit. Once its nose leaves the grid its speed stays constant.
 - **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
 - **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
-- **Rifling:** `rifling.on=1` makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth. The grooves themselves are too shallow for the cells.
+- **Rifling:** `rifling.on=1` makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth as the roughness. That is an estimate, not a fit to rifled barrels. The grooves themselves are too shallow for the cells.
 - **Refinement:** fixed zones and one time step for all levels. Fluxes and areas at a level boundary come from the fine side.
-- **Outer boundary:** `ambient` uses still outside air as the neighbour state, which absorbs outgoing waves.
+- **Outer boundary:** `ambient` uses still outside air as the neighbour state. By linear theory a weak wave meeting it head-on passes out, and one at 45 degrees sends back about 17% of its pressure. No test with a larger domain has checked this.
 
 ## Build
 
@@ -42,11 +42,13 @@ python3 solver/tools/make_case.py examples/geometry/bare solver/runs/kit-bare.in
 python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 ```
 
-`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-free-bullet`, `--no-rifling`, `--no-record` and `--wall-K 0` turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning.
+`make_case.py --mode bullet --handoff <handoff.json>` starts from the barrel model instead, with friction, heat, spin, rifling and recording on. `--no-friction`, `--no-spin`, `--no-free-bullet`, `--no-rifling`, `--no-record` and `--wall-K 0` (heat only) turn them off. The geometry folder needs `barrel.stl`, `geometry.json` with `muzzle_z_mm`, `front_z_mm`, `barrel_length_mm` and `barrel_bore_mm`, and `can.stl` unless it's a bare muzzle. An STL with holes is refused; a few bad sample lines only print a warning. Unknown settings and values are refused too.
+
+The OpenFOAM kit's own barrel was a plain 9.0 mm tube. For an exact comparison with it, take `examples/geometry/` from commit `ed61adf`.
 
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
-For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the grid that passed the grid study (21 to 24 M cells). The defaults are too coarse there.
+For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the finer of the two grids in the grid study (21 to 24 M cells). Two grids 1.33 times apart show the answer moves little; they don't prove it has converged. The defaults are too coarse there.
 
 A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint.
 
@@ -74,6 +76,6 @@ The log says what set each time step: the place, its cell size, and the step the
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat` and `records`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart` and `records`.
 
 `python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `python3 solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

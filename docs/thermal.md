@@ -80,7 +80,7 @@ These are temperatures to stop at, not proof of strength. Emissivity is measured
 2. **Thickness** is measured from the STL in 24 cuts through the bore, and the thin end of the range is used.
 3. **Stress:** the tube is a thick-walled cylinder (Lamé). Baffles and caps are flat rings clamped at the outer edge, or cones when that gives less. The thread shears along its full length under the highest force on the can.
 4. **Strength** is the pull across the layers at 23 °C, whichever way the part was printed, lowered for the wall temperature after each round of the string.
-5. **Worst case:** powder +4%, gas +8% (pressure up 12% together), heat +25% and strength −10%.
+5. **Worst case:** powder +4%, gas +8% (pressure up 12% together), heat +25% and strength −10%. These allowances are judgment, not data.
 6. **Verdict** from the worst case: below 1 fails, 1 to 2 is tight, 2 or more passes.
 
 It leaves out: bullet strikes, a blocked bore, poor printing, notches and port edges, creep, chemical attack, buckling, the walls of inner channels, and how a metal mount grips the plastic. A mount that isn't in the library has no known thread length, so `Thread` is missing from the list.

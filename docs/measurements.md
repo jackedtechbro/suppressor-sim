@@ -8,6 +8,8 @@ The model is calibrated to published load data only. In order of value:
 
 ## Known misses
 
+**This shows how well the fit follows its own data, not how well it predicts.** Burn rate, heat loss and friction are fitted to these same loads, and no load was held back.
+
 `uv run ssim ballistics check` compares every load with its published numbers. The goal is 5 % on velocity and 10 % on peak pressure. Three fitted loads miss it, each by less than 1 %:
 
 | Load | Velocity | Pressure |
@@ -17,6 +19,11 @@ The model is calibrated to published load data only. In order of value:
 | .300 BLK `208-sub-socom-max` | **+5.6 %** | +9.5 % |
 
 .223 `62-m855-tactical-start` is 10.6 % fast. It is left out of the fit because its published speed doesn't agree with the other loads.
+
+Two fits are weaker than their misses suggest:
+
+- **.22 LR** has 3 published speeds, no pressures and an assumed charge, so many settings fit equally well.
+- **.300 BLK** needs 4 to 5 times the bore friction of the other cartridges. That has no physical explanation yet, so it probably hides an error elsewhere.
 
 ## CSV formats
 

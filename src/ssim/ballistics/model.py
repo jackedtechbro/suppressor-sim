@@ -82,7 +82,11 @@ class Resistance:
 
 @dataclass(frozen=True)
 class HeatLoss:
-    """Convective loss with Nordheim's friction factor, times `factor`."""
+    """Convective loss with Nordheim's friction factor, times `factor`, which is fitted.
+
+    The model and the numbers below are IBHVG2's (BRL-TR-2829; defaults in ARL-SR-0515). The gas is taken to move
+    at half the bullet's speed, its mean in the Lagrange gradient.
+    """
 
     factor: float = 1.0
     shell_thickness: float = 0.000102

@@ -15,6 +15,8 @@ Both follow SAAMI Z299.6 (2025), figure 1, and are level with the bore, 1.6 m ab
 
 MIL-STD-1474E gives the 1.6 m height and a position 15 cm from the ear. The "1 m left of the muzzle" spot that everyone credits to it isn't in its impulse-noise text, so SAAMI is the source here.
 
+**These are the long-gun positions, for every caliber.** For handguns SAAMI's figure 2 puts the ear microphone 660 mm behind the breech face, so a pistol's `ear` level here reads high next to a SAAMI handgun test. SAAMI also averages real shots; this is one simulated one.
+
 The ground, the shooter and the gun's body are left out. An echo off the ground arrives about 7 ms after the direct sound at 1 m, so it doesn't change the peak.
 
 ## Fields
@@ -43,7 +45,7 @@ The three sounds are kept apart. The `spl_` levels are the blast only.
 - **The bullet crossing the front cap** would sound like a click of 80 Pa or more, as loud as a good can. For those moments, about 0.2 ms, the disc within 3 bullet diameters of the axis follows a straight line in time instead.
 - **A-weighting:** the IEC 61672-1 filter, applied to the trace with its phase.
 - **Crack:** Whitham's theory (1952), with the F-function of the bullet's own outline and his equal-area rule for the shocks. The wake is assumed to narrow to half the base, which affects the length but not the peak.
-- **Jet:** the 90° level correlation in NASA TM X-71618 (Stone 1974), with the spectrum of table I in NASA/TM-2009-215524. The jet's speed, temperature and size come from the fluxes in `out/exit.csv`, as if the jet were steady at every instant. Screech and shock noise are left out, so it can read low.
+- **Jet:** the 90° level correlation in NASA TM X-71618 (Stone 1974), with the spectrum of table I in NASA/TM-2009-215524. The jet's speed, temperature and size come from the fluxes in `out/exit.csv`, as if the jet were steady at every instant. That report's own newer fit reads 0.8 to 2.5 dB lower. Screech and shock noise are left out, so it can read low.
 
 ## Checks
 
@@ -71,5 +73,5 @@ At 1 m to the side, subsonic 9 mm, no suppressor:
 | Our run `first-bare-bullet`, 147 gr | 16 in | 147 to 151 dB |
 
 - **Ours isn't from the integral yet.** That run has no recording surface. It's the peak 300 mm to the side, 2340 Pa, carried to 1 m: 151 dB if it falls as 1/r, 147 dB if it keeps falling as it did from 150 to 300 mm.
-- **The barrels differ.** The barrel model gives 9.3 MPa at the muzzle for 8.9 in and 3.8 MPa for 16 in. PEW's two barrels show how the level follows that pressure, which puts a 16 in barrel about 3 dB lower: roughly 152 dB on the Finnish scale and 159 dB on PEW's.
+- **The barrels differ.** The barrel model gives 9.3 MPa at the muzzle for 8.9 in and 3.8 MPa for 16 in. PEW's two barrels show how the level follows that pressure. Carrying that trend on to 16 in, which is a guess from two points, gives about 3 dB less: roughly 152 dB on the Finnish scale and 159 dB on PEW's.
 - **So ours is 1 to 12 dB low**, and the published figures are 7 dB apart. The likely cause on our side is the grid: 4 mm cells at that distance round off the sharp front of the blast, and that takes most from the peak. It affects bare and suppressed runs alike, but not equally.

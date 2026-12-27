@@ -23,16 +23,22 @@ uv run ssim rom examples/geometry/advanced-v1 --cartridge 9mm-luger --load 147-x
 
 ## Results so far
 
-9mm 147 gr subsonic, 16 in barrel, dB quieter than a bare muzzle:
+9mm 147 gr subsonic, 16 in barrel. The dB columns say how much lower the simulated **peak pressure** is than from a bare muzzle: the mean around the exit at 150 and 300 mm, and 300 mm beside the muzzle. They aren't sound-meter readings and can't be compared with SAAMI Z299.6 or published figures.
 
 | Can | Bullet | Exit | 300 mm to the side | Push on the bolt |
 |---|---|---|---|---|
-| `advanced-v1` (flow-through) | yes | 10.7 | 17.9 | 1.10x |
+| `advanced-v1` (flow-through) | yes, with friction, heat and spin | 9.3 | 17.4 | 1.02x |
+| | yes, without them | 10.7 | 17.9 | 1.10x |
 | | no | 15.4 | 18.4 | 1.08x |
-| `traditional` | yes | 15.4 | 23.1 | 1.52x |
+| `traditional` | yes, with friction, heat and spin | 14.6 | 23.9 | 1.34x |
+| | yes, without them | 15.4 | 23.1 | 1.52x |
 | | no | 19.3 | 22.6 | 1.53x |
 
-These runs have no wall friction, wall heat or bullet spin. The solver has all three now, but no can has been run with them yet. Don't compare new runs with these.
+Only compare rows of the same kind:
+
+- **Push** is the bolt-face impulse over the whole run, about 7.4 ms. For `traditional` it was still rising at the end (with friction, 1.24x after 5 ms), so its final figure is higher.
+- **The rows without a bullet** start from an estimated muzzle state, with one ideal gas standing in for both propellant gas and air.
+- **The runs with a bullet** started with 3% more propellant gas than the barrel model gives, because their barrel had no chamber and a slightly wide bore. That is fixed, but no can has been run since, so don't compare new runs with these.
 
 ## What to trust
 
@@ -42,7 +48,7 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 
 1. **Geometry** (`src/ssim/geometry/`) checks a can STL or STEP file, adds the mount and the barrel, and works out where the muzzle sits.
 2. **Barrel model** (`src/ssim/ballistics/`) turns a load into the gas state in the bore and the bullet's motion.
-3. **Solver** (`solver/`, C++ on AMReX) runs the 3D flow, on the Mac's CPU or an NVIDIA GPU.
+3. **Solver** (`solver/`, C++ on AMReX) runs the 3D flow on a rented NVIDIA GPU. It also builds for a CPU.
 4. **Post-processing** (`src/ssim/acoustics/`, `src/ssim/thermal/`) works out sound at 1 m and at the ear, heat over a string of shots, and a strength screen for printed plastics.
 5. **Results** (`src/ssim/results/`) packs a can run and its bare-muzzle run into one `.ssim` file.
 6. **Service** (`src/ssim/cloud/`) runs all of that on Modal, and gives GunCAD Bench the runs and their files.

@@ -11,6 +11,7 @@ import numpy as np
 from ssim.thermal.model import Heating, Material, Rings, ShotHeat
 
 LABEL = "A screening estimate, not a safety rating"
+# Allowances set by judgment, not from data.
 WORST = {"powder": 1.04, "gas": 1.08, "heat": 1.25, "strength": 0.90}
 PASS, FAIL = 2.0, 1.0
 POISSON = 0.38
