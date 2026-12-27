@@ -15,7 +15,7 @@ can.stl, barrel.stl, geometry.json ───────────────
 | Solver | `solver/` | 3D compressible flow around the moving bullet and through the can |
 | CLI and jobs | `src/ssim/` | Runs the pieces: a local executor first, Modal later |
 
-The coupling is **one-way** in v1. The barrel model prescribes the bullet's motion, and the flow doesn't push back on it. Two-way coupling, where the CFD base pressure drives the bullet, comes later.
+The coupling is **one-way in the bore and two-way after it.** The barrel model prescribes the bullet's motion up to the muzzle, because it knows the bore friction. From there the solver's gas pushes the bullet.
 
 ## Decisions
 
@@ -49,6 +49,7 @@ Units are **mm**. The axis is Z, with **+Z toward the exit** and **z = 0 at the 
 | `front_z_mm` | Front face of the can (the muzzle plane when bare) |
 | `barrel_length_mm` | Breech face to muzzle plane |
 | `barrel_bore_mm` | Bore diameter of the barrel in the STL |
+| `barrel_chamber_length_mm`, `barrel_chamber_bore_mm` | The chamber in the STL: a straight tube from the breech face to the seated bullet's base |
 | `bore_mm` | Bore diameter of the can |
 | `location_in_fluid_mm` | A point known to be in the gas |
 | `files` | File names, relative to `geometry.json`. `can` is `null` when bare |

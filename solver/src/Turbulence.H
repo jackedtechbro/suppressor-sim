@@ -1,7 +1,7 @@
 #pragma once
 #include "Kernels.H"
 
-// k-epsilon model for free-shear mixing, with Sarkar's compressibility correction. Walls produce turbulence
+// k-epsilon model for free-shear mixing, with Sarkar's compressibility correction (1991: extra dissipation eps * 2k/c^2). Walls produce turbulence
 // only when friction is on. The total energy includes k, which keeps energy exactly conserved.
 struct Turb {
     bool on = false;

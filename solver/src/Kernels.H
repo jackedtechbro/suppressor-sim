@@ -109,15 +109,17 @@ void hll (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eos
 }
 
 // Exact Riemann pressure at a slip wall; un is the gas speed into the wall, relative to it.
+// A Noble-Abel gas obeys the ideal-gas jump and isentrope relations in the volume the molecules leave free, 1/rho - b.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real wall_pressure (amrex::Real const* q, amrex::Real un, Eos const& eos) noexcept
 {
     using amrex::Real;
     const Real g = eos.gamma(q[QY]);
-    const Real c2 = eos.sound2(q[QRHO], q[QP], q[QY]);
+    const Real rho = q[QRHO] / (1 - eos.mix(q[QY]).b * q[QRHO]);
+    const Real c2 = g * q[QP] / rho;
     if (un >= 0) {
         const Real h = 0.5 * (g + 1) * un;
-        return q[QP] + 0.5 * q[QRHO] * un * (h + std::sqrt(h * h + 4 * c2));
+        return q[QP] + 0.5 * rho * un * (h + std::sqrt(h * h + 4 * c2));
     }
     const Real x = 1 + 0.5 * (g - 1) * un / std::sqrt(c2);
     return x > 0 ? q[QP] * std::pow(x, 2 * g / (g - 1)) : Real(0);

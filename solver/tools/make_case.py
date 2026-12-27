@@ -113,7 +113,7 @@ def main():
         "near": ("sphere", [0, 0, exit_z, 0.17], a.near_level),
         "jet": ("cyl", [0.04, exit_z - 0.005, exit_z + 0.12], a.jet_level),
         # Its edge falls inside the barrel wall, where nothing flows.
-        "bore": ("cyl", [g["barrel_bore_mm"] / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
+        "bore": ("cyl", [max(g["barrel_bore_mm"], g.get("barrel_chamber_bore_mm") or 0) / 2e3 + 0.0008, breech - 0.004, muzzle + 0.002], a.fine_level),
     }
     # The sound surface: outside the jet, and as far out as the 4 mm cells reach.
     sound = {"radius": 0.24, "z0": min(rear, muzzle - 0.02) - 0.01, "z1": exit_z + 0.2}

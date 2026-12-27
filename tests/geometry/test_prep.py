@@ -110,6 +110,18 @@ def test_barrel_matches_the_cartridge():
     assert g.geometry["barrel_bore_mm"] == pytest.approx(math.sqrt(4 * 0.0968 / math.pi) * 25.4, abs=1e-3)
 
 
+@pytest.mark.parametrize("cartridge, load", [("9mm-luger", "147-xtp-ultimate-max"), ("223-rem", "55-fmj-tactical-max")])
+def test_barrel_holds_the_gas_the_barrel_model_assumes(cartridge, load):
+    """One chamber is narrower than its bore, the other wider."""
+    from ssim.ballistics.data import load_cartridge
+
+    c = load_cartridge(cartridge)
+    volume, seat = c.chamber(c.load(load))
+    barrel = meshes.to_solid(prepare(None, cartridge, 406.4, barrel_thread="1/2x28", thread_length_mm=12.7, load_id=load).barrel)
+    inside = tube(12.7 - 406.4, 12.7, 6) - barrel
+    assert inside.volume() / 1e9 == pytest.approx(volume + c.bore_area * (0.4064 - seat), rel=2e-3)
+
+
 def test_command_line(hub_can, tmp_path, capsys):
     out = tmp_path / "job"
     assert main(["geometry", "prep", str(hub_can), "--cartridge", "9mm-luger", "--mount", HUB, "--out", str(out), "--json"]) == 0

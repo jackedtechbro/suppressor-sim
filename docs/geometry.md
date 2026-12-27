@@ -19,7 +19,7 @@ uv run ssim mounts show dead-air-keymo-hub --barrel-thread 5/8x24
 3. **Finds the units.** It picks the unit (mm, cm, in or m) that gives a believable length, width and bore. `--units` overrides it.
 4. **Finds the mount end.** The end whose hole fits the mount thread wins, otherwise the end with the bigger hole. `--mount-end` overrides it.
 5. **Stacks the parts:** barrel shoulder, then each mount, then the can. This sets the muzzle position.
-6. **Joins the mounts to the can** as one watertight body, and makes the barrel: closed breech, open muzzle.
+6. **Joins the mounts to the can** as one watertight body, and makes the barrel: closed breech, open muzzle, and the `--load`'s chamber. Give the load the run will use, because the solver stops if the barrel doesn't hold the hand-off's gas.
 7. **Checks every bore** the bullet passes after the muzzle, first with everything centered, then for the [worst case](#bullet-clearance).
 
 z = 0 stays at the **can's** rear face. A mount flange sticks out behind it, so `rear_z_mm` is negative with a HUB mount, and the muzzle can be negative too.

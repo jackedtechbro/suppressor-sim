@@ -69,6 +69,7 @@ struct Wall {
             // Kader's temperature profile for a Prandtl number of 0.7.
             const Real x = Real(0.7) * l.yplus, g = amrex::max(Real(0.01) * x * x * x * x / (1 + Real(1.715) * l.yplus), Real(1e-6));
             const Real tplus = x * std::exp(-g) + (Real(2.12) * std::log1p(l.yplus) + Real(3.73)) * std::exp(-1 / g);
+            // f again: van Driest weights the temperature by the root of the density just like the speed.
             l.h = rw * cp * l.speed * f / tplus;
         }
         return l;

@@ -120,10 +120,12 @@ The gas profile between the breech face and the bullet base, from the Lagrange o
 - Each station satisfies the Noble–Abel equation above.
 - `u` is 0 at the breech and equals the bullet velocity at the base.
 - `rho` is the gas phase only. Integrating `rho * area` over `x` gives `gas_mass_kg`.
-- `area_m2` is wider in the chamber than in the bore. The example barrels have no chamber, so a solver using them holds less gas than the model. The solver reports the mass it actually starts with next to `gas_mass_kg`.
-- Unburnt powder at the hand-off is ignored in v1. The barrel model warns when `burnt_fraction` is below 0.99.
+- `area_m2` differs between the chamber and the bore: pistol chambers come out narrower, a .223 chamber wider. `ssim geometry prep` cuts the same chamber into `barrel.stl`. The solver reports the mass it actually starts with next to `gas_mass_kg`, and stops if they differ by more than about 2%.
+- Unburnt powder at the hand-off is ignored. The barrel model warns when `burnt_fraction` is below 0.99.
 
 ### `ahead`
+
+**The precursor is understated at the default 50 mm.** The air ahead starts still, and the solver only builds up the pushed column over the last 50 mm. A real one fills the barrel ahead of the bullet, at 3.5 to 4.5 bar for 9mm. `piston_shock` with a hand-off about 200 mm before the muzzle has it, at a higher run cost.
 
 The air between the bullet nose and the muzzle, including any precursor shock.
 
@@ -163,7 +165,7 @@ Comma-separated, with one header row. It covers ignition to the base reaching th
 
 ## Bullet and bore overlap
 
-A real bullet is engraved by the rifling, so its diameter is slightly larger than the smooth bore in `barrel.stl` (9.0 mm in the examples). While any part of the bullet's bearing surface is in the bore, the solver treats that part as **sealing the bore**: no gas passes it. The hand-off always carries the true, unengraved outline.
+A real bullet is engraved by the rifling, so its diameter is slightly larger than the smooth bore in `barrel.stl` (8.917 mm in the examples). While any part of the bullet's bearing surface is in the bore, the solver treats that part as **sealing the bore**: no gas passes it. The hand-off always carries the true, unengraved outline.
 
 ## Example
 

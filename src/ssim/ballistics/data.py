@@ -65,13 +65,18 @@ class Cartridge:
             raise ValueError(f"{self.id} has no load {load_id!r}; it has {', '.join(self.loads)}")
         return self.loads[load_id]
 
-    def shot(self, load: Load, powder: Powder, barrel_length: float | None = None,
-             gradient: str = "lagrange") -> Shot:
+    def chamber(self, load: Load) -> tuple[float, float]:
+        """Volume behind the seated bullet, and the length from the breech to its base."""
         base_start = load.overall_length - load.bullet.length_m
         seated = max(0.0, self.case_length - base_start)
+        return self.case_volume - seated * circle_area(load.bullet.diameter_m), base_start
+
+    def shot(self, load: Load, powder: Powder, barrel_length: float | None = None,
+             gradient: str = "lagrange") -> Shot:
+        chamber_volume, base_start = self.chamber(load)
         return Shot(
             bullet=load.bullet, powder=replace(powder, rate=powder.rate * self.burn_rate_multiplier), charge=load.charge,
-            chamber_volume=self.case_volume - seated * circle_area(load.bullet.diameter_m),
+            chamber_volume=chamber_volume,
             base_start=base_start,
             barrel_length=barrel_length or load.test_barrel,
             bore_area=self.bore_area, resistance=self.resistance, heat=self.heat,

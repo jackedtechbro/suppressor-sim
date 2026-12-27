@@ -93,7 +93,7 @@ def test_prep_reports_the_worst_case(tmp_path):
 
 
 def test_overrides():
-    exact = prepare(CAN, "9mm-luger", 406.4, runout_mm=0, yaw_deg=0, **DIRECT)
+    exact = prepare(CAN, "9mm-luger", 406.4, load_id="147-xtp-ultimate-max", runout_mm=0, yaw_deg=0, **DIRECT)
     assert all(s["worst_gap_per_side_mm"] == pytest.approx(s["clearance_per_side_mm"], abs=1.1e-3) for s in exact.geometry["bore_clearance"])
     assert exact.geometry["clearance"]["verdict"] == "pass" and not exact.geometry["estimated"]
     crooked = prepare(CAN, "9mm-luger", 406.4, runout_mm=0.6, **DIRECT)

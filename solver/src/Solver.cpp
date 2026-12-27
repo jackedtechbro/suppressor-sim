@@ -6,8 +6,11 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Reduce.H>
 #include <AMReX_Utility.H>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <map>
+#include <set>
 
 using namespace amrex;
 
@@ -103,8 +106,71 @@ Shape Shape::parse (std::string const& prefix)
     return s;
 }
 
+namespace {
+
+int choice (std::string const& key, std::string const& value, std::vector<std::string> const& options)
+{
+    const auto at = std::find(options.begin(), options.end(), value);
+    if (at == options.end()) {
+        std::string all;
+        for (auto const& o : options) { all += (all.empty() ? "" : ", ") + o; }
+        amrex::Abort(key + ": unknown value " + value + "; use one of " + all);
+    }
+    return int(at - options.begin());
+}
+
+// AMReX ignores a key nothing reads, so a misspelled one would silently leave its default in place.
+void check_keys ()
+{
+    using Names = std::set<std::string>;
+    const std::map<std::string, Names> known{
+        {"run", {"stop_time", "max_step", "cfl", "slice_dt", "slice_dt_late", "slice_switch", "diag_int", "plane_z", "wall_limit_s", "out",
+                 "rho_min", "p_min", "checkpoint_wall_s", "restart", "debug_cells", "flux", "limiter", "scheme"}},
+        {"field", {"box", "level", "dt", "dt_late", "switch_time", "wide_box", "wide_level"}},
+        {"gas", {"gamma_air", "R_air", "gamma_gas", "R_gas", "b_gas", "p_ambient", "T_ambient", "Y_ambient"}},
+        {"bc", {"lo", "hi"}},
+        {"solid", {"stl", "stl_scale", "tubes", "spheres"}},
+        {"wall", {"friction", "viscosity", "temperature"}},
+        {"rifling", {"on", "twist", "depth", "radius", "z0", "z1"}},
+        {"record", {"on", "dt", "radius", "rear", "chambers", "edges"}},
+        {"surface", {"radius", "z0", "z1", "spacing", "dt"}},
+        {"bullet", {"handoff", "muzzle_z", "outline_s", "outline_r", "t", "z", "v", "spin_rad_per_s", "mass", "free", "spin"}},
+        {"turb", {"model", "c_mu", "c1", "c2", "prandtl", "schmidt", "sarkar", "a1", "hot", "k0", "nut0", "intensity", "length", "widest"}},
+        {"inflow", {"p", "T", "Y", "w", "radius"}},
+        {"refine", {"zones", "drop_z"}},
+        {"init", {"regions"}},
+    };
+    // Keys with a name of the user's own in the middle, such as refine.can.level.
+    const std::map<std::string, Names> named{
+        {"record", {"at"}},
+        {"refine", {"box", "cyl", "sphere", "level", "until_exit"}},
+        {"init", {"box", "cyl", "sphere", "p", "T", "rho", "Y", "u", "v", "w", "w0", "w1"}},
+    };
+    Names shapes;
+    for (char const* list : {"tubes", "spheres"}) {
+        std::vector<std::string> names;
+        ParmParse("solid").queryarr(list, names);
+        shapes.insert(names.begin(), names.end());
+    }
+    std::string bad;
+    for (auto const& [prefix, keys] : known) {
+        for (auto const& entry : ParmParse::getEntries(prefix)) {
+            const std::string key = entry.substr(prefix.size() + 1);
+            const auto dot = key.rfind('.');
+            const auto own = named.find(prefix);
+            const bool fine = keys.count(key) || (prefix == "solid" && shapes.count(key))
+                || (dot != std::string::npos && own != named.end() && own->second.count(key.substr(dot + 1)));
+            if (!fine) { bad += " " + entry; }
+        }
+    }
+    if (!bad.empty()) { amrex::Abort("unknown settings:" + bad); }
+}
+
+}
+
 Solver::Solver ()
 {
+    check_keys();
     m_lev.resize(max_level + 1);
     {
         ParmParse pp("run");
@@ -126,11 +192,12 @@ Solver::Solver ()
         pp.query("debug_cells", m_debug);
         std::string lim = "vanleer", scheme = "hancock", flux = "hllc";
         pp.query("flux", flux);
-        m_hll = flux == "hll";
+        m_hll = choice("run.flux", flux, {"hllc", "hll"}) == 1;
         pp.query("limiter", lim);
         pp.query("scheme", scheme);
-        m_limiter = lim == "minmod" ? LIM_MINMOD : lim == "vanleer" ? LIM_VANLEER : LIM_NONE;
-        m_rk2 = scheme == "rk2";
+        const int limiters[] = {LIM_NONE, LIM_MINMOD, LIM_VANLEER};
+        m_limiter = limiters[choice("run.limiter", lim, {"none", "minmod", "vanleer"})];
+        m_rk2 = choice("run.scheme", scheme, {"hancock", "rk2"}) == 1;
     }
     {
         ParmParse pp("field");
@@ -163,6 +230,9 @@ Solver::Solver ()
         std::vector<std::string> lo{"ambient", "ambient", "ambient"}, hi = lo;
         pp.queryarr("lo", lo);
         pp.queryarr("hi", hi);
+        if (lo.size() != 3 || hi.size() != 3) { amrex::Abort("bc.lo and bc.hi need three values each"); }
+        for (auto const& type : lo) { choice("bc.lo", type, {"ambient", "wall", "outflow", "inflow"}); }
+        for (auto const& type : hi) { choice("bc.hi", type, {"ambient", "wall", "outflow", "inflow"}); }
         for (int d = 0; d < 3; ++d) { m_bc_lo[d] = lo[d]; m_bc_hi[d] = hi[d]; }
     }
     {
@@ -534,7 +604,18 @@ void Solver::init ()
     const Totals t = totals();
     amrex::Print() << "initial mass " << t.mass << " kg, propellant gas " << t.gas << " kg\n";
     if (m_has_handoff) {
-        amrex::Print() << "hand-off gas mass " << m_handoff["handoff"]["gas_mass_kg"].num() << " kg\n";
+        const double want = m_handoff["handoff"]["gas_mass_kg"].num();
+        amrex::Print() << "hand-off gas mass " << want << " kg\n";
+        // A domain that cuts the barrel short can't hold all of it.
+        const double barrel = m_handoff["barrel"]["barrel_length_m"].num();
+        const bool whole = geom[0].ProbLo(2) < m_muzzle_z - barrel;
+        const double off = t.gas / want - 1;
+        // Half a 1 mm cell at the bullet's base counts for more in a short column of gas.
+        const double most = 0.02 + 0.0005 / (barrel + m_handoff["handoff"]["x_base_m"].num());
+        if (!m_restart && whole && std::abs(off) > most) {
+            amrex::Abort("the barrel doesn't fit the hand-off: it holds " + std::to_string(std::abs(100 * off)) + "% too "
+                         + (off > 0 ? "much" : "little") + " gas. Run ssim geometry prep again with this load");
+        }
     }
 }
 
@@ -579,7 +660,7 @@ void Solver::drop_zones ()
 void Solver::init_state ()
 {
     std::vector<double> table[8];
-    double base = 0, breech = 0;
+    double base = 0, breech = 0, widest = m_bore_r;
     if (m_has_handoff) {
         char const* columns[4] = {"x_m", "p_Pa", "T_K", "u_m_per_s"};
         for (int c = 0; c < 4; ++c) {
@@ -588,6 +669,8 @@ void Solver::init_state ()
         }
         base = m_handoff["handoff"]["x_base_m"].num();
         breech = -m_handoff["barrel"]["barrel_length_m"].num();
+        // A rifle's chamber is wider than its bore.
+        for (double area : m_handoff["behind"]["area_m2"].nums()) { widest = std::max(widest, std::sqrt(area / M_PI)); }
     }
     Gpu::DeviceVector<double> columns[8];
     for (int c = 0; c < 8; ++c) { columns[c] = to_device(table[c]); }
@@ -606,7 +689,7 @@ void Solver::init_state ()
         auto const dx = geom[lev].CellSizeArray();
         auto const plo = geom[lev].ProbLoArray();
         // Cut cells on the bore wall can have their centre outside the bore.
-        const double rb = m_bore_r + 0.87 * dx[0];
+        const double rb = widest + 0.87 * dx[0];
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
             auto const& U = L.U[mfi].array();
             auto const& V = L.V1[mfi].const_array();
@@ -907,6 +990,8 @@ void Solver::update (int lev, Real dt)
     const GpuArray<Real, 3> dtdx{dt / dx[0], dt / dx[1], dt / dx[2]};
     const Eos eos = m_eos;
     const Real rmin = m_rho_min, pmin = m_p_min;
+    // rk2 averages two whole steps.
+    const Real share = m_rk2 ? 0.5 : 1.0;
 #ifdef AMREX_USE_OMP
 #pragma omp parallel if (Gpu::notInLaunchRegion())
 #endif
@@ -956,7 +1041,7 @@ void Solver::update (int lev, Real dt)
                 const Friction f = rub(i, j, k, q);
                 for (int d = 0; d < 3; ++d) { Q(i,j,k,UMX+d) += f.still[d] + f.bullet[d]; }
                 Q(i,j,k,UE) += f.work - f.heat - f.bullet_heat;
-                if (taken) { taken(i,j,k,0) += f.heat * cell; taken(i,j,k,1) += f.h * cell; }
+                if (taken) { taken(i,j,k,0) += share * f.heat * cell; taken(i,j,k,1) += share * f.h * cell; }
                 rate(i,j,k,3) = f.production;
                 rate(i,j,k,4) = f.y;
             }

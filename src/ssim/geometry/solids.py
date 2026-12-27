@@ -62,13 +62,14 @@ def mount_solid(m: Mount) -> m3.Manifold:
 
 
 def barrel_solid(shoulder_z: float, muzzle_z: float, length: float, bore: float, thread_major: float,
-                 body_od: float, plug: float = 6.0) -> m3.Manifold:
-    """Closed breech, open muzzle: body up to the shoulder, then the threaded end."""
+                 body_od: float, chamber: tuple[float, float], plug: float = 6.0) -> m3.Manifold:
+    """Closed breech, open muzzle: body up to the shoulder, then the threaded end. `chamber` is its length and bore."""
     breech = muzzle_z - length
     r, thread = bore / 2, thread_major / 2
     body = max(body_od / 2, thread)
     outline = [(0, breech - plug), (body, breech - plug), (body, shoulder_z), (thread, shoulder_z),
-               (thread, muzzle_z), (r, muzzle_z), (r, breech), (0, breech)]
+               (thread, muzzle_z), (r, muzzle_z), (r, breech + chamber[0]), (chamber[1] / 2, breech + chamber[0]),
+               (chamber[1] / 2, breech), (0, breech)]
     if math.isclose(body, thread):
         outline = [p for p in outline if p[1] != shoulder_z]
     return revolve(outline)

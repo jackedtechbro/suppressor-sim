@@ -15,7 +15,7 @@ def _conditions(run: Run) -> tuple:
     cells = [(float(hi) - float(lo)) / int(n) for lo, hi, n in zip(p["geometry.prob_lo"], p["geometry.prob_hi"], p["amr.n_cell"])]
     outside = [z for z in p.get("refine.zones", []) if not re.fullmatch(r"can|core|gap\d+", z)]
     return ([round(c, 9) for c in cells], {z: p[f"refine.{z}.level"] for z in outside}, p.get("turb.model"),
-            g.get("barrel_bore_mm"))
+            g.get("barrel_bore_mm"), g.get("barrel_chamber_length_mm"), g.get("barrel_chamber_bore_mm"))
 
 
 def _same_load(can: Run, bare: Run) -> bool:

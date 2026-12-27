@@ -81,7 +81,7 @@ void Solver::write_records (Real dt)
                     const Real T = eos.temperature(q[QRHO], q[QP], q[QY]), flow = q[QRHO] * q[QW] * face * v(i,j,k);
                     HostDevice::Atomic::Add(&sum[MDOT], flow);
                     HostDevice::Atomic::Add(&sum[MOMENTUM], flow * q[QW] + (q[QP] - p0) * face * v(i,j,k));
-                    HostDevice::Atomic::Add(&sum[ENTHALPY], flow * ((mix.cv + mix.R) * T + Real(0.5) * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW])));
+                    HostDevice::Atomic::Add(&sum[ENTHALPY], flow * ((mix.cv + mix.R) * T + mix.b * q[QP] + Real(0.5) * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW])));
                     if (q[QW] > 100) { HostDevice::Atomic::Add(&sum[AREA], face * v(i,j,k)); }
                     HostDevice::Atomic::Add(&sum[GAS_FLOW], flow * q[QY]);
                     HostDevice::Atomic::Add(&sum[FLOW_T], flow * T);

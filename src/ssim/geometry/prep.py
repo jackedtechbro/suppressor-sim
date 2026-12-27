@@ -324,6 +324,12 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
         f"barrel thread length ({'a guess' if guessed else 'the SAAMI drawing'}, not this barrel)"]
 
     bore = 1000 * math.sqrt(4 * cartridge.bore_area / math.pi)
+    # The barrel model's chamber: a straight tube as long and as big as the space behind the seated bullet.
+    chamber_load = load_id or next(iter(cartridge.loads))
+    volume, seat = cartridge.chamber(cartridge.load(chamber_load))
+    chamber = (1000 * seat, 1000 * math.sqrt(4 * volume / seat / math.pi))
+    if not load_id and len(cartridge.loads) > 1:
+        estimated.append(f"chamber (for the {chamber_load} load)")
     issues = []
     wall = (thread.external_minor_mm - 1000 * cartridge.groove_diameter) / 2
     if wall < 0.8:
@@ -397,7 +403,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
         estimated += ["mount runout"] if runout_mm is None else []
     if can is not None and not spots:
         issues.append(Issue("error", "no_bore", "found no bore ahead of the muzzle"))
-    barrel = meshes.from_solid(barrel_solid(shoulder, muzzle, length, bore, thread.major_mm, barrel_od_mm))
+    barrel = meshes.from_solid(barrel_solid(shoulder, muzzle, length, bore, thread.major_mm, barrel_od_mm, chamber))
 
     r3 = lambda v: None if v is None else round(float(v), 3)  # noqa: E731
     bores = [s["diameter_mm"] for s in spots if s["where"].startswith("bore ")] or [s["diameter_mm"] for s in spots]
@@ -408,6 +414,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
         "muzzle_z_mm": r3(muzzle), "front_z_mm": r3(front), "rear_z_mm": r3(rear if rear is not None else shoulder),
         "barrel_length_mm": r3(length), "barrel_bore_mm": r3(bore), "barrel_od_mm": r3(thread.major_mm),
         "barrel_body_od_mm": r3(max(barrel_od_mm, thread.major_mm)), "barrel_shoulder_z_mm": r3(shoulder),
+        "barrel_chamber_length_mm": r3(chamber[0]), "barrel_chamber_bore_mm": r3(chamber[1]),
         "location_in_fluid_mm": [7.31, 27.13, round(front + 21.7, 2)],
         "cartridge": {"id": cartridge.id, "bullet_diameter_mm": r3(2 * radius), "load": load_id},
         "mount": {
