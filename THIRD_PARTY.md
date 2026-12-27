@@ -14,6 +14,4 @@
 
 `src/ssim/rom/rom.mjs` is built from these files.
 
-Showing the estimate as gas moving through the can is an idea from the project's web app, whose particles also follow the shape instead of a solved flow. The code in `app/src/lib/flow.ts` is ours.
-
 We are told the scores in `measured.ts` trace to PEW Science's published tests of real cans. We haven't checked that, and neither the author nor this project is affiliated with or endorsed by PEW Science.

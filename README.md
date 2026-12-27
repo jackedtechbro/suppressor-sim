@@ -1,14 +1,16 @@
 # suppressor-sim
 
-A 3D simulator of the gas flow through a suppressor with the **bullet in it**, and **SilentLab**, the web page that shows the results. A barrel model drives the bullet down the bore. A compressible flow solver then moves it through the blast chamber and the baffle bores, with the gas flowing around it.
+A 3D simulator of the gas flow through a suppressor with the **bullet in it**. A barrel model drives the bullet down the bore. A compressible flow solver then moves it through the blast chamber and the baffle bores, with the gas flowing around it.
+
+This repo is the solver only. **GunCAD Bench** is where runs are set up, started and looked at, under Simulate (`guncad-workbench`, `docs/simulate.md`).
 
 Load data covers 9mm, .300 BLK, .22 LR, 5.56/.223, .45 ACP, .40 S&W and 10mm. Only 9mm 147 gr has been run in 3D so far.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 22 or newer.
+You need [uv](https://docs.astral.sh/uv/), and Node.js 22 or newer for the instant estimate.
 
-**Open SilentLab:** it is a private site behind Cloudflare Access, and works on a phone too. Open a can STL and choose **Run Simulation**, or pick a run in the list on the left. See [docs/site.md](docs/site.md) for how it stores runs, and how to deploy it or try it locally.
+**Use it from GunCAD Bench:** it installs this solver in your own Modal account, with the download [runner/pack.py](runner/pack.py) makes.
 
 **Get an instant estimate** (free, no 3D run):
 
@@ -43,7 +45,7 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 3. **Solver** (`solver/`, C++ on AMReX) runs the 3D flow, on the Mac's CPU or an NVIDIA GPU.
 4. **Post-processing** (`src/ssim/acoustics/`, `src/ssim/thermal/`) works out sound at 1 m and at the ear, heat over a string of shots, and a strength screen for printed plastics.
 5. **Results** (`src/ssim/results/`) packs a can run and its bare-muzzle run into one `.ssim` file.
-6. **SilentLab** (`app/`) shows that file. Its site (`site/`) starts runs and keeps their files and history.
+6. **Service** (`src/ssim/cloud/`) runs all of that on Modal, and gives GunCAD Bench the runs and their files.
 
 `uv run ssim --help` lists every command.
 
@@ -51,8 +53,6 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 
 | Path | Contents |
 |---|---|
-| `app/` | SilentLab, the results viewer (React, Vite, Three.js) |
-| `site/` | The Cloudflare Worker behind SilentLab: sign-in, run history, files and meter readings |
 | `src/ssim/` | The `ssim` command and everything in Python |
 | `runner/` | The download that sets the solver up in someone's own Modal account, for GunCAD Bench ([how to make it](runner/pack.py)) |
 | `contract/` | What GunCAD Bench needs to know about the solver and its files |
@@ -68,4 +68,4 @@ Nothing here has been checked against a measured suppressor. Absolute dB, pressu
 
 ## Keep in mind
 
-- **Finished runs are not in this repo.** The site deletes a file 14 days after it was last opened, so download the ones to keep. Runs from the command line, and all runs before the site, are in `~/SilentLab/runs` and nowhere else.
+- **Finished runs are not in this repo.** Runs from GunCAD Bench are in the Modal account they ran in. Runs from the command line, and all runs before the old SilentLab site, are in `~/SilentLab/runs` and nowhere else.

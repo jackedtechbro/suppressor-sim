@@ -23,7 +23,7 @@ MIN_CAP = 6
 PREPARE_S = 1800
 LIVE = ("preparing", "queued", "running", "packing")
 
-# The app's names for each load, as in app/src/lib/estimate.ts.
+# The app's names for each load.
 LOADS = {
     "9mm": ("9mm-luger", {"147 gr subsonic": "147-xtp-ultimate-max", "124 gr": "124-xtp-ultimate-max", "115 gr": "115-xtp-ultimate-max"}),
     ".300 BLK": ("300-blk", {"Subsonic": "220-sub-socom-start", "Supersonic": "125-super-socom-max"}),

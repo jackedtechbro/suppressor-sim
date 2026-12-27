@@ -58,7 +58,7 @@ def register(subparsers) -> None:
     a.add_argument("sha256", help="content_sha256 from the file's manifest")
 
     a = actions.add_parser("web", help="put up the address the SilentLab site starts and collects runs through", description=(
-        "Put a small address on your Modal account for the SilentLab site. It keeps the key it has; `site/deploy.sh key` gives both sides a new one."))
+        "Put a small address on your Modal account for the SilentLab site. It keeps the key it has."))
     a.add_argument("--off", action="store_true", help="take it down again")
     a.set_defaults(run=_web)
 
