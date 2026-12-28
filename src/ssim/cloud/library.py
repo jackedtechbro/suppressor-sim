@@ -92,13 +92,17 @@ def facts(file) -> dict:
         if m["format"] != FORMAT or not re.fullmatch(ID, m["run_id"]) or _number(setup["barrel"]) is None:
             raise ValueError
         built_in, cost = m["can"].get("built_in"), can.get("cost_usd")
+        # setup.mount is always a direct thread, since the can's STL holds the adapter too.
+        joined, name = (m.get("solver") or {}).get("mounts"), mount["name"]
+        if joined:
+            built_in, name = False, " + ".join(joined)[:200]
         if cost is None:
             cost = ((m.get("solver") or {}).get("can") or {}).get("cost_usd")
         level = lambda side: {k: n for k, name in LEVELS.items() if (n := _number(side.get(name))) is not None}
         return {
             "id": m["run_id"], "name": _word(m["name"]), "bullet": (m.get("solver") or {}).get("mode") == "bullet", "gpu": "A100" if setup.get("gpu") == "A100" else "H100",
             "started": started.isoformat(), "old": m.get("sample_data") is not False,
-            "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(mount["name"]),
+            "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(name),
                       "built_in": built_in if built_in is not None else m["can"].get("can_thread") == setup["thread"]},
             "dB": can.get("front_dB") or None, "side_dB": can.get("side_dB") or None, "cost": _number(cost), "levels": {"can": level(can), "bare": level(bare)},
         }
@@ -183,6 +187,8 @@ def _collect(run: dict, pending: dict) -> None:
         found = facts(packed)
         if found["id"] != run["id"]:
             raise ValueError(f"The file made for {run['id']} belongs to {found['id']}")
+        # The app's own name for the adapter, not the solver's
+        found["setup"] |= {k: run["setup"][k] for k in ("mount", "built_in")}
         size = packed.stat().st_size
         os.replace(packed, place / FILE)
         put(found, state="saved", size=size, cost=found["cost"] if found["cost"] is not None else pending.get("cost_usd"))

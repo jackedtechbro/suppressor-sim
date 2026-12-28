@@ -19,12 +19,12 @@ FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 g
 READING = {"place": "m1", "weight": "A", "what": "can", "shots": [131.2, 132], "note": "calm"}
 
 
-def results(run_id="72455f36"):
+def results(run_id="72455f36", mounts=()):
     """A results file with only what the history reads"""
     side = lambda level: {"front_dB": "15.3 dB", "side_dB": "24.3 dB", "spl_1m_dBA": level, "spl_ear_dBA": level + 5}
     manifest = {"format": FORMAT, "run_id": run_id, "name": "Plain", "started": "2026-12-26T02:47:34.000Z", "sample_data": False,
                 "can": {"file": "can/plain.stl", "can_thread": "1/2x28", "built_in": True}, "setup": SETUP | {"mount": {"name": "Direct thread"}},
-                "results": {"can": side(130.0) | {"cost_usd": 2.7}, "bare": side(150.0)}, "solver": {"mode": "bullet"}}
+                "results": {"can": side(130.0) | {"cost_usd": 2.7}, "bare": side(150.0)}, "solver": {"mode": "bullet", "mounts": list(mounts)}}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest))
@@ -238,3 +238,22 @@ def test_an_unexpected_error_can_be_read_by_a_browser(modal, monkeypatch):
     for told in (client.get("/library", headers={"origin": "https://guncadbench.com"}), client.put("/library/files", content=results(), headers={"origin": "https://guncadbench.com"})):
         assert told.status_code == 500 and told.headers["access-control-allow-origin"] == "*"
         assert "log" in told.json()["error"] and "private" not in told.text
+
+
+def test_a_saved_run_keeps_its_adapter(modal):
+    client, root, _ = modal
+    adapter = {"mount": "My brake", "built_in": False}
+    run_id = start(client, facts=FACTS | {"setup": FACTS["setup"] | adapter}).json()["id"]
+    name = site.record(run_id)["name"]
+    (root / name).mkdir()
+    (root / name / remote.RESULT).write_bytes(results(run_id, ["The solver's name"]))
+    site.put(site.record(run_id), state="ready")
+    run = only(client)
+    assert run["state"] == "saved" and {k: run["setup"][k] for k in adapter} == adapter
+
+
+@pytest.mark.parametrize("mounts, name, built_in", [([], "Direct thread", True), (["My brake"], "My brake", False), (["One", "Two"], "One + Two", False)])
+def test_an_added_file_names_its_adapter(modal, mounts, name, built_in):
+    client, *_ = modal
+    assert client.put("/library/files", content=results(mounts=mounts)).status_code == 200
+    assert (only(client)["setup"]["mount"], only(client)["setup"]["built_in"]) == (name, built_in)
