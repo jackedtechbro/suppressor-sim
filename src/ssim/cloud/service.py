@@ -8,8 +8,13 @@ import json
 import os
 import re
 import secrets
+import shutil
+import tempfile
 import threading
+import time
+import traceback
 from datetime import datetime, timezone
+from pathlib import Path
 
 import modal
 
@@ -19,6 +24,8 @@ from ssim.cloud.machines import CPU_CORES, GPUS
 # Names the app whose `solve` runs the solver.
 SOLVER_APP = "SSIM_SOLVER_APP"
 MAX_STL = 60 * 1024 * 1024
+# How long a copy of a file stays after its last use.
+COPY_S = 600
 
 
 def launch(name: str, gpu: str, hours: float) -> str:
@@ -74,6 +81,26 @@ def checked(setup: dict) -> dict:
             "name": re.sub(r"[^\w.-]+", "-", name)[:80].strip("-.") or "can"}
 
 
+class Copies:
+    """Copies of the volume's files to send from, because Modal can't reload a volume while a file on it is open."""
+
+    def __init__(self):
+        self.folder, self.used = tempfile.TemporaryDirectory(prefix="ssim-"), {}
+
+    def of(self, path: Path) -> Path:
+        """Call it with the lock held. A browser asks for one file in many parts, so its copy is kept for the next."""
+        now, facts = time.monotonic(), path.stat()
+        for old in [c for c, used in self.used.items() if now - used > COPY_S]:
+            old.unlink(missing_ok=True)
+            del self.used[old]
+        copy = Path(self.folder.name) / f"{path.parent.name}-{facts.st_mtime_ns}-{facts.st_size}-{path.name}"
+        if copy not in self.used:
+            # The date goes along, since the ETag comes from it.
+            shutil.copy2(path, copy)
+        self.used[copy] = now
+        return copy
+
+
 def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     """The ASGI app, on a volume mounted at remote.VOLUME.
 
@@ -87,10 +114,15 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     from starlette.routing import Route
 
     # One container serves everything, so this keeps two calls from changing the same record.
-    lock = threading.Lock()
+    lock, copies = threading.Lock(), Copies()
 
     def answer(body, status: int = 200) -> JSONResponse:
         return JSONResponse(body, status, {"Cache-Control": "no-store"})
+
+    def broke() -> JSONResponse:
+        """Answered here, because an error that gets past the CORS layer looks like no connection to a browser."""
+        traceback.print_exc()
+        return answer({"error": "Something went wrong in the simulator. Its log on Modal has the details"}, 500)
 
     def guarded(work, body=False):
         async def handle(request):
@@ -116,6 +148,8 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
                 return answer({"error": str(error)}, 404)
             except ValueError as error:
                 return answer({"error": str(error)}, 400)
+            except Exception:
+                return broke()
         return handle
 
     def received(limit, work):
@@ -140,6 +174,8 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
                 return await run_in_threadpool(run)
             except ValueError as error:
                 return answer({"error": str(error)}, 400)
+            except Exception:
+                return broke()
         return handle
 
     def begin(run_id, setup):
@@ -197,7 +233,7 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         library.put(run, state="queued", reason=None)
 
     def served(which, kind):
-        return guarded(lambda run_id: FileResponse(which(run_id), media_type=kind, headers={"Cache-Control": "no-store"}))
+        return guarded(lambda run_id: FileResponse(copies.of(which(run_id)), media_type=kind, headers={"Cache-Control": "no-store"}))
 
     kept = "/library/{run_id}"
     routes = [

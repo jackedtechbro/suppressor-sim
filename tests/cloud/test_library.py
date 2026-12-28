@@ -1,7 +1,9 @@
 """The history GunCAD Bench uses, on a folder in place of Modal's volume."""
 
+import asyncio
 import io
 import json
+import os
 import zipfile
 
 import pytest
@@ -29,8 +31,23 @@ def results(run_id="72455f36"):
     return out.getvalue()
 
 
+def files_open_in(root):
+    """The files under `root` this process has open"""
+    held = set()
+    for fd in os.listdir("/dev/fd"):
+        try:
+            held.add((os.fstat(int(fd)).st_dev, os.fstat(int(fd)).st_ino))
+        except OSError:
+            pass
+    return [p for p in root.rglob("*") if p.is_file() and (p.stat().st_dev, p.stat().st_ino) in held]
+
+
 class Volume:
-    def reload(self): ...
+    def reload(self):
+        """Modal's refuses while a file on it is open"""
+        if held := files_open_in(remote.VOLUME):
+            raise RuntimeError(f"there are open files preventing the operation: {held}")
+
     def commit(self): ...
 
 
@@ -158,3 +175,66 @@ def test_a_bad_setup_starts_nothing(modal, change):
     client, _, calls = modal
     assert start(client, SETUP | change).status_code == 400 and start(client, facts={}).status_code == 400
     assert not calls["prepared"] and client.get("/library").json()["runs"] == []
+
+
+def sent(client, path, meanwhile, **headers):
+    """Gets `path`, and calls `meanwhile` when each part of the answer is on its way. Returns the status, headers and body."""
+    got, body = {}, bytearray()
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            got.update(status=message["status"], headers={k.decode(): v.decode() for k, v in message["headers"]})
+        else:
+            body.extend(message.get("body", b""))
+        await asyncio.to_thread(meanwhile)
+
+    given = {"authorization": f"Bearer {KEY}"} | headers
+    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"}, "http_version": "1.1", "method": "GET", "scheme": "http", "path": path, "raw_path": path.encode(),
+             "root_path": "", "query_string": b"", "headers": [(k.encode(), v.encode()) for k, v in given.items()], "client": ("test", 1), "server": ("test", 80)}
+    asyncio.run(client.app(scope, receive, send))
+    return got["status"], got["headers"], bytes(body)
+
+
+def test_calls_work_while_a_file_is_being_sent(modal):
+    client, *_ = modal
+    running, saved, data = start(client).json()["id"], "72455f36", results()
+    assert client.put("/library/files", content=data).status_code == 200
+    whole = {f"/library/{running}/can": b"STL\nbytes", f"/library/{running}/setup": None, f"/library/{saved}/file": data}
+    statuses = []
+
+    def others():
+        statuses.extend(client.get(path).status_code for path in ["/library", *whole])
+        statuses.append(client.put("/library/files", content=results("0badcafe")).status_code)
+
+    for path, content in whole.items():
+        status, _, body = sent(client, path, others)
+        assert status == 200 and (content is None or body == content)
+    status, headers, body = sent(client, f"/library/{saved}/file", others, range="bytes=10-29")
+    assert status == 206 and body == data[10:30] and headers["content-range"] == f"bytes 10-29/{len(data)}"
+    assert len(statuses) >= 40 and set(statuses) == {200}
+
+
+def test_a_file_replaced_or_removed_while_it_is_sent_arrives_whole(modal):
+    client, *_ = modal
+    old, new = results(), results() + b" "
+    path = "/library/72455f36/file"
+    client.put("/library/files", content=old)
+    assert sent(client, path, lambda: client.put("/library/files", content=new))[2] == old
+    assert client.get(path).content == new
+    assert sent(client, path, lambda: client.delete("/library/72455f36"))[2] == new
+    assert client.get(path).status_code == 404
+
+
+def test_an_unexpected_error_can_be_read_by_a_browser(modal, monkeypatch):
+    client, *_ = modal
+
+    def broken(*_):
+        raise RuntimeError("a private detail")
+
+    monkeypatch.setattr(Volume, "reload", broken)
+    for told in (client.get("/library", headers={"origin": "https://guncadbench.com"}), client.put("/library/files", content=results(), headers={"origin": "https://guncadbench.com"})):
+        assert told.status_code == 500 and told.headers["access-control-allow-origin"] == "*"
+        assert "log" in told.json()["error"] and "private" not in told.text
