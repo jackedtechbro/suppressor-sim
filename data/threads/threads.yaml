@@ -25,6 +25,9 @@ sources:
   rugged:
     title: Rugged Suppressors, HUB and universal mounts explained
     url: https://www.ruggedsuppressors.com/blog/suppressor-hub-universal-mounts-explained.html
+  fasteners:
+    title: Fasteners Standards, 1-1/2-8 UN thread per ASME B1.1
+    url: https://fastenersstandards.com/threads/asme/un/1.5in-8tpi/external
 
 threads:
   - { id: 1/2x28, name: "1/2-28 UNEF", major_in: 0.5, tpi: 28, hand: right, source: saami, aliases: [".5x28"],
@@ -79,3 +82,6 @@ threads:
   - { id: 1-3/8x24, name: "1-3/8-24 (HUB)", major_in: 1.375, tpi: 24, hand: right, source: rugged, aliases: ["1.375x24", "HUB", "Bravo"],
       typical_use: "Can side of HUB mounts",
       barrel_length: { mm: 10.92, source: ecco, note: "Male thread length .43 in on a HUB mount; not a barrel thread" } }
+  - { id: 1-1/2x8, name: "1-1/2-8 UN", major_in: 1.5, tpi: 8, hand: right, source: fasteners, aliases: ["1.5x8"],
+      typical_use: "Can side of some large adapters",
+      barrel_length: { mm: 12.7, estimate: true, note: "Assumed 0.5 in of male thread, four turns; not a barrel thread" } }

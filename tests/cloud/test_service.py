@@ -11,7 +11,9 @@ import pytest
 from starlette.testclient import TestClient
 
 from ssim.cloud import remote, service, site
+from ssim.geometry import mesh as meshes
 from ssim.geometry import plain
+from ssim.results import ADAPTER
 
 KEY = "k" * 40
 AUTH = {"authorization": f"Bearer {KEY}"}
@@ -180,3 +182,84 @@ from ssim.cloud import service, site, spend
 service.api(None, "k" * 40, None, None, None, None, {})
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+OWN = {"name": "My: brake/1", "registers_on": "shoulder", "barrel_thread": "1/2x28", "can_thread": "1-1/2x8", "dimensions": plain.ADAPTER}
+
+
+@cache
+def shapes() -> tuple[bytes, bytes]:
+    """The can with the wide hole and the adapter that goes in it"""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, solid in (("can", plain.wide()), ("adapter", plain.adapter())):
+            meshes.write_stl(meshes.from_solid(solid), Path(tmp) / f"{name}.stl")
+        return (Path(tmp) / "can.stl").read_bytes(), (Path(tmp) / "adapter.stl").read_bytes()
+
+
+def send(client, can, adapter, size=None, mount=OWN):
+    told = {"setup": SETUP | {"mount": mount}, "facts": FACTS, "app": {}, "mount_bytes": len(adapter) if size is None else size}
+    return client.post("/library/runs", content=json.dumps(told).encode() + b"\n" + can + adapter)
+
+
+def test_a_run_with_an_uploaded_adapter(modal):
+    client, root, calls = modal
+    can, adapter = shapes()
+    run = send(client, can, adapter).json()["id"]
+    assert client.get(f"/library/{run}/can").content == can and client.get(f"/library/{run}/mount").content == adapter
+    assert [p.read_bytes() for p in site.incoming(run)] == [can, adapter]
+    calls["begin"]()
+    assert {r["state"] for r in site.records()} == {"queued"}, site.records()
+    folder = root / calls["launched"][-1][0]
+    [piece] = json.loads((folder / "geometry/geometry.json").read_text())["mount"]["stack"]
+    assert piece["name"] == OWN["name"] and piece["barrel_seat_z_mm"] == pytest.approx(-16, abs=0.05)
+    assert (folder / ADAPTER).read_bytes() == adapter and "mount.stl" not in (folder / "case.inputs").read_text()
+    assert not any(p.exists() for p in site.incoming(run))
+    client.post(f"/library/{run}/cancel")
+    client.get("/library")
+    assert client.get(f"/library/{run}/mount").status_code == 404 and not (root / "_library" / run / "mount.stl").exists()
+
+
+def test_a_run_without_one_has_no_mount_file(modal):
+    client, root, _ = modal
+    assert client.get(f"/library/{start(client).json()['id']}/mount").status_code == 404
+
+
+def test_cancelling_before_it_is_prepared_leaves_no_files(modal):
+    client, *_ = modal
+    run = send(client, *shapes()).json()["id"]
+    client.post(f"/library/{run}/cancel")
+    client.get("/library")
+    assert not any(p.exists() for p in site.incoming(run))
+
+
+def test_bad_adapters_are_refused(modal, monkeypatch):
+    client, _, calls = modal
+    can, adapter = shapes()
+    body = len(can) + len(adapter)
+    size = lambda **changes: OWN | {"dimensions": plain.ADAPTER | changes}  # noqa: E731
+    for told, message in [
+        (dict(size=body), "mount_bytes"), (dict(size=-1), "mount_bytes"), (dict(size=body + 9), "mount_bytes"), (dict(size=len(adapter) - 50), "whole binary STL"),
+        (dict(size=True), "Send the setup"), (dict(size="12"), "Send the setup"), (dict(size=0), "both its STL"), (dict(mount=None), "both its STL"),
+        (dict(mount="ecco-hub-direct"), "both its STL"), (dict(mount=OWN | {"name": " "}), "name"), (dict(mount=OWN | {"registers_on": "x"}), "registers_on"),
+        (dict(mount=OWN | {"barrel_thread": "5/8x24"}), "doesn't fit"), (dict(mount=OWN | {"can_thread": "a b"}), "thread"), (dict(mount=OWN | {"dimensions": 3}), "dimensions"),
+        (dict(mount=size(bore_mm=None)), "bore_mm is missing"), (dict(mount=size(bore_mm=900)), "bore_mm"), (dict(mount=size(stl=1)), "unknown field")]:
+        answer = send(client, can, adapter, **told)
+        assert answer.status_code == 400 and message in answer.json()["error"], (told, answer.text)
+    monkeypatch.setattr(service, "MAX_STL", max(len(can), len(adapter)) - 1)
+    assert "STL is over" in send(client, can, adapter).json()["error"]
+    assert not calls["prepared"] and client.get("/library").json()["runs"] == []
+
+
+def test_a_path_in_the_setup_is_dropped(modal):
+    client, _, calls = modal
+    assert send(client, *shapes(), mount=OWN | {"stl": "/etc/passwd", "base": "ecco-hub-direct", "id": "../x"}).status_code == 200
+    assert set(calls["prepared"][-1][1]["mount"]) == {"name", "registers_on", "barrel_thread", "can_thread", "dimensions"}
+
+
+def test_an_adapter_unlike_its_dimensions_fails(modal):
+    client, _, calls = modal
+    can, adapter = shapes()
+    send(client, can, adapter, mount=OWN | {"dimensions": plain.ADAPTER | {"nose_length_mm": 30}})
+    calls["begin"]()
+    [record] = site.records()
+    assert record["state"] == "failed" and "dimensions say -6.0 to 58.0 mm" in record["reason"] and not calls["launched"]

@@ -20,6 +20,7 @@ import modal
 
 from ssim.cloud import library, remote, site
 from ssim.cloud.machines import CPU_CORES, GPUS
+from ssim.geometry.fields import FIELDS, REGISTERS, check_fields
 
 # Names the app whose `solve` runs the solver.
 SOLVER_APP = "SSIM_SOLVER_APP"
@@ -49,6 +50,27 @@ def stop(call_id: str) -> None:
     modal.FunctionCall.from_id(call_id).cancel(terminate_containers=True)
 
 
+def checked_adapter(told: dict, barrel_thread: str) -> dict:
+    """What an app says of an adapter the user uploaded. Its STL comes beside it, never as a path."""
+    name = "".join(c for c in str(told.get("name", "")) if c.isprintable()).strip()[:120]
+    if not name:
+        raise ValueError("The adapter needs a name")
+    if told.get("registers_on") not in REGISTERS:
+        raise ValueError(f"The adapter's registers_on must be one of {', '.join(REGISTERS)}")
+    if told.get("barrel_thread") != barrel_thread:
+        raise ValueError(f"The adapter doesn't fit the barrel's {barrel_thread} thread")
+    if not re.fullmatch(r"[\w./-]{1,20}", str(told.get("can_thread", ""))):
+        raise ValueError("unknown adapter thread")
+    if not isinstance(told.get("dimensions"), dict):
+        raise ValueError("The adapter needs its dimensions")
+    return {"name": name, "registers_on": told["registers_on"], "barrel_thread": barrel_thread, "can_thread": told["can_thread"],
+            "dimensions": check_fields("The adapter", told["dimensions"], FIELDS)}
+
+
+def is_binary_stl(data: bytes) -> bool:
+    return len(data) > 84 and len(data) == 84 + 50 * int.from_bytes(data[80:84], "little")
+
+
 def checked(setup: dict) -> dict:
     """Only what a run needs, with every value inside its limits."""
     def number(key, low, high, needed=True):
@@ -66,7 +88,9 @@ def checked(setup: dict) -> dict:
 
     cal = one_of("cal", list(site.LOADS))
     mount, name = setup.get("mount"), str(setup.get("name", ""))
-    if mount is not None and not re.fullmatch(r"generic:[\w./-]{1,20}:[\w./-]{1,20}|[a-z0-9-]{1,60}", str(mount)):
+    if isinstance(mount, dict):
+        mount = checked_adapter(mount, str(setup.get("thread", "")))
+    elif mount is not None and not re.fullmatch(r"generic:[\w./-]{1,20}:[\w./-]{1,20}|[a-z0-9-]{1,60}", str(mount)):
         raise ValueError("this adapter can't be simulated yet")
     material = setup.get("material")
     if material is not None and not re.fullmatch(r"[a-z0-9_]{1,30}", str(material)):
@@ -197,23 +221,33 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         return answer(found)
 
     def launched(data):
-        """The STL behind one line of JSON that says what to do with it"""
+        """One line of JSON that says what to do, then the can's STL, then the adapter's when the user uploaded one"""
         line, found, stl = data.partition(b"\n")
         try:
             told = json.loads(line) if found else None
-            setup, facts = told["setup"], told["facts"]
-            if not isinstance(told["app"], dict) or not isinstance(facts, dict):
+            setup, facts, size = told["setup"], told["facts"], told.get("mount_bytes") or 0
+            if not isinstance(told["app"], dict) or not isinstance(facts, dict) or type(size) is not int:
                 raise TypeError
         except (KeyError, TypeError, ValueError):
             raise ValueError("Send the setup and the STL") from None
+        if not 0 <= size < len(stl):
+            raise ValueError(f"mount_bytes is {size}, but {len(stl)} bytes came after the setup, and the suppressor's STL needs some of them")
+        stl, adapter = stl[:len(stl) - size], stl[len(stl) - size:]
+        if max(len(stl), size) > MAX_STL:
+            raise ValueError(f"The {'adapter' if size > MAX_STL else 'suppressor'}'s STL is over {MAX_STL >> 20} MB")
         setup, run_id = checked(setup), secrets.token_hex(4)
+        if isinstance(setup["mount"], dict) != bool(adapter):
+            raise ValueError("An uploaded adapter needs both its STL and its dimensions")
+        if adapter and not is_binary_stl(adapter):
+            raise ValueError("The adapter must be a whole binary STL. Check mount_bytes")
         try:
-            library.add(run_id, told, stl)
+            library.add(run_id, told, stl, adapter)
         except (KeyError, TypeError):
             raise ValueError("Send the setup and the STL") from None
-        path = remote.VOLUME / site.INCOMING / f"{run_id}.stl"
-        path.parent.mkdir(exist_ok=True)
-        path.write_bytes(stl)
+        for path, data in zip(site.incoming(run_id), (stl, adapter)):
+            path.parent.mkdir(exist_ok=True)
+            if data:
+                path.write_bytes(data)
         begin(run_id, setup)
         return {"id": run_id}
 
@@ -238,10 +272,11 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     kept = "/library/{run_id}"
     routes = [
         Route("/version", guarded(lambda _: answer(about))), Route("/library", guarded(listed)),
-        Route("/library/runs", received(MAX_STL + 65536, launched), methods=["POST"]),
+        Route("/library/runs", received(2 * MAX_STL + 65536, launched), methods=["POST"]),
         Route("/library/files", received(library.MAX_FILE, lambda data: {"id": library.keep(data)}), methods=["PUT"]),
         Route("/library/readings/{run_id:int}", guarded(saved(library.unread)), methods=["DELETE"]),
         Route(f"{kept}/file", served(library.file, "application/x-ssim")), Route(f"{kept}/can", served(lambda i: library.watched(i, library.CAN), "model/stl")),
+        Route(f"{kept}/mount", served(lambda i: library.watched(i, library.MOUNT), "model/stl")),
         Route(f"{kept}/setup", served(lambda i: library.watched(i, library.SETUP), "application/json")),
         Route(f"{kept}/cancel", guarded(saved(stopped)), methods=["POST"]), Route(f"{kept}/resume", guarded(saved(resumed), True), methods=["POST"]),
         Route(f"{kept}/readings", guarded(saved(library.read), True), methods=["POST"]), Route(kept, guarded(saved(library.remove)), methods=["DELETE"]),

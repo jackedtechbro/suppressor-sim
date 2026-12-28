@@ -76,7 +76,7 @@ def only(client):
 
 def test_every_call_needs_the_key(modal):
     client, *_ = modal
-    paths = [("GET", p) for p in ("/version", "/library", "/library/a/file", "/library/a/can", "/library/a/setup")] + [("POST", "/library/runs"), ("PUT", "/library/files"), ("DELETE", "/library/a"),
+    paths = [("GET", p) for p in ("/version", "/library", "/library/a/file", "/library/a/can", "/library/a/mount", "/library/a/setup")] + [("POST", "/library/runs"), ("PUT", "/library/files"), ("DELETE", "/library/a"),
              ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
     assert {client.request(m, p, headers={"authorization": "Bearer no"}).status_code for m, p in paths} == {401}
     assert client.get("/version").json() == {"contract": 1, "solver": "abc"}

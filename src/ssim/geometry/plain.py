@@ -1,4 +1,4 @@
-"""Made-up cans with flat washers, for tests and the contract. They are simple shapes to measure, not designs to use."""
+"""Made-up cans with flat washers, and an adapter with holes in its side, for tests and the contract. They are simple shapes to measure, not designs to use."""
 
 import math
 from pathlib import Path
@@ -25,6 +25,26 @@ def solid(name: str = "plain") -> m3.Manifold:
             out += tube(z0, z1, 17.5, BORE) ^ tube(0, 80, 1.5).rotate([90, 0, 0]).translate([0, 40, (z0 + z1) / 2])
         out -= tube(WASHERS[-1][0] - 1, LENGTH + 1, 3).translate([11, 0, 0])
     return out
+
+
+# In the adapter's own frame. Both threads are drawn 0.4 mm loose, like many a file.
+ADAPTER = {"barrel_thread_depth_mm": 14, "seat_offset_mm": 16, "can_thread_length_mm": 12, "flange_od_mm": 40, "bore_mm": 10,
+           "rear_overhang_mm": 6, "rear_bore_mm": 20, "nose_length_mm": 10}
+LOOSE = 0.2
+
+
+def adapter() -> m3.Manifold:
+    """From 1/2x28 to 1-1/2x8, with four holes through the side of its nose"""
+    out = tube(-6, 16, 20) + tube(15.9, 28, 19.05 - LOOSE) + tube(27.9, 38, 15)
+    out -= tube(-7, 39, 5) + tube(-1, 14, 6.35 + LOOSE) + tube(-7, 0, 10)
+    for turn in (0, 90):
+        out -= tube(-20, 20, 2).rotate([90, 0, turn]).translate([0, 0, 33])
+    return out
+
+
+def wide() -> m3.Manifold:
+    """`plain` with a 1-1/2x8 hole at the rear for the adapter"""
+    return solid() - tube(-1, 14, 19.05 + LOOSE)
 
 
 def gas_mm3() -> float:

@@ -34,7 +34,8 @@ def test_seed_threads(wanted):
 
 @pytest.mark.parametrize("text, thread", [
     ("½×28", "1/2x28"), ("1/2-28", "1/2x28"), (".5x28", "1/2x28"), ("13.5x1 LH", "M13.5x1LH"), ("1.375x24", "1-3/8x24"),
-    ("1 3/8-24", "1-3/8x24"), ("1⅜×24", "1-3/8x24"), ("hub", "1-3/8x24")])
+    ("1 3/8-24", "1-3/8x24"), ("1⅜×24", "1-3/8x24"), ("hub", "1-3/8x24"),
+    ("1.5x8", "1-1/2x8"), ("1½×8", "1-1/2x8"), ("1 1/2-8", "1-1/2x8"), ("1-1/2x8", "1-1/2x8")])
 def test_thread_names(text, thread):
     assert find_thread(text, THREADS).id == thread
 
@@ -57,9 +58,11 @@ def test_library_mounts(mount_id):
 
 def test_generic_mounts():
     pairs = list(GENERIC_ADAPTERS) + [(t.id, "1-3/8x24") for t in THREADS.values() if t.major_mm < 20]
+    pairs.append(("1/2x28", "1-1/2x8"))
     for barrel, can in pairs:
         mount = generic_mount(THREADS[barrel], THREADS[can])
         check_solid(mount)
+        assert mount.flange_od_mm > mount.can_thread.major_mm
         assert set(mount.estimated) == set(mount.provenance)
 
 

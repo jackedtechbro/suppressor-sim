@@ -11,6 +11,7 @@ import numpy as np
 
 from ssim import EXTENSION
 from ssim.geometry.library import load_threads
+from ssim.results import ADAPTER
 from ssim.results.flow import flow_data, triangles, volume_used
 from ssim.results.live import after_run, bullet_speed, gas_exit_ms, gas_slowed, gas_temperatures, live_data
 from ssim.results.plane import plane_data
@@ -263,9 +264,16 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     name = (name or can.info.get("title") or can.info.get("name") or can.path.resolve().name)[:199]
     source = can_name(can)
     can_file = "can/" + (re.sub(r"[^\w.-]+", "-", source, flags=re.ASCII) or "can.stl")
+    mount = can.geometry.get("mount")
     dump = lambda v: json.dumps(v, separators=(",", ":"), allow_nan=False).encode()  # noqa: E731
     files = {can_file: stl, "results/flow-can.json": dump(can_flow), "results/flow-bare.json": dump(bare_flow),
              "results/pressure.json": dump(pressure)}
+    if (can.path / ADAPTER).exists():
+        # setup.mount stays a direct thread, since can.stl holds the adapter too.
+        piece = mount["stack"][-1]
+        path = "mount/" + (re.sub(r"[^\w.-]+", "-", piece["name"], flags=re.ASCII).strip("-.") or "adapter") + ".stl"
+        files[path] = (can.path / ADAPTER).read_bytes()
+        setup |= {"mount_file": path, "mount_z_mm": round(piece["barrel_seat_z_mm"] + can.shift * 1e3, 3)}
     extra: dict = {}
     live = live_data(can)
     if live:
@@ -288,7 +296,6 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     if traces:
         files["results/sound.json"] = dump(traces)
         extra["sound"] = "results/sound.json"
-    mount = can.geometry.get("mount")
     named = isinstance(mount, dict) and mount.get("barrel_thread") == setup["thread"]
     solver = {"mode": can.mode, "notes": notes,
               "mounts": [m["name"] for m in mount.get("stack", [])] if isinstance(mount, dict) else [],

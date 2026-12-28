@@ -31,10 +31,11 @@ def _yaml(path: str) -> dict:
 def _label(thread: str) -> str:
     if thread == "1-3/8x24":
         return "1⅜×24 HUB"
+    whole, thread = ("1", thread[2:]) if thread.startswith("1-") else ("", thread)
     for plain, sign in FRACTIONS.items():
         if thread.startswith(plain):
             thread = sign + thread[len(plain):]
-    return thread.replace("x", "×", 1).removesuffix("LH") + (" left-hand" if thread.endswith("LH") else "")
+    return whole + thread.replace("x", "×", 1).removesuffix("LH") + (" left-hand" if thread.endswith("LH") else "")
 
 
 def threads() -> list[dict]:

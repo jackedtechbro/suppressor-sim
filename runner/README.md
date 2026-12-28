@@ -5,7 +5,7 @@ Runs suppressor simulations in **your own [Modal](https://modal.com) account**. 
 GunCAD Bench for Mac sets this up for you in Settings › Connectivity. Without a Mac, install [uv](https://docs.astral.sh/uv/) and run:
 
 ```sh
-uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.5.1/gcbench_simulate-1.5.1-py3-none-any.whl gcbench-simulate install
+uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.6.0/gcbench_simulate-1.6.0-py3-none-any.whl gcbench-simulate install
 ```
 
 It signs you in to Modal, installs the solver and prints a link. Open the link on each device you want to use. Keep it private, because anyone with it can start runs you pay for.

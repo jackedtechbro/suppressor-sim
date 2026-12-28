@@ -95,10 +95,10 @@ def can_thread(run: Run, geometry: dict) -> tuple[float, float, float] | None:
     if mount.get("stack"):
         last = mount["stack"][-1]
         thread, start = load_threads().get(last["can_thread"]), last["can_seat_z_mm"]
-        # Only the library knows the thread's length, so a mount of the user's own has none.
-        if thread is None or last["id"] not in read_entries():
+        length = last.get("can_thread_length_mm")
+        if thread is None or (length is None and last["id"] not in read_entries()):
             return None
-        length = load_mount(last["id"], last["barrel_thread"]).can_thread_length_mm
+        length = length or load_mount(last["id"], last["barrel_thread"]).can_thread_length_mm
     elif mount.get("barrel_thread") in load_threads():
         thread = load_threads()[mount["barrel_thread"]]
         length = mount.get("barrel_thread_length_mm") or thread.length_for(CARTRIDGE_CLASS.get(run.cartridge[0], "pistol"))[0]

@@ -189,7 +189,7 @@ s = 0 is the face the barrel shoulder rests on, and +s points toward the exit.
 
 - **A new mount:** all the fields above. Custom threads are `{ major_mm, pitch_mm, hand }`.
 - **A library mount you measured:** only what changes. `{ "base": "dead-air-keymo-hub", "device": { "bore_mm": 10.5 } }`
-- **An odd shape:** add `stl`, an STL or STEP file. Set `stl_units` if an STL isn't in mm. The bore is on Z, +Z points toward the exit, and z = 0 is the face the barrel shoulder rests on. The dimensions are still needed for the stack-up.
+- **An odd shape:** add `stl`, an STL or STEP file. Set `stl_units` if an STL isn't in mm. The bore is on Z, +Z points toward the exit, and z = 0 is the face the barrel shoulder rests on. The dimensions are still needed for the stack-up. `prep` fills both of its threads, because a drawn thread has gaps that gas would leak through, and refuses a barrel hole of the wrong size.
 
 Repeat `--mount` from the barrel to the can to stack an adapter and a mount.
 

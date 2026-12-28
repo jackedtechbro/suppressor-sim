@@ -16,7 +16,9 @@ from pathlib import Path
 from ssim.cloud import remote, site
 
 FOLDER = "_library"
-RECORD, FILE, CAN, SETUP = "run.json", "result.ssim", "can.stl", "setup.json"
+RECORD, FILE, CAN, MOUNT, SETUP = "run.json", "result.ssim", "can.stl", "mount.stl", "setup.json"
+# What a run is shown with until it has a results file
+WATCHED = (CAN, MOUNT, SETUP)
 READINGS = "readings.json"
 FORMAT = "ssim/1"
 GOING = ("sending", "preparing", "queued", "running", "packing", "waiting", "ready")
@@ -127,7 +129,7 @@ def file(run_id: str) -> Path:
 
 
 def watched(run_id: str, name: str) -> Path:
-    """The STL or the setup of a run in progress"""
+    """An STL or the setup of a run in progress"""
     path = folder(run_id) / name
     if need(run_id)["state"] not in GOING or not path.exists():
         raise LookupError("This run can't be shown while it runs")
@@ -147,14 +149,16 @@ def remove(run_id: str) -> None:
 
 # --- runs -------------------------------------------------------------------------------------------------------------
 
-def add(run_id: str, told: dict, stl: bytes) -> None:
-    """A run about to start: what the app says of it, and the STL and setup to show it with while it runs"""
+def add(run_id: str, told: dict, stl: bytes, mount: bytes) -> None:
+    """A run about to start: what the app says of it, and the STLs and setup to show it with while it runs. `mount` is empty without an uploaded adapter."""
     given, setup = told["facts"], told["facts"]["setup"]
     run = {"id": run_id, "name": _word(given["name"]), "bullet": True, "gpu": given["gpu"], "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "old": False,
            "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(setup["mount"]), "built_in": bool(setup["built_in"])}}
     place = folder(run_id)
     place.mkdir(parents=True, exist_ok=True)
     (place / CAN).write_bytes(stl)
+    if mount:
+        (place / MOUNT).write_bytes(mount)
     _write(place / SETUP, told["app"])
     put(run, state="preparing")
 
@@ -168,7 +172,7 @@ def solver_of(run_id: str) -> str | None:
 
 def _ended(run: dict, state: str, reason: str | None, cost: float | None = None) -> None:
     put(run, state=state, reason=reason or "No reason was given", live=None, cost=cost if cost is not None else run.get("cost"))
-    for name in (CAN, SETUP):
+    for name in WATCHED:
         (folder(run["id"]) / name).unlink(missing_ok=True)
 
 
@@ -184,7 +188,7 @@ def _collect(run: dict, pending: dict) -> None:
         put(found, state="saved", size=size, cost=found["cost"] if found["cost"] is not None else pending.get("cost_usd"))
     elif not (place / FILE).exists():
         _ended(run, "failed", "It finished, but its results file is missing", pending.get("cost_usd"))
-    for name in (CAN, SETUP):
+    for name in WATCHED:
         (place / name).unlink(missing_ok=True)
     site.forget(pending)
 

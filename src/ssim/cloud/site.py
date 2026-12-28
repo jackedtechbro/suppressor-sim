@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ssim import SOLVER_VERSION
 from ssim.cloud import machines, remote
+from ssim.results import ADAPTER
 
 INCOMING = "_incoming"
 # From docs/modal.md, "Time and cost": the settings every can and its bare run share.
@@ -22,6 +23,8 @@ MIN_HOURS, MAX_HOURS = 0.5, 3.0
 # The lowest spending cap that leaves both runs time to get somewhere, in dollars.
 MIN_CAP = 6
 PREPARE_S = 1800
+# How far the ends of an adapter's STL may be from what its dimensions say.
+ADAPTER_OFF_MM = 1.0
 LIVE = ("preparing", "queued", "running", "packing")
 
 # The app's names for each load.
@@ -67,14 +70,33 @@ def within(cap: float, gpu: str, bare: bool) -> tuple[float, float]:
 
 # --- starting ---------------------------------------------------------------------------------------------------------
 
-def _geometry(stl: Path | None, setup: dict, out: Path) -> None:
+def incoming(run_id: str) -> tuple[Path, Path]:
+    """Where the STLs of a new run's can and of its own adapter wait for `begin`"""
+    return tuple(remote.VOLUME / INCOMING / f"{run_id}{end}" for end in (".stl", ".mount.stl"))
+
+
+def _adapter(told: dict, stl: Path) -> dict:
+    """An uploaded adapter as a mount for geometry prep. Its STL has to be as long as its dimensions say."""
+    from ssim.geometry.mesh import read_stl
+
+    size, z = told["dimensions"], read_stl(stl).vertices[:, 2]
+    ends = -size["rear_overhang_mm"], size["seat_offset_mm"] + size["can_thread_length_mm"] + size["nose_length_mm"]
+    if abs(z.min() - ends[0]) > ADAPTER_OFF_MM or abs(z.max() - ends[1]) > ADAPTER_OFF_MM:
+        raise ValueError(f"The adapter's STL runs from {z.min():.1f} to {z.max():.1f} mm, but its dimensions say {ends[0]:.1f} to {ends[1]:.1f} mm")
+    # The ID is ours, because a library mount's would be looked up.
+    return {"id": "uploaded-adapter", "name": told["name"], "kind": "adapter", "barrel_threads": [told["barrel_thread"]], "can_thread": told["can_thread"],
+            "registers_on": told["registers_on"], "dimensions": size, "stl": str(stl), "stl_units": "mm"}
+
+
+def _geometry(stl: Path | None, setup: dict, out: Path, adapter: Path | None = None) -> None:
     from ssim.geometry.prep import prepare
 
     cartridge, loads = LOADS[setup["cal"]]
     can = {}
     if stl:
+        mount = _adapter(setup["mount"], adapter) if isinstance(setup.get("mount"), dict) else setup.get("mount")
         can = {"units": setup["unit"], "axis": setup["axis"], "mount_end": "front" if setup["flip"] else "rear", "runout_mm": setup.get("runout"),
-               "yaw_deg": setup.get("tilt"), "mounts": [setup["mount"]] if setup.get("mount") else []}
+               "yaw_deg": setup.get("tilt"), "mounts": [mount] if mount else []}
     made = prepare(stl, cartridge, setup["barrel"] * 25.4, barrel_thread=setup["thread"], thread_length_mm=setup["threadLen"],
                    load_id=loads[setup["load"]], **can)
     if not made.ok:
@@ -120,13 +142,15 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
         return
     mine = put(mine, call_id=remote._call_id())
     remote._commit()
-    stl = remote.VOLUME / INCOMING / f"{run_id}.stl"
+    stl, adapter = incoming(run_id)
     calls: list[str] = []
     try:
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
             handoff = _handoff(setup, work / "handoff")
-            _geometry(stl, setup, work / "can")
+            # Under this name, since messages about the file show it.
+            own = shutil.copyfile(adapter, work / "adapter.stl") if adapter.exists() else None
+            _geometry(stl, setup, work / "can", own)
             _geometry(None, setup, work / "bare")
             options = ["--mode", "bullet", "--handoff", str(handoff), *GRID]
             case.prepare(work / "can", work / "cases/can", [*options, "--gap-cells", GAP_CELLS], SETTINGS, True)
@@ -144,6 +168,9 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
             for role, name, one, hours in wanted:
                 folder = remote.VOLUME / name
                 shutil.copytree(work / "cases" / role, folder)
+                if role == "can" and own:
+                    # As it came, for the results file. can.stl already holds it.
+                    shutil.copyfile(own, folder / ADAPTER)
                 until = case.read_inputs(folder / "case.inputs").get("run.stop_time")
                 info = {"name": name, **({"title": setup["name"], "material": setup.get("material")} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
                         "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "solver_version": SOLVER_VERSION, "max_usd": round(most[role], 2), "pair": pair}
@@ -167,7 +194,8 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
                 put(run, state="failed", reason=text[:300])
         remote._commit()
     finally:
-        stl.unlink(missing_ok=True)
+        for left in (stl, adapter):
+            left.unlink(missing_ok=True)
         remote._commit()
 
 
@@ -247,4 +275,7 @@ def forget(run: dict) -> None:
     if not name.strip("/. ") or name.startswith("_") or "/" in name:
         raise ValueError(f"not deleting {name!r}")
     shutil.rmtree(remote.VOLUME / name, ignore_errors=True)
+    # Still there when a run is cancelled before it is prepared.
+    for left in incoming(run["run_id"]):
+        left.unlink(missing_ok=True)
     (remote.VOLUME / remote.PENDING / f"{run['run_id']}.json").unlink(missing_ok=True)

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from ssim.results import commands, flow
+from ssim.results import ADAPTER, commands, flow
 from ssim.results.flow import flow_reader, section, solid_grid, triangles
 from ssim.results.pack import EXIT_PROBES, bolt_impulse, pack
 from ssim.results.run import Run, read_field, read_slice
@@ -472,3 +472,21 @@ def test_the_solver_version_says_which_figures_are_out_of_date():
 
     assert solver_version({"solver_version": 7, "solver_commit": "abc1234"}) == 7
     assert [solver_version({"solver_commit": c}) for c in ("694a9fd", "0a9cdbd")] == [2, 1] and solver_version({}) == 1
+
+
+def test_an_uploaded_adapter_goes_along(tmp_path):
+    can, bare = make_run(tmp_path / "can", True, 1e3), make_run(tmp_path / "bare", False, 2e3)
+    plain = pack(Run(can), Run(bare))[1]
+    assert "mount_file" not in plain["setup"] and "mount_z_mm" not in plain["setup"]
+    path = can / "geometry/geometry.json"
+    geometry = json.loads(path.read_text())
+    geometry["rear_z_mm"] = -22
+    geometry["mount"]["stack"] = [{"id": "uploaded-adapter", "name": "My: brake/1", "barrel_thread": "1/2x28", "can_thread": "1-1/2x8", "can_seat_z_mm": 0,
+                                   "barrel_seat_z_mm": -16, "can_thread_length_mm": 12}]
+    path.write_text(json.dumps(geometry))
+    (can / ADAPTER).write_bytes(b"as it came")
+    data, manifest = pack(Run(can), Run(bare))
+    setup, name = manifest["setup"], "mount/My-brake-1.stl"
+    assert (setup["mount_file"], setup["mount_z_mm"], setup["mount"]["kind"]) == (name, 6, "direct_thread") and manifest["can"]["built_in"]
+    assert zipfile.ZipFile(io.BytesIO(data)).read(name) == b"as it came" and manifest["files"][name]["size"] == 10
+    assert manifest["solver"]["mounts"] == ["My: brake/1"]

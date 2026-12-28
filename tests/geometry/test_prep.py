@@ -133,3 +133,30 @@ def test_command_line(hub_can, tmp_path, capsys):
     assert {"dead-air-keymo-hub", HUB} <= {m["id"] for m in json.loads(capsys.readouterr().out)["mounts"]}
     assert main(["mounts", "show", "ecco-hub-direct", "--barrel-thread", "5/8x24"]) == 0
     assert main(["mounts", "schema"]) == 0
+
+
+def adapted(tmp_path, solid=None, **dimensions):
+    """The can with the wide hole, on the made-up adapter's own STL"""
+    meshes.write_stl(meshes.from_solid(plain.wide()), tmp_path / "wide.stl")
+    meshes.write_stl(meshes.from_solid(solid or plain.adapter()), tmp_path / "adapter.stl")
+    mount = {"id": "own", "name": "Own adapter", "kind": "adapter", "barrel_threads": ["1/2x28"], "can_thread": "1-1/2x8",
+             "dimensions": plain.ADAPTER | dimensions, "stl": str(tmp_path / "adapter.stl")}
+    return prepare(tmp_path / "wide.stl", "9mm-luger", 406.4, [mount], "1/2x28", 12.7)
+
+
+def test_an_adapter_from_a_file_seals_at_both_threads(tmp_path):
+    made = adapted(tmp_path)
+    assert made.ok and "not_merged" not in codes(made), made.issues
+    g = made.geometry
+    assert (g["mount"]["can_seat_z_mm"], g["barrel_shoulder_z_mm"], g["muzzle_z_mm"], g["rear_z_mm"]) == pytest.approx((0, -16, -3.3, -22), abs=0.05)
+    metal = meshes.to_solid(made.can) + meshes.to_solid(made.barrel)
+    for z0, z1, r in ((1, 11, 19.05), (-15, -4, 6.35)):
+        gap = tube(z0, z1, r + plain.LOOSE, r - plain.LOOSE)
+        assert (gap - metal).volume() < 1e-3 * gap.volume()
+    # The holes in its side stay open into the first chamber.
+    assert (tube(-14, 14, 1.5).rotate([90, 0, 0]).translate([0, 0, 17]) ^ metal).volume() < 1e-3
+
+
+def test_an_adapter_file_with_the_wrong_hole_is_refused(tmp_path):
+    made = adapted(tmp_path, plain.adapter() - tube(-1, 14, 8))
+    assert not made.ok and any("Own adapter is 16.0 mm wide" in i.message for i in made.issues)

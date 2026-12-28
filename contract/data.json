@@ -155,6 +155,15 @@
    "barrel_length_mm": 10.92,
    "estimate": false,
    "by_class": {}
+  },
+  {
+   "id": "1-1/2x8",
+   "label": "1½×8",
+   "major_mm": 38.099999999999994,
+   "pitch_mm": 3.175,
+   "barrel_length_mm": 12.7,
+   "estimate": true,
+   "by_class": {}
   }
  ],
  "mounts": [

@@ -190,6 +190,26 @@ def _check_hole(can: Can, thread: Thread, z: float, length: float, threads: dict
         min(largest, thread.major_mm / 2 + 0.6) + SEAL_OVERLAP
 
 
+def _fill_threads(mount: Mount, solid: m3.Manifold, thread_length: float) -> tuple[list[m3.Manifold], list[Issue]]:
+    """Rings that close both threads of a mount from a file, in its own frame.
+
+    A generated mount overlaps what it screws into. A drawn thread has clearance, or a helix that leaves a channel, and gas would leak through.
+    """
+    hole, issues = mount.barrel_thread, []
+    engaged = min(thread_length, mount.barrel_thread_depth_mm)
+    profile = meshes.bore_profile(meshes.from_solid(solid))
+    r = profile.at(np.arange(min(1.0, engaged / 4), max(engaged * 0.8, 1.5), profile.dz))
+    r = r[np.isfinite(r)]
+    typical = float(np.median(r)) if len(r) else math.inf
+    if not hole.fits_hole(typical):
+        found = f"{2 * typical:.1f} mm wide" if math.isfinite(typical) else "open"
+        issues.append(Issue("error", "thread_mismatch", f"the hole in {mount.name} is {found} where {hole.id} should screw in "
+                                                        f"({hole.internal_minor_mm:.1f} to {hole.major_mm:.1f} mm)"))
+    male, seat = mount.can_thread, mount.seat_offset_mm
+    return [tube(0, engaged, hole.major_mm / 2 + 0.6, hole.major_mm / 2 - 0.3),
+            tube(seat, seat + mount.can_thread_length_mm, male.major_mm / 2 + 0.6, male.external_minor_mm / 2 - 0.3)], issues
+
+
 def _union(parts: list[m3.Manifold], can: Can | None, issues: list[Issue]) -> Mesh | None:
     added = m3.Manifold.batch_boolean(parts, m3.OpType.Add) if parts else None
     if can is None:
@@ -360,7 +380,12 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
     muzzle = shoulder + thread_length
     for mount, offset in zip(chosen, seats):
         at = (seat_z or 0.0) - seats[-1] + offset
-        parts.append(mount_solid(mount).translate([0, 0, at]))
+        made = mount_solid(mount)
+        parts.append(made.translate([0, 0, at]))
+        if mount.stl:
+            rings, thread_issues = _fill_threads(mount, made, thread_length if not placed else placed[-1][0].can_thread_length_mm)
+            parts += [ring.translate([0, 0, at]) for ring in rings]
+            issues += thread_issues
         placed.append((mount, at))
         estimated += [f"{mount.id}: {name}" for name in mount.estimated]
     if chosen and can is not None:
@@ -423,6 +448,7 @@ def prepare(can_path: Path | None, cartridge_id: str, barrel_length_mm: float | 
                 "id": m.id, "name": m.name, "kind": m.kind, "barrel_thread": m.barrel_thread.id, "can_thread": m.can_thread.id,
                 "barrel_seat_z_mm": r3(z), "can_seat_z_mm": r3(z + m.seat_offset_mm), "front_z_mm": r3(z + m.front_mm),
                 "bore_mm": r3(m.device["bore_mm"] if m.device else m.bore_mm), "estimated": m.estimated,
+                **({"can_thread_length_mm": r3(m.can_thread_length_mm)} if m.stl else {}),
             } for m, z in placed],
         },
         "bore_clearance": spots, "clearance": clearance, **volumes,

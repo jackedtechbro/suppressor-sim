@@ -11,11 +11,12 @@ from pathlib import Path
 
 import yaml
 
+from ssim.geometry.fields import FIELDS, REGISTERS, check_fields
+
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 INCH = 25.4
 KINDS = ("adapter", "hub_direct", "hub_qd", "direct_thread")
 MIN_WALL = 1.2
-REGISTERS = ("shoulder", "muzzle")
 
 
 @dataclass(frozen=True)
@@ -59,19 +60,6 @@ class Thread:
         return self.internal_minor_mm / 2 - 0.6 <= radius <= self.major_mm / 2 + 0.6
 
 
-# name: (title, minimum, maximum, default, required, help). Drives the check, the form schema and the docs.
-FIELDS = {
-    "barrel_thread_depth_mm": ("Barrel thread depth", 3, 60, None, True, "Depth of the female thread from the barrel seat, in the mount or its muzzle device"),
-    "seat_offset_mm": ("Barrel seat to can seat", -40, 80, None, True,
-                       "From the face the barrel shoulder rests on, forward to the face that rests on the can"),
-    "can_thread_length_mm": ("Can thread length", 3, 60, None, True, "Male thread that goes into the can"),
-    "flange_od_mm": ("Flange OD", 8, 60, None, True, "Diameter of the body behind the can"),
-    "bore_mm": ("Bore", 5, 30, None, True, "Smallest through hole in the mount body, or the hole the muzzle device passes"),
-    "rear_overhang_mm": ("Rear overhang", 0, 80, 0.0, False, "Body that reaches back past the barrel seat"),
-    "rear_bore_mm": ("Rear overhang bore", 8, 50, 20.0, False, "Hole in the rear overhang that the barrel passes"),
-    "nose_length_mm": ("Nose length", 0, 80, 0.0, False, "Body past the end of the can thread"),
-    "nose_od_mm": ("Nose OD", 8, 60, None, False, "Default: just under the can thread's root"),
-}
 DEVICE_FIELDS = {
     "length_mm": ("Device length", 10, 120, None, True, "Barrel seat to the tip"),
     "od_mm": ("Device OD", 12, 45, None, True, "Largest diameter"),
@@ -165,22 +153,6 @@ def find_thread(ref: str | dict, threads: dict[str, Thread]) -> Thread:
     raise ValueError(f"unknown thread {ref!r}; known: {', '.join(threads)}")
 
 
-def _check_fields(where: str, values: dict, table: dict) -> dict:
-    if unknown := set(values) - set(table):
-        raise ValueError(f"{where}: unknown field {', '.join(sorted(unknown))}")
-    out = {}
-    for name, (_, low, high, default, required, _) in table.items():
-        value = values.get(name, default)
-        if value is None:
-            if required:
-                raise ValueError(f"{where}: {name} is missing")
-            continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
-            raise ValueError(f"{where}: {name} is {value!r}; it must be a number from {low} to {high}")
-        out[name] = value
-    return out
-
-
 def build_mount(doc: dict, threads: dict[str, Thread], barrel_thread: str | dict | None = None,
                 base: Path | None = None, custom: bool = False) -> Mount:
     """Check one entry and pick its variant for `barrel_thread`. `custom` entries need no provenance."""
@@ -212,12 +184,12 @@ def build_mount(doc: dict, threads: dict[str, Thread], barrel_thread: str | dict
 
     provenance = copy.deepcopy(doc.get("provenance", {})) | change.get("provenance", {})
     given = doc["dimensions"] | change.get("dimensions", {})
-    dims = _check_fields(where, given, FIELDS)
+    dims = check_fields(where, given, FIELDS)
     device = doc.get("device")
     if device:
         device_given = device | change.get("device", {})
         given = given | {f"device.{k}": v for k, v in device_given.items()}
-        device = _check_fields(f"{where} device", device_given, DEVICE_FIELDS)
+        device = check_fields(f"{where} device", device_given, DEVICE_FIELDS)
     if not custom:
         for name in (*given, "barrel_threads", "can_thread"):
             origin = provenance.get(name)
@@ -274,7 +246,7 @@ def generic_mount(barrel: Thread, can: Thread) -> Mount:
     """A plain adapter between any two threads. Every number is a rule of thumb."""
     if barrel.mates(can):
         raise ValueError(f"no adapter is needed from {barrel.id} to {can.id}")
-    hub = can.major_mm > 30
+    hub = can.id == "1-3/8x24"
     if barrel.major_mm > 30:
         raise ValueError(f"{barrel.id} is a can thread, not a barrel thread")
     depth = barrel.longest_mm + 0.25

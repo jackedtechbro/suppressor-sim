@@ -105,6 +105,8 @@ def test_the_thread_comes_from_the_mount():
     major, start, end = can_thread(run, {"mount": {"stack": [piece]}})
     assert major == pytest.approx(0.0349, abs=1e-4) and start == 0 and 0.003 <= end <= 0.06
     assert can_thread(run, {"mount": {"stack": [piece | {"id": "my-own"}]}}) is None
+    own = piece | {"id": "uploaded-adapter", "can_thread": "1-1/2x8", "can_thread_length_mm": 12}
+    assert can_thread(run, {"mount": {"stack": [own]}}) == pytest.approx((0.0381, 0, 0.012))
 
 
 def test_the_command_adds_it_to_the_heat_file(tmp_path, capsys):
