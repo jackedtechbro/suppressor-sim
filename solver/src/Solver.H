@@ -46,6 +46,18 @@ struct CanCells {
     bool operator() (int i, int j, int k) const noexcept { return k >= k0 && k < k1 && within(i, j); }
 };
 
+// How much of a cell the bullet covers, and sums whose order a GPU varies, need double precision. Metal has none, so there the host runs f.
+template <class F>
+void in_double (amrex::Box const& cells, F const& f)
+{
+#ifdef AMREX_USE_SYCL
+    amrex::Gpu::streamSynchronize();
+    amrex::LoopOnCpu(cells, f);
+#else
+    amrex::ParallelFor(cells, f);
+#endif
+}
+
 class Solver : public amrex::AmrMesh {
 public:
     Solver ();
