@@ -5,7 +5,7 @@ import gzip
 
 import numpy as np
 import trimesh
-from scipy.ndimage import binary_fill_holes
+from scipy.ndimage import binary_dilation, binary_fill_holes, distance_transform_edt
 
 from ssim.results.run import Run, read_csv, read_field, read_slice
 
@@ -18,6 +18,18 @@ SPEED_SCALE = 950
 SEEDS = 3000
 PATH_STEP = 2e-6
 PATH_SPACING = 0.0011
+PATH_T_MS = 1e-4
+MIN_POINTS = 6
+# Outside air: places tried, most paths kept, and a time unit that fits the whole run in 16 bits.
+AIR_SEEDS, AIR_PATHS, AIR_T_MS = 12000, 400, 5e-4
+# How much of the way in is shown, in m, and how long each path goes on after that, in s.
+APPROACH, AIR_LIFE = 0.012, 0.002
+# Air comes in slower than the shot's gas leaves, so its steps can be longer than PATH_STEP.
+AIR_STEP = 8e-6
+# Openings up to this wide are taken as closed when telling inside from outside, and air has come in once it is this deep.
+OPENING_MM, DEEP_MM = 15, 4
+# The front end of the can: vents and chamfers there let air back in at the muzzle end. make_case.py gives the solver the same.
+FRONT_MM = 10
 # Fine enough to hold the thinnest baffles, which the saved 3D fields are too coarse for.
 WALL_CELL_MM = 0.4
 USED_CELL_MM = 0.5
@@ -231,47 +243,48 @@ def pressure_section(plane: dict, shift: float) -> dict:
             "p": packed(np.clip(np.round(code), -127, 127).astype(np.int8).tobytes())}
 
 
-def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path: read_field(path), wide: list = ()) -> dict:
-    """Follow gas through the changing 3D flow. Rows of int16: x and z in 0.01 mm, t in 0.0001 ms, speed in 0.05 m/s, y in 0.01 mm."""
-    kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
-    t, read = np.array([f[0] for f in kept]), [reader(t, path) for t, path in kept]
-    corner, h = read[0][:2]
-    first = np.asarray(corner) + h / 2
-    # [component, time, x, y, z]
-    def grid(read):
+class Tracer:
+    """The saved 3D flow, read at any place and time between its frames, and the walls that paths slide along. Lengths in m, times in s."""
+
+    def __init__(self, run: Run, kept: list, reader, wide: list = ()):
+        self.t, read = np.array([f[0] for f in kept]), [reader(t, path) for t, path in kept]
+        self.near = self._grid(read)
+        # The plume beyond the detailed box, for runs that saved it.
+        beyond = {t: path for t, path in wide}
+        self.outer = self._grid([read_field(beyond[t]) for t, _ in kept]) if wide and all(t in beyond for t, _ in kept) else None
+        self.shift = run.shift
+        _, gas, first, h = self.near
+        self.low, self.cell = first - h / 2, WALL_CELL_MM / 1e3
+        high = self.low + h * np.array(gas.shape[1:])
+        self.wall = np.any([solid_grid(triangles(p), self.low * 1e3, high * 1e3, WALL_CELL_MM) for p in part_files(run)], axis=0)
+
+    @staticmethod
+    def _grid(read):
+        # [component, time, x, y, z]
         flow = np.stack([values[:3] for *_, values in read], 1).transpose(0, 1, 4, 3, 2)
         return np.nan_to_num(flow), ~np.isnan(flow[0]), np.asarray(read[0][0]) + read[0][1] / 2, read[0][1]
 
-    near = flow, gas, *_ = grid(read)
-    # The plume beyond the detailed box, for runs that saved it.
-    beyond = {t: path for t, path in wide}
-    outer = grid([read_field(beyond[t]) for t, _ in kept]) if wide and all(t in beyond for t, _ in kept) else None
-    size, end, shift = gas.shape, min(t[-1], SECTION_END_MS / 1e3), run.shift
+    def in_wall(self, at):
+        return self.wall[tuple(np.clip(np.rint((at - self.low[:, None]) / self.cell).astype(int), 0, np.array(self.wall.shape)[:, None] - 1))]
 
-    low, cell = first - h / 2, WALL_CELL_MM / 1e3
-    parts = [run.path / "geometry/barrel.stl", *([run.can_stl] if run.can_stl else [])]
-    wall = np.any([solid_grid(triangles(p), low * 1e3, (low + h * np.array(size[1:])) * 1e3, WALL_CELL_MM) for p in parts], axis=0)
-
-    def in_wall(at):
-        return wall[tuple(np.clip(np.rint((at - low[:, None]) / cell).astype(int), 0, np.array(wall.shape)[:, None] - 1))]
-
+    @staticmethod
     def within(of, at):
         _, gas, first, h = of
         return np.all((at >= (first - h / 2)[:, None]) & (at <= (first - h / 2 + h * np.array(gas.shape[1:]))[:, None]), axis=0)
 
-    def inside(at):
-        return np.any([within(g, at) for g in (near, outer) if g], axis=0) & (np.abs(at[2] + shift) < 0.32)
+    def inside(self, at):
+        return np.any([self.within(g, at) for g in (self.near, self.outer) if g], axis=0) & (np.abs(at[2] + self.shift) < 0.32)
 
-    def velocity(at, when):
-        total = blend(near, at, when)
-        out = ~within(near, at)
-        if outer and out.any():
-            total[:, out] = blend(outer, at[:, out], when[out])
+    def velocity(self, at, when):
+        total = self._blend(self.near, at, when)
+        out = ~self.within(self.near, at)
+        if self.outer and out.any():
+            total[:, out] = self._blend(self.outer, at[:, out], when[out])
         return total
 
-    def blend(of, at, when):
+    def _blend(self, of, at, when):
         flow, gas, first, h = of
-        spot = np.vstack([np.interp(when, t, np.arange(size[0])), (at - first[:, None]) / h])
+        spot = np.vstack([np.interp(when, self.t, np.arange(len(self.t))), (at - first[:, None]) / h])
         spot = np.clip(spot, 0, np.array(gas.shape)[:, None] - 1.001)
         whole = spot.astype(int)
         part = spot - whole
@@ -283,25 +296,67 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path:
             weight += w
         return total / np.maximum(weight, 1e-6)
 
-    def go(at, move):
+    def _go(self, at, move):
         """As far along the move as there is no wall, and what is left of the move."""
-        steps = int(np.ceil(np.linalg.norm(move, axis=0).max() / cell)) + 1
+        steps = int(np.ceil(np.linalg.norm(move, axis=0).max() / self.cell)) + 1
         free, part = np.ones(at.shape[1], bool), np.zeros(at.shape[1])
         for k in range(1, steps + 1):
-            free &= ~in_wall(at + move * k / steps)
+            free &= ~self.in_wall(at + move * k / steps)
             part[free] = k / steps
         return at + move * part, move * (1 - part)
 
-    def slide(at, move):
-        at, left = go(at, move)
+    def _slide(self, at, move):
+        at, left = self._go(at, move)
         b = np.flatnonzero(np.any(left != 0, axis=0))
         if len(b):
-            reach = 2 * cell * np.eye(3)
-            out = np.stack([in_wall(at[:, b] - e[:, None]).astype(float) - in_wall(at[:, b] + e[:, None]) for e in reach])
+            reach = 2 * self.cell * np.eye(3)
+            out = np.stack([self.in_wall(at[:, b] - e[:, None]).astype(float) - self.in_wall(at[:, b] + e[:, None]) for e in reach])
             out /= np.maximum(np.linalg.norm(out, axis=0), 1e-9)
-            at[:, b], _ = go(at[:, b], left[:, b] - np.minimum((left[:, b] * out).sum(0), 0) * out)
+            at[:, b], _ = self._go(at[:, b], left[:, b] - np.minimum((left[:, b] * out).sum(0), 0) * out)
         return at
 
+    def step(self, at, when, now, dt):
+        """Where the gas at `at`, moving at `now`, is `dt` later, or earlier when dt is negative."""
+        return self._slide(at, dt * self.velocity(at + now * dt / 2, when + dt / 2))
+
+    def follow(self, at, start, end: float, life, dt: float = PATH_STEP) -> tuple[np.ndarray, np.ndarray]:
+        """Points in each path, and the rows of all of them, path after path: x and z in m, time in s, speed in m/s, y in m."""
+        at, when, last, alive = at.copy(), start.copy(), np.full(at.shape, 9.0), self.inside(at) & ~self.in_wall(at)
+        owner, rows = [], []
+        while alive.any():
+            a = np.flatnonzero(alive)
+            now = self.velocity(at[:, a], when[a])
+            far = np.linalg.norm(at[:, a] - last[:, a], axis=0) > PATH_SPACING
+            b = a[far]
+            owner.append(b)
+            rows.append(np.stack([at[0, b], at[2, b], when[b], np.linalg.norm(now[:, far], axis=0), at[1, b]], 1))
+            last[:, b] = at[:, b]
+            at[:, a] = self.step(at[:, a], when[a], now, dt)
+            when[a] += dt
+            alive[a] = self.inside(at[:, a]) & (when[a] < end) & (when[a] - start[a] < life[a])
+        if not owner:
+            return np.zeros(len(start), int), np.zeros((0, 5))
+        owner, rows = np.concatenate(owner), np.concatenate(rows)
+        return np.bincount(owner, minlength=len(start)), rows[np.argsort(owner, kind="stable")]
+
+
+def part_files(run: Run) -> list:
+    return [run.path / "geometry/barrel.stl", *([run.can_stl] if run.can_stl else [])]
+
+
+def path_rows(counts: np.ndarray, rows: np.ndarray, keep: np.ndarray, shift: float, t_unit_ms: float = PATH_T_MS) -> dict:
+    """The kept paths as int16: x and z in 0.01 mm, t in t_unit_ms, speed in 0.05 m/s, y in 0.01 mm."""
+    rows = rows[np.repeat(keep, counts)]
+    code = np.stack([rows[:, 0] * 1e5, (rows[:, 1] + shift) * 1e5, rows[:, 2] * round(1e3 / t_unit_ms), rows[:, 3] * 20, rows[:, 4] * 1e5], 1)
+    return {"n": counts[keep].tolist(), "d": packed(np.clip(np.round(code), -32000, 32000).astype("<i2").tobytes())}
+
+
+def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path: read_field(path), wide: list = ()) -> dict:
+    """Follow gas through the changing 3D flow, as path_rows."""
+    kept = lead_in(run, fields) + [f for f in fields if 1e-9 < f[0] <= SECTION_END_MS / 1e3 + 1e-5]
+    tracer = Tracer(run, kept, reader, wide)
+    (flow, gas, first, h), outer, t = tracer.near, tracer.outer, tracer.t
+    size, end = gas.shape, min(t[-1], SECTION_END_MS / 1e3)
     rng = np.random.default_rng(4)
     # Half the seeds come up the bore over time, half start where gas already moves.
     n = seeds // 2
@@ -310,7 +365,7 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path:
     start = np.sort(t[0] + rng.random(n) ** 1.35 * (end * 0.92 - t[0]))
     i = (rng.random(400 * n) ** 1.3 * size[0] * 0.95).astype(int)
     spots = np.stack([rng.integers(0, m, len(i)) for m in size[1:]])
-    speed = np.linalg.norm(flow[(slice(None), i, *spots)], axis=0) * ~in_wall(first[:, None] + h * spots)
+    speed = np.linalg.norm(flow[(slice(None), i, *spots)], axis=0) * ~tracer.in_wall(first[:, None] + h * spots)
     moving = np.flatnonzero((rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1)))[:seeds - n]
     at = np.hstack([at, first[:, None] + h * spots[:, moving]])
     start = np.r_[start, t[i[moving]]]
@@ -319,32 +374,104 @@ def gas_paths(run: Run, fields: list, seeds: int = SEEDS, reader=lambda t, path:
         i = (rng.random(400 * n) ** 1.3 * size[0] * 0.95).astype(int)
         spots = np.stack([rng.integers(0, m, len(i)) for m in moves.shape[2:]])
         places = corner[:, None] + wide_h * spots
-        speed = np.linalg.norm(moves[(slice(None), i, *spots)], axis=0) * ~within(near, places)
+        speed = np.linalg.norm(moves[(slice(None), i, *spots)], axis=0) * ~tracer.within(tracer.near, places)
         moving = np.flatnonzero(rng.random(len(i)) < np.clip((speed - 12) / 90, 0, 1))[:seeds // 3]
         at, start = np.hstack([at, places[:, moving]]), np.r_[start, t[i[moving]]]
-    life = np.where(np.arange(len(start)) < n, 0.0011, 0.0005)
+    counts, rows = tracer.follow(at, start, end, np.where(np.arange(len(start)) < n, 0.0011, 0.0005))
+    return path_rows(counts, rows, counts >= MIN_POINTS, run.shift)
 
-    when, last, alive = start.copy(), np.full(at.shape, 9.0), inside(at) & ~in_wall(at)
-    owner, rows = [], []
-    while alive.any():
-        a = np.flatnonzero(alive)
-        now = velocity(at[:, a], when[a])
-        far = np.linalg.norm(at[:, a] - last[:, a], axis=0) > PATH_SPACING
-        b = a[far]
-        owner.append(b)
-        rows.append(np.stack([at[0, b] * 1e5, (at[2, b] + shift) * 1e5, when[b] * 1e7, np.linalg.norm(now[:, far], axis=0) * 20, at[1, b] * 1e5], 1))
-        last[:, b] = at[:, b]
-        at[:, a] = slide(at[:, a], PATH_STEP * velocity(at[:, a] + now * PATH_STEP / 2, when[a] + PATH_STEP / 2))
-        when[a] += PATH_STEP
-        alive[a] = inside(at[:, a]) & (when[a] < end) & (when[a] - start[a] < life[a])
-    if not owner:
-        return {"n": [], "d": packed(b"")}
-    owner, rows = np.concatenate(owner), np.concatenate(rows)
-    order = np.argsort(owner, kind="stable")
-    counts = np.bincount(owner, minlength=len(start))
-    order = order[(counts >= 6)[owner[order]]]
-    return {"n": counts[counts >= 6].tolist(),
-            "d": packed(np.clip(np.round(rows[order]), -32000, 32000).astype("<i2").tobytes())}
+
+def can_inside(run: Run) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Where the can's inside is, on a grid of USED_CELL_MM: its first point in mm, the metal, the inside, and the inside well clear of any opening.
+
+    A ball too big for the openings is rolled over the outside, and what it can't reach is inside. Unlike volume_used's slices, that
+    also closes openings in the side.
+    """
+    can, cell = triangles(run.can_stl), USED_CELL_MM
+    ball = max(OPENING_MM, run.geometry["bore_mm"] + 3) / 2
+    low, high = can.min((0, 1)) - ball - 2, can.max((0, 1)) + ball + 2
+    solid = np.any([solid_grid(triangles(p), low, high, cell) for p in part_files(run)], axis=0)
+    # Where the ball's centre can get to from the outside; a chamber may have room for it too, but no way in.
+    shut_out = binary_fill_holes(distance_transform_edt(~solid) * cell <= ball)
+    inside = (distance_transform_edt(shut_out) * cell > ball) & ~solid
+    near = binary_dilation(~inside & ~solid, np.ones((3, 3, 3)), round(DEEP_MM / cell), mask=~solid)
+    return low, solid, inside, inside & ~near
+
+
+def air_paths(run: Run, fields: list, reader=lambda t, path: read_field(path), wide: list = (), seeds: int = AIR_SEEDS) -> dict | None:
+    """Follow air that began outside the can and came in: path_rows, whether each came in at the front end, and how many were left out.
+
+    Seeds sit on the surface that closes the can's openings, picked by how much flows in there and then. Each is traced back to the start
+    of the run. One that was ever in the can or the barrel is no outside air, and one that comes from beyond the saved flow is left out.
+    The rest are followed forward from just before they came in. None when there is no telling the can's inside from the outside.
+    """
+    low, solid, held, deep = can_inside(run)
+    if not deep.any():
+        return None
+    tracer = Tracer(run, lead_in(run, fields) + [f for f in fields if f[0] > 1e-9], reader, wide)
+    t, cell, rng = tracer.t, USED_CELL_MM / 1e3, np.random.default_rng(5)
+    out = ~held & ~solid
+
+    def lies_in(mask, at):
+        k = np.rint((at * 1e3 - low[:, None]) / USED_CELL_MM).astype(int)
+        there = np.all((k >= 0) & (k < np.array(mask.shape)[:, None]), axis=0)
+        there[there] = mask[tuple(k[:, there])]
+        return there
+
+    def was_in(at):
+        bore = (np.hypot(at[0], at[1]) < run.geometry["barrel_bore_mm"] / 2e3) & (at[2] < run.muzzle)
+        return lies_in(held, at) | bore
+
+    places, ways = [], []
+    for axis in range(3):
+        a, b = (tuple(cut if c == axis else slice(None) for c in range(3)) for cut in (slice(None, -1), slice(1, None)))
+        for way, faces in ((1, out[a] & held[b]), (-1, held[a] & out[b])):
+            spots = np.argwhere(faces).T.astype(float)
+            # A quarter cell to the outside of the face.
+            spots[axis] += 0.5 - 0.25 * way
+            places.append(low[:, None] / 1e3 + cell * spots)
+            ways.append(way * np.repeat(np.eye(3)[:, [axis]], spots.shape[1], 1))
+    places, ways = np.hstack(places), np.hstack(ways)
+    inflow = np.array([np.maximum((tracer.velocity(places, np.full(places.shape[1], when)) * ways).sum(0), 0) for when in t])
+    # Each frame stands for half the time to its neighbours, and a seed starts anywhere in that time.
+    edges = np.r_[t[0], (t[1:] + t[:-1]) / 2, t[-1]]
+    total = np.cumsum(inflow * np.diff(edges)[:, None])
+    nothing = {"n": [], "d": packed(b""), "t_unit_ms": AIR_T_MS, "front": [], "left_out": 0}
+    if total[-1] <= 0:
+        return nothing
+    frame, face = np.unravel_index(np.searchsorted(total, rng.random(seeds) * total[-1], side="right"), inflow.shape)
+    entry = edges[frame] + rng.random(seeds) * np.diff(edges)[frame]
+
+    at, when, gone = places[:, face], entry.copy(), np.zeros(seeds)
+    began, start = at.copy(), entry.copy()
+    front = at[2] > run.exit_z - FRONT_MM / 1e3
+    settled, lost = np.zeros(seeds, bool), np.zeros(seeds, bool)
+    a = np.flatnonzero(~was_in(at) & ~tracer.in_wall(at))
+    while len(a):
+        dt = np.minimum(AIR_STEP, when[a] - t[0])
+        before = at[:, a]
+        at[:, a] = tracer.step(before, when[a], tracer.velocity(before, when[a]), -dt)
+        when[a] -= dt
+        gone[a] += np.linalg.norm(at[:, a] - before, axis=0)
+        close = a[gone[a] <= APPROACH]
+        began[:, close], start[close] = at[:, close], when[close]
+        inside, there = was_in(at[:, a]), tracer.inside(at[:, a])
+        lost[a[~there]] = True
+        settled[a[there & ~inside & (when[a] <= t[0] + 1e-12)]] = True
+        a = a[there & ~inside & (when[a] > t[0] + 1e-12)]
+
+    found = np.flatnonzero(settled | lost)
+    if not len(found):
+        return nothing
+    counts, rows = tracer.follow(began[:, found], start[found], t[-1], entry[found] - start[found] + AIR_LIFE, AIR_STEP)
+    owner = np.repeat(np.arange(len(found)), counts)
+    came_in = np.bincount(owner[lies_in(deep, rows[:, [0, 4, 1]].T)], minlength=len(found)) > 0
+    came_in &= counts >= MIN_POINTS
+    # The seeds are in random order, so the first ones are a fair pick.
+    keep = came_in & settled[found]
+    keep &= np.cumsum(keep) <= AIR_PATHS
+    return path_rows(counts, rows, keep, run.shift, AIR_T_MS) | {
+        "t_unit_ms": AIR_T_MS, "front": front[found][keep].astype(int).tolist(), "left_out": int((came_in & lost[found]).sum())}
 
 
 def can_peak(run: Run, fields: list, can_radius: float) -> dict | None:
@@ -406,4 +533,6 @@ def flow_data(run: Run) -> tuple[dict, dict | None]:
         data["wide"] = volume(run, wide, radius)
     if can is not None:
         data["can"] = packed(stl_bytes(can))
+        if (air := air_paths(run, fields, read, run.files("wide"))) is not None:
+            data["air_paths"] = air
     return data, can_peak(run, fields, radius) if radius else None

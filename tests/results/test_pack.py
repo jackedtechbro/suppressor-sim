@@ -299,14 +299,118 @@ def test_gas_and_bullet_figures(tmp_path, monkeypatch):
     assert (free["can"]["speed_m_s"], free["bare"]["speed_m_s"]) == (301.5, 303.0)
 
 
-def test_reads_slices_with_and_without_swirl(tmp_path):
-    for count in (7, 8):
-        box = struct.pack("<5i3d", 5, 2, 9, 0, 11, -0.008, 0.0, 0.001) + np.repeat(np.arange(count, dtype="<f4"), 96).tobytes()
-        path = tmp_path / f"{count}.bin"
-        path.write_bytes(struct.pack("<2d", 1e-3, 0) + box * 7)
-        t, boxes = read_slice(path)
-        assert t == 1e-3 and len(boxes) == 7 and boxes[6]["Y"].shape == (12, 8) and boxes[6]["Y"][0, 0] == 6
-        assert ("v" in boxes[0]) == (count == 8)
+@pytest.mark.parametrize("count, swirl", [(7, None), (8, 7), (9, 7), (9, np.nan)])
+def test_reads_slices_with_and_without_swirl(tmp_path, count, swirl):
+    values = np.arange(count, dtype="<f4")
+    values[7:8] = swirl or 0
+    box = struct.pack("<5i3d", 5, 2, 9, 0, 11, -0.008, 0.0, 0.001) + np.repeat(values, 96).tobytes()
+    path = tmp_path / "slice.bin"
+    path.write_bytes(struct.pack("<2d", 1e-3, 0) + box * 7)
+    t, boxes = read_slice(path)
+    assert t == 1e-3 and len(boxes) == 7 and boxes[6]["Y"].shape == (12, 8) and boxes[6]["Y"][0, 0] == 6
+    assert ("v" in boxes[0]) == (swirl == 7) and ("A" in boxes[0]) == (count == 9) and boxes[6].get("A", np.array([8]))[0].max() == 8
+
+
+def test_outside_air_figures(tmp_path):
+    can, bare = make_run(tmp_path / "can", True, 1e3), make_run(tmp_path / "bare", False, 1e4)
+    n, dx = 48, 0.0015
+    for run in (can, bare):
+        for path in (run / "out").glob("slice_*.bin"):
+            values = np.ones((9, n, n), "<f4")
+            values[1], values[7], values[8] = AMBIENT, np.nan, 0.5
+            path.write_bytes(path.read_bytes()[:16] + struct.pack("<5i3d", 0, 0, n - 1, 0, n - 1, -n * dx / 2, FRONT - n * dx / 2, dx) + values.tobytes())
+    t = np.linspace(1e-6, 6e-3, 2000)
+
+    # 2 mg/ms come in at the back and half of it leaves at the front.
+    def table(columns, *values):
+        np.savetxt(can / "out/live.csv", np.column_stack([t, *values]), delimiter=",", header=f"t_s,{columns}", comments="", fmt="%.9g")
+
+    table("can_outside_air_kg,front_outside_air_kg_s", 1e-3 * t, np.full_like(t, 1e-3))
+    with zipfile.ZipFile(io.BytesIO(pack(Run(can), Run(bare))[0])) as z:
+        assert "outside_air" not in json.loads(z.read("results/flow-can.json"))["plane"]["fields"]
+    (can / "case.inputs").write_text(CASE + "record.rear = 0\n")
+    data, m = pack(Run(can), Run(bare))
+    z = zipfile.ZipFile(io.BytesIO(data))
+    flows = {k: json.loads(z.read(m["results"]["flow"][k])) for k in ("can", "bare")}
+    assert "outside_air" not in flows["bare"]["plane"]["fields"] and "air_paths" not in flows["bare"]
+    for part in ("plane", "planeWide"):
+        plane = flows["can"][part]
+        field = plane["fields"]["outside_air"]
+        code = unpacked(field["d"], np.uint8).reshape(-1, plane["nx"], plane["nz"])[0]
+        x, along = plane["x0"] + plane["h"] * np.arange(plane["nx"]), plane["z0"] + plane["h"] * np.arange(plane["nz"])
+        inside = (np.abs(x) < 5.5)[:, None] & (along > 14) & (along < 26)
+        around = (np.abs(x) > 9.5)[:, None] | (along < -1) | (along > 31)
+        # 128 is a half, 1 is none and 0 is beyond the saved slices.
+        assert (field["lo"], field["hi"], field["scale"]) == (0, 1, "linear") and inside.any() and set(code[inside]) == {128} and set(code[around]) <= {0, 1}
+    live = json.loads(z.read(m["results"]["live"]["can"]))
+    assert live["outside_air_g"][-1] == pytest.approx(6e-3, rel=1e-3) and np.allclose(live["air_drawn_in_g"], 2 * np.array(live["t_ms"]) * 1e-3, rtol=1e-3, atol=1e-6)
+    assert m["results"]["can"]["air_drawn_in_g"] == pytest.approx(0.012) and "air_drawn_in_g" not in m["results"]["bare"]
+
+
+def vented(path: Path, flow_at, end: float) -> Run:
+    """A 60 mm can, 24 mm across, open all round from 26 to 32 mm and at a 10 mm hole in its front. flow_at(t, r, z) gives m/s outward and along."""
+    run = make_run(path, True, 1e3, stop=end)
+    g = json.loads((run / "geometry/geometry.json").read_text()) | {"front_z_mm": 60}
+    (run / "geometry/geometry.json").write_text(json.dumps(g))
+    parts = [(6, 12, 0, 3), (10, 12, 3, 26), (10, 12, 32, 57), (5, 12, 57, 60)]
+    meshes = []
+    for r_in, r_out, z0, z1 in parts:
+        tube(run / "part.stl", r_in, r_out, z0, z1)
+        meshes.append(trimesh.load(run / "part.stl"))
+    (run / "geometry/can.stl").write_bytes(trimesh.util.concatenate(meshes).export(file_type="stl"))
+    for old in (run / "out").glob("*_*.bin"):
+        old.unlink()
+    n, nz, dx, z0 = 40, 130, 0.001, -0.03
+    x, z = dx * (np.arange(n) - n / 2 + 0.5), z0 + dx * (np.arange(nz) + 0.5)
+    r = np.hypot(x[:, None], x)[None].repeat(nz, 0) * 1e3
+    along = np.broadcast_to(z[:, None, None] * 1e3, r.shape)
+    metal = np.any([(r > a) & (r < b) & (along > c) & (along < d) for a, b, c, d in (*parts, (4.5, 6.35, -28, 12))], axis=0)
+    for i, t in enumerate(np.arange(0, end + 1e-9, 1e-4)):
+        out, forward = flow_at(t * 1e3, r, along)
+        values = np.stack([out * x / r * 1e3, out * x[:, None] / r * 1e3, forward, np.full(r.shape, AMBIENT)])
+        values[:, metal] = np.nan
+        scale = np.maximum(np.nanmax(np.abs(values), axis=(1, 2, 3)), 1e-30) / 32767
+        code = np.where(np.isnan(values), -32768, np.round(values / scale[:, None, None, None])).astype("<i2")
+        (run / f"out/field_{i:05d}.bin").write_bytes(struct.pack("<2d3i4f4f", t, 0, n, n, nz, -n * dx / 2, -n * dx / 2, z0, dx, *scale) + code.tobytes())
+    return Run(run)
+
+
+def through_the_side(inward, forward):
+    return lambda t, r, z: (np.where((z > 26) & (z < 32) & (r > 4), -inward, 0.0), np.where((z > 26) & (r < 5), forward, 0.0))
+
+
+def through_the_front(turns_ms):
+    """Out of the front, and back in from turns_ms on."""
+    return lambda t, r, z: (np.zeros_like(r), np.where((z > 14) & (r < 5), 60.0 if t < turns_ms else -60.0, 0.0))
+
+
+@pytest.mark.parametrize("flow_at, end, came_in, front", [
+    (through_the_side(40.0, 40.0), 2e-3, True, 0),
+    (through_the_side(-40.0, 0.0), 1e-3, False, None),
+    (through_the_front(0), 0.6e-3, True, 1),
+    # What left comes back after 1 ms, and what the hole draws in up to then is the can's own.
+    (through_the_front(0.5), 0.95e-3, False, None),
+    (through_the_front(0.5), 1.4e-3, True, 1),
+])
+def test_paths_of_outside_air(tmp_path, flow_at, end, came_in, front):
+    run = vented(tmp_path / "can", flow_at, end)
+    air = flow.air_paths(run, run.files("field"), seeds=1500)
+    rows = unpacked(air["d"], "<i2").reshape(-1, 5)
+    assert len(rows) == sum(air["n"]) and len(air["front"]) == len(air["n"])
+    assert bool(air["n"]) == came_in and set(air["front"]) <= {front} and (came_in or air["left_out"] == 0)
+    if came_in:
+        first = np.r_[0, np.cumsum(air["n"])[:-1]]
+        r, z = np.hypot(rows[:, 0], rows[:, 4]) / 100, rows[:, 1] / 100
+        # Each starts outside, at most 12 mm before it comes in, and none runs through metal.
+        assert ((r[first] > 9.5) & (r[first] < 25) if front == 0 else (z[first] > 56) & (z[first] < 73)).all()
+        assert not ((r > 10.6) & (r < 11.4) & (z > 4) & (z < 25)).any() and rows[:, 2].max() * air["t_unit_ms"] <= end * 1e3 + 0.01
+
+
+def test_leaves_out_air_from_beyond_the_saved_flow(tmp_path):
+    run = vented(tmp_path / "can", through_the_front(0), 2.5e-3)
+    air = flow.air_paths(run, run.files("field"), seeds=1500)
+    # In 2.5 ms the air at the hole has come 150 mm, and the box ends 40 mm ahead of it.
+    assert air["left_out"] > len(air["n"]) > 0
 
 
 def test_traces_and_figures(packed):

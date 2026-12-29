@@ -9,15 +9,15 @@ from pathlib import Path
 
 import numpy as np
 
-# Runs with wall friction have the last one.
-SLICE_FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v")
+# Older runs lack A, the share of outside air, and v too if they had no wall friction. Newer ones without it hold NaN in v.
+SLICE_FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v", "A")
 MODES = ("kit", "bullet")
 
 
 def read_slice(path: Path) -> tuple[float, list[dict]]:
     """Time in s and the mid-plane boxes of every level, arrays as [z, x]."""
     data = Path(path).read_bytes()
-    for count in (8, 7):
+    for count in (9, 8, 7):
         boxes = _boxes(data, count)
         if boxes is not None:
             return float(np.frombuffer(data, "<f8", 1)[0]), boxes
@@ -37,7 +37,10 @@ def _boxes(data: bytes, count: int) -> list[dict] | None:
             return None
         values = np.frombuffer(data, "<f4", count * ni * nk, offset + 44).reshape(count, nk, ni)
         offset += 44 + values.nbytes
-        boxes.append({"level": level, "x0": x_lo + i0 * dx, "z0": z_lo + k0 * dx, "dx": dx, **dict(zip(SLICE_FIELDS, values))})
+        found = dict(zip(SLICE_FIELDS, values))
+        if "v" in found and np.isnan(found["v"]).all():
+            del found["v"]
+        boxes.append({"level": level, "x0": x_lo + i0 * dx, "z0": z_lo + k0 * dx, "dx": dx, **found})
     return boxes
 
 

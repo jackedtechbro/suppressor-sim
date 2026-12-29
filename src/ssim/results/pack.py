@@ -13,7 +13,7 @@ from ssim import EXTENSION
 from ssim.geometry.library import load_threads
 from ssim.results import ADAPTER
 from ssim.results.flow import flow_data, triangles, volume_used
-from ssim.results.live import after_run, bullet_speed, gas_exit_ms, gas_slowed, gas_temperatures, live_data
+from ssim.results.live import after_run, air_drawn_in_g, bullet_speed, gas_exit_ms, gas_slowed, gas_temperatures, live_data
 from ssim.results.plane import plane_data
 from ssim.results.run import Run, check_pair, read_slice
 from ssim.thermal.model import materials
@@ -283,7 +283,8 @@ def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:
     if leaves is not None:
         a["gas_exit_ms"] = leaves
     end = min(r.probes["t_s"][-1] - r.exit_time for r in (can, bare))
-    more = {"gas_slowed": gas_slowed(can, bare, end), "volume_used": volume_used(can, can.files("field")), "speed_m_s": bullet_speed(can)}
+    more = {"gas_slowed": gas_slowed(can, bare, end), "volume_used": volume_used(can, can.files("field")), "speed_m_s": bullet_speed(can),
+            "air_drawn_in_g": air_drawn_in_g(can)}
     a |= {k: v for k, v in more.items() if v is not None} | gas_temperatures(can)
     if (speed := bullet_speed(bare)) is not None:
         b["speed_m_s"] = speed

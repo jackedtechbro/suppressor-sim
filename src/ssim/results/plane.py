@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ssim.results.flow import BARREL_FROM_MM, VOLUME_END_MS, packed
+from ssim.results.flow import BARREL_FROM_MM, USED_CELL_MM, VOLUME_END_MS, can_inside, packed, triangles
 from ssim.results.run import Run, read_field, read_slice
 
 # Name: scale and top. None takes the largest value in the run.
@@ -15,6 +15,8 @@ FIELDS = {
     "gas": ("linear", 1),
     "schlieren": ("linear", 1),
 }
+# Only for a can whose run followed it.
+AIR = {"outside_air": ("linear", 1)}
 # Relative density change per mm that draws at 63% of full strength.
 SCHLIEREN_PER_MM = 0.15
 # The plume around the detailed box, in m: cell size, reach to each side, ahead of the exit and behind it.
@@ -49,6 +51,22 @@ def schlieren(box: dict) -> np.ndarray:
     return 1 - np.exp(-size / np.maximum(box["rho"], 1e-6) / SCHLIEREN_PER_MM)
 
 
+def air_inside(run: Run):
+    """A box's share of air that began outside, as a function of the box: 0 wherever that air is still outside the can."""
+    low, _, held, _ = can_inside(run)
+
+    def share(box: dict) -> np.ndarray:
+        x, z = (np.rint(((box[start] + box["dx"] * (np.arange(n) + 0.5)) * 1e3 - low[c]) / USED_CELL_MM).astype(int)
+                for start, n, c in (("x0", box["A"].shape[1], 0), ("z0", box["A"].shape[0], 2)))
+        cut = held[:, round(-low[1] / USED_CELL_MM)]
+        # Behind the can's rear face is no inside, though a corner beside the barrel can look like it.
+        rear = (triangles(run.can_stl)[..., 2].min() - low[2]) / USED_CELL_MM
+        there = ((z >= max(rear, 0)) & (z < cut.shape[1]))[:, None] & ((x >= 0) & (x < cut.shape[0]))
+        return np.where(there, box["A"] * cut[np.clip(x, 0, cut.shape[0] - 1)[None], np.clip(z, 0, cut.shape[1] - 1)[:, None]], 0)
+
+    return share
+
+
 def coded(values: np.ndarray, scale: str, high: float | None) -> dict:
     """uint8: 0 is solid, 1 to 255 run from 0 to high."""
     if high is None:
@@ -72,7 +90,11 @@ def plane_data(run: Run) -> tuple[dict, dict] | None:
     if not kept or not fields:
         return None
     corner, wide, box = read_field(fields[0][1])
-    h = min(b["dx"] for b in read_slice(kept[0][1])[1])
+    boxes = read_slice(kept[0][1])[1]
+    h = min(b["dx"] for b in boxes)
+    # Without record.rear the solver couldn't tell the can's own air from the air around it.
+    air = air_inside(run) if run.can_stl and "record.rear" in run.inputs and "A" in boxes[0] else None
+    names = FIELDS | (AIR if air else {})
     nx, nz = (round(n * wide / h) for n in (box.shape[3], box.shape[1]))
     back = max(0, int((corner[2] + run.shift - BARREL_FROM_MM / 1e3) / h)) if run.mode == "bullet" else 0
     near = corner[0] + h * (np.arange(nx) + 0.5), corner[2] + h * (np.arange(-back, nz) + 0.5)
@@ -81,7 +103,7 @@ def plane_data(run: Run) -> tuple[dict, dict] | None:
     end = max(run.exit_z, run.muzzle + CAN_LENGTH) + FAR_AHEAD
     far = (far_h * (np.arange(-round(FAR_SIDE / far_h), round(FAR_SIDE / far_h)) + 0.5), start + far_h * (np.arange(round((end - start) / far_h)) + 0.5))
     # Half precision is plenty for one byte per cell, and a run has a hundred of these.
-    out = [np.full((len(FIELDS), len(kept), len(x), len(z)), np.nan, np.float16) for x, z in (near, far)]
+    out = [np.full((len(names), len(kept), len(x), len(z)), np.nan, np.float16) for x, z in (near, far)]
     for n, (_, path) in enumerate(kept):
         for b in sorted(read_slice(path)[1], key=lambda b: b["level"]):
             found = None
@@ -91,16 +113,16 @@ def plane_data(run: Run) -> tuple[dict, dict] | None:
                 if not len(rows) or not len(columns):
                     continue
                 found = found or {"pressure": (b["p"] - run.ambient_Pa) / 1e3, "temperature": b["T"], "density": b["rho"], "mach": mach(run, b),
-                                  "speed": speed(b), "gas": b["Y"], "schlieren": schlieren(b)}
+                                  "speed": speed(b), "gas": b["Y"], "schlieren": schlieren(b)} | ({"outside_air": air(b)} if air else {})
                 here, solid = np.ix_(k[rows], i[columns]), b["V"] <= 0
-                for m, name in enumerate(FIELDS):
+                for m, name in enumerate(names):
                     into[m, n][np.ix_(columns, rows)] = np.where(solid, np.nan, found[name])[here].T
     times = [round(t * 1e3, 3) + 0.0 for t, _ in kept]
 
     def packed_up(x, z, values, scales):
         return {"nx": len(x), "nz": len(z), "x0": round(x[0] * 1e3, 4), "z0": round((z[0] + run.shift) * 1e3, 4), "h": round((z[1] - z[0]) * 1e3, 5), "times": times,
-                "fields": {name: coded(values[m], *scales[name]) for m, name in enumerate(FIELDS)}}
+                "fields": {name: coded(values[m], *scales[name]) for m, name in enumerate(names)}}
 
-    first = packed_up(*near, out[0], FIELDS)
+    first = packed_up(*near, out[0], names)
     # One colour scale for both.
     return first, packed_up(*far, out[1], {name: (f["scale"], f["hi"]) for name, f in first["fields"].items()})

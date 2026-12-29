@@ -8,7 +8,8 @@ from ssim.results.run import Run, read_csv
 
 MAX_SAMPLES = 1500
 # Series the app draws: the solver's column, its scale, and whether to take off the outside pressure.
-SERIES = {"peak_kPa": ("can_p_max_Pa", 1e-3, True), "gas_g": ("can_gas_kg", 1e3, False), "front_K": ("cap_T_K", 1, False), "force_N": ("can_force_N", 1, False)}
+SERIES = {"peak_kPa": ("can_p_max_Pa", 1e-3, True), "gas_g": ("can_gas_kg", 1e3, False), "front_K": ("cap_T_K", 1, False), "force_N": ("can_force_N", 1, False),
+          "outside_air_g": ("can_outside_air_kg", 1e3, False)}
 LEVELS = ("spl_1m_dB", "spl_1m_dBA", "spl_ear_dB", "spl_ear_dBA")
 # The gas has done its pushing by here, and farther out the cells are too coarse for the drag of the air.
 SPEED_AT_M = 0.05
@@ -16,6 +17,26 @@ SPEED_AT_M = 0.05
 
 def rounded(values: np.ndarray) -> list[float]:
     return [float(f"{v:.5g}") for v in values]
+
+
+def air_drawn_in(live: dict) -> np.ndarray | None:
+    """Outside air in kg that has come in anywhere but at the front end, less what went back out that way. None for runs that didn't follow it.
+
+    It is what the can has gained plus what has left through the front end, so air sucked back in at the muzzle end doesn't count
+    and air that came in and was blown out the front does.
+    """
+    if "front_outside_air_kg_s" not in live:
+        return None
+    t, flow, held = live["t_s"], live["front_outside_air_kg_s"], live["can_outside_air_kg"]
+    # At time 0 the can holds none and nothing flows, one step before the first row.
+    return held + np.r_[0, np.cumsum(np.diff(t) * (flow[1:] + flow[:-1]) / 2)] + flow[0] * t[0] / 2
+
+
+def air_drawn_in_g(run: Run) -> float | None:
+    """The same at the end of the run, in g."""
+    path = run.path / "out/live.csv"
+    drawn = air_drawn_in(read_csv(path)) if run.can_stl and path.exists() else None
+    return None if drawn is None else float(f"{drawn[-1] * 1e3:.3g}")
 
 
 def live_data(run: Run) -> dict | None:
@@ -33,6 +54,8 @@ def live_data(run: Run) -> dict | None:
     for name, (column, scale, gauge) in SERIES.items():
         if column in live:
             data[name] = rounded(np.interp(t, live["t_s"], live[column] - (run.ambient_Pa if gauge else 0)) * scale)
+    if (drawn := air_drawn_in(live)) is not None:
+        data["air_drawn_in_g"] = rounded(np.interp(t, live["t_s"], drawn) * 1e3)
     listed = out / "chambers.json"
     for c in json.loads(listed.read_text())["chambers"] if listed.exists() else []:
         if f"p_{c['name']}" in pressures:

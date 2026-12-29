@@ -29,6 +29,7 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 | `results.can.gas_exit_ms` | When propellant gas first leaves the can: its flow through the exit reaches 1% of its highest |
 | `results.can.gas_slowed` | How much less push (momentum plus pressure) the gas leaves the front with than from the bare muzzle, 0 to 1, over the time both runs cover |
 | `results.can.volume_used` | Share of the space inside that at some moment reaches half the blast chamber's highest pressure, 0 to 1. Half is our choice, so use it to compare designs |
+| `results.can.air_drawn_in_g` | [Outside air](#outside-air) drawn in by the end of the run anywhere but at the front end, in g. Missing in runs that didn't follow it |
 | `results.can.muzzle_K`, `results.can.end_cap_K` | Hottest gas at the muzzle once the bullet is out, and leaving the front cap |
 | `results.can.speed_m_s`, `results.bare.speed_m_s` | The bullet's speed when its base is 50 mm past the exit. Only when the gas moved it (`bullet.free`) |
 | `results.live.can`, `results.sound` | Paths of the files below, when the run has them |
@@ -68,6 +69,30 @@ Each path follows one bit of gas through the changing flow over the first 3 ms. 
 
 y comes last because files packed before it existed hold 0 there: their paths are flat, on y = 0. Points are at least 1.1 mm apart.
 
+### `air_paths`: outside air that came in
+
+Paths of air that began outside the can and came in, from up to 12 mm before it did to 2 ms after. Only in `flow-can.json`. They come from the saved 3D flow alone, so any run with 3D fields can have them. Files packed before they existed don't, and nor does a can whose inside can't be told from the outside.
+
+- `n`, `d`: as in `paths`, with the same five values, but **time is in `t_unit_ms`**. In 0.0001 ms, 16 bits end at 3.2 ms, and air can come in later
+- `t_unit_ms`: 0.0005
+- `front`: one per path. 1 if it came in within 10 mm of the front face, 0 if anywhere else. Air is often sucked back in at the muzzle end, through the exit or vents beside it, and that says nothing about an intake
+- `left_out`: paths that came in from beyond the saved flow, so nobody can tell whether they are outside air or the shot's own gas coming back. They aren't in `n`
+
+An empty `n` with `left_out` 0 means none was found to come in.
+
+How a path gets in here:
+
+- **Inside** is what a 15 mm ball rolling over the can and barrel can't reach, or one 3 mm wider than the bore if that is more. So openings up to that size count as closed, in the side too. A path has come in once it is 4 mm deep, which leaves out air that only skims a groove or a recess.
+- **Seeds** sit on the surface that closes the openings, over the whole run, picked by how much flows in at that place and time. No opening is favoured.
+- **Each seed is traced back** to the start of the run. If it was ever in the can or the barrel, it is dropped: it is the shot's gas, or air the can held.
+
+What they don't show:
+
+- **The number of paths isn't an amount.** Within one file it goes roughly with the volume that came in, but at most 400 are kept and some are left out. Don't compare it between files. `air_drawn_in_g` is the amount.
+- **They follow the average flow,** so they leave out air that only mixes in. The solver's own figures below include that.
+- **The saved flow has 2 mm cells,** so an opening narrower than that is blurred, and a thin stream may be missed.
+- **Frames are 0.25 ms apart after 3 ms** (1 ms in older runs), and the flow is taken to change evenly between them, so a faster change is missed. In one can where air came back in at 6.7 to 7 ms, leaving out every other late frame changed the number of paths by 9% or less. That doesn't check each path.
+
 ### `vol`: velocity in 3D
 
 - `times`: one per frame, up to 100. Every saved frame up to 5 ms, not evenly spaced. A run with a bullet starts below 0, with the bullet still in the barrel. Runs from before Dec 25 only saved 3D flow from 20 mm behind the muzzle; `ssim pack` fills in the bore behind that from the mid-plane slices, for the picture only: use the times
@@ -98,6 +123,7 @@ On y = 0, at the solver's finest cells and over the same box as `vol`, reaching 
 | `speed` | m/s. Runs without wall friction leave out the part across the cut | linear |
 | `gas` | Share of propellant gas, 0 to 1 | linear |
 | `schlieren` | How sharply density changes, 0 to 1: `1 − exp(−g / 0.15)`, where g is the relative change per mm | linear |
+| `outside_air` | Share, by mass, of air that began outside the can, 0 to 1. Always 0 outside the can. Only for a can, and only in runs that followed it (see [Outside air](#outside-air)) | linear |
 
 Code 0 is solid. Otherwise `x = (c − 1) / 254`, and the value is `lo + (hi − lo) · x` for `linear` or `(hi + 1)^x − 1` for `log`.
 
@@ -131,7 +157,7 @@ Code 0 is solid. Otherwise `x = (c − 1) / 254`, and the value is `lo + (hi −
 
 ## `results/live-can.json`
 
-The can over time. Any of the four series can be missing.
+The can over time. Any of the series can be missing.
 
 | Field | What it is |
 |---|---|
@@ -140,9 +166,30 @@ The can over time. Any of the four series can be missing.
 | `gas_g` | Propellant gas held in the can |
 | `front_K` | Temperature of the gas flowing out at the front cap. The outside air's while nothing flows out |
 | `force_N` | Force on the can, plus toward the target |
+| `outside_air_g` | [Outside air](#outside-air) in the can, up to 10 mm behind its front face |
+| `air_drawn_in_g` | Outside air that has come in anywhere but at the front end, less what went back out that way |
 | `chambers` | `[{ "name": "BC", "z0": 14, "z1": 44, "kPa": […] }]` from the back: `BC`, then `B1` … `Bn`. Average pressure above the outside air, one value per time |
 
 Bullet travel is in `solver.bullet`, for `can` and `bare`: `t_ms`, `base_mm` (z of the bullet's base) and `twist_mm`, how far it travels per turn. A minus means left-hand twist. `twist_mm` is missing when the run didn't spin the bullet.
+
+## Outside air
+
+The solver marks all air that is outside the can at the start and follows it as it moves and mixes. The can's own air, the air in the barrel and the propellant aren't marked, so none of them counts when it leaves and comes back.
+
+`air_drawn_in_g` is the figure that says whether intakes work. It is worked out from two records: what the can gained, plus what left through a plane 10 mm behind the front face. So air sucked back in at the muzzle end doesn't count, and air that came in and was blown out the front does. The plane lies that far back because front vents often open on a slanted edge. In `results.can` it is the value at the end of the run, so compare runs of the same length.
+
+Before reading anything into it:
+
+- **Compare the can with the same can, its intakes plugged.** Every way in but the front end counts, leaks at the barrel and the rear included.
+- **It isn't checked against a measured can.** Nothing in this file is.
+- **It is a net figure.** Air that comes in at one intake and leaves by another cancels out, and the curve can fall.
+- **A run ends about 7.5 ms after it starts.** Air drawn in later isn't in it.
+- **Narrow intakes and throats need fine cells.** With only a few across, the flow through them is a rough guess.
+- **An intake in the last 10 mm doesn't count,** and `outside_air_g` leaves out the air there.
+- **The inside is taken as round here,** half a millimetre smaller than the can's largest diameter. Air in flutes, flats or a recess counts as inside, so the figure is too high for such a can. `air_paths` and `outside_air` use the can's real shape.
+- **The flow through the plane is read every 5 µs,** from the solver's own fluxes, and added up. What happens between two readings is missed.
+
+`outside_air` shows the cut at y = 0 only. Air from an intake at another angle shows up where it crosses that cut, or not at all.
 
 ## Files the pack reads
 
