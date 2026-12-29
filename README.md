@@ -72,7 +72,7 @@ You also need [uv](https://docs.astral.sh/uv/). For B and C, clone this repo and
 ### A. Your own simulator on Modal
 
 ```sh
-uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.6.0/gcbench_simulate-1.6.0-py3-none-any.whl gcbench-simulate install
+uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.7.0/gcbench_simulate-1.7.0-py3-none-any.whl gcbench-simulate install
 ```
 
 This signs you in to Modal, installs the compiled solver there and prints a private link. **Anyone with the link can start runs you pay for.** Your designs, results and bill stay in your account. [runner/README.md](runner/README.md) covers updating, changing the key and removing it.
@@ -162,7 +162,10 @@ A website, a desktop or phone app, or a script can use a simulator installed the
 | `GET /library/<id>/can`, `/mount`, `/setup` | The can's STL, an uploaded adapter's STL and your `app` object, while the run goes |
 | `POST /library/<id>/cancel` | Stops a run |
 | `POST /library/<id>/resume` | Goes on with a `stopped` run: `{"hours": 1}` |
-| `DELETE /library/<id>` | Deletes an ended run and its file |
+| `PUT /library/<id>/share` | Shares a saved run. The body is a [shared copy](docs/gcsim-format.md#shared-copies) your app makes. Answers `{"token", "address", "at", "size"}`, which `GET /library` also gives as the run's `share`. Sharing again ends the old token |
+| `DELETE /library/<id>/share` | Stops sharing it and deletes the copy |
+| `GET /shared/<token>` | The shared copy. The only request that needs no key |
+| `DELETE /library/<id>` | Deletes an ended run, its file and its shared copy |
 | `PUT /library/files` | Adds a `.gcsim` file, sent as the body |
 | `POST /library/<id>/readings` | Saves sound-meter readings: `{"place": "m1", "weight": "A", "what": "can", "shots": [131.2], "note": ""}`. `place` is `m1` (1 m) or `ear`, `weight` is `A` or `Z`, `what` is `can` or `bare` |
 | `DELETE /library/readings/<id>` | Deletes a reading |

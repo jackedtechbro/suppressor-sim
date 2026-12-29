@@ -77,7 +77,7 @@ def only(client):
 def test_every_call_needs_the_key(modal):
     client, *_ = modal
     paths = [("GET", p) for p in ("/version", "/library", "/library/a/file", "/library/a/can", "/library/a/mount", "/library/a/setup")] + [("POST", "/library/runs"), ("PUT", "/library/files"), ("DELETE", "/library/a"),
-             ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
+             ("PUT", "/library/a/share"), ("DELETE", "/library/a/share"), ("POST", "/library/a/cancel"), ("POST", "/library/a/resume"), ("POST", "/library/a/readings"), ("DELETE", "/library/readings/1")]
     assert {client.request(m, p, headers={"authorization": "Bearer no"}).status_code for m, p in paths} == {401}
     assert client.get("/version").json() == {"contract": 1, "solver": "abc"}
 
@@ -250,6 +250,84 @@ def test_a_saved_run_keeps_its_adapter(modal):
     site.put(site.record(run_id), state="ready")
     run = only(client)
     assert run["state"] == "saved" and {k: run["setup"][k] for k in adapter} == adapter
+
+
+def copy_of(drop=("file",), files=(), **changes):
+    """A shared copy with only what the service checks"""
+    manifest = {"format": FORMAT, "shared": True, "can": {"name": "Suppressor"}, "setup": {}} | changes
+    if "file" not in drop:
+        manifest["can"]["file"] = "can/plain.stl"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+        for name in files:
+            z.writestr(name, "x")
+    return out.getvalue()
+
+
+def copies_in(root):
+    return [p.name for p in (root / library.FOLDER).rglob("shared-*")]
+
+
+def test_a_shared_copy_opens_without_the_key_until_it_is_turned_off(modal):
+    client, root, _ = modal
+    run_id = client.put("/library/files", content=results()).json()["id"]
+    assert "share" not in only(client)
+    data = copy_of()
+    told = client.put(f"/library/{run_id}/share", content=data).json()
+    assert told["address"] == "https://testserver" and told["size"] == len(data) and only(client)["share"] == told
+    nobody = TestClient(client.app)
+    got = nobody.get(f"/shared/{told['token']}", headers={"origin": "https://example.com"})
+    assert got.status_code == 200 and got.content == data and got.headers["access-control-allow-origin"] == "*" and got.headers["cache-control"] == "no-store"
+    assert nobody.get("/library").status_code == 401 and nobody.get(f"/library/{run_id}/file").status_code == 401
+    assert client.get(f"/library/{run_id}/file").content == results()
+    assert nobody.put(f"/shared/{told['token']}", content=data).status_code == 405
+
+    assert client.delete(f"/library/{run_id}/share").status_code == 200
+    assert nobody.get(f"/shared/{told['token']}").status_code == 404 and "share" not in only(client) and not copies_in(root)
+    assert client.delete(f"/library/{run_id}/share").status_code == 200
+
+
+def test_sharing_again_ends_the_old_token(modal):
+    client, root, _ = modal
+    run_id = client.put("/library/files", content=results()).json()["id"]
+    old, new = (client.put(f"/library/{run_id}/share", content=copy_of(name=n)).json()["token"] for n in "ab")
+    assert old != new and client.get(f"/shared/{old}").status_code == 404 and client.get(f"/shared/{new}").content == copy_of(name="b") and len(copies_in(root)) == 1
+
+
+@pytest.mark.parametrize("end", [lambda c, i: c.delete(f"/library/{i}"), lambda c, _: c.put("/library/files", content=results())])
+def test_a_share_ends_with_its_run_or_its_file(modal, end):
+    client, root, _ = modal
+    run_id = client.put("/library/files", content=results()).json()["id"]
+    token = client.put(f"/library/{run_id}/share", content=copy_of()).json()["token"]
+    assert end(client, run_id).status_code == 200
+    assert client.get(f"/shared/{token}").status_code == 404 and not copies_in(root) and all("share" not in r for r in client.get("/library").json()["runs"])
+
+
+def test_only_a_copy_without_the_suppressor_can_be_shared(modal):
+    client, root, _ = modal
+    run_id = client.put("/library/files", content=results()).json()["id"]
+    for bad in (b"", results(), copy_of(drop=()), copy_of(shared=False), copy_of(shared="yes"), copy_of(files=["can/plain.STL"]), copy_of(setup={"mount_file": "mount/a.stl"})):
+        assert client.put(f"/library/{run_id}/share", content=bad).status_code == 400
+    assert "share" not in only(client) and not copies_in(root)
+    assert client.put("/library/0badcafe/share", content=copy_of()).status_code == 404
+    going = start(client).json()["id"]
+    assert client.put(f"/library/{going}/share", content=copy_of()).status_code == 404
+    # A copy can't take the place of the run it was made from.
+    kept = json.loads(zipfile.ZipFile(io.BytesIO(results())).read("manifest.json")) | {"shared": True}
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("manifest.json", json.dumps(kept))
+    assert client.put("/library/files", content=out.getvalue()).status_code == 400 and client.get(f"/library/{run_id}/file").content == results()
+
+
+def test_a_made_up_token_never_reaches_the_volume(modal, monkeypatch):
+    client, *_ = modal
+    nobody, asked = TestClient(client.app), []
+    monkeypatch.setattr(Volume, "reload", lambda self: asked.append(1))
+    for token in ("a", "*" * 43, "a" * 42, "a" * 44, "." * 43, "a" * 42 + "%0A", "..%2F..%2Frun.json"):
+        assert nobody.get(f"/shared/{token}").status_code == 404
+    assert not asked and nobody.get(f"/shared/{'a' * 43}").status_code == 404 and asked
 
 
 @pytest.mark.parametrize("mounts, name, built_in", [([], "Direct thread", True), (["My brake"], "My brake", False), (["One", "Two"], "One + Two", False)])

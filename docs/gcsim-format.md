@@ -39,6 +39,16 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 
 `gpu`, `wall_s` and `cost_usd` are `null` when the run doesn't record them.
 
+## Shared copies
+
+An app makes one to share a run without giving away the suppressor. The simulator stores it, serves it to whoever has its token and never makes one itself.
+
+- `shared` is `true` in the manifest, and missing in every other file.
+- There is no STL file, no `can.file`, no `setup.mount_file` and no `setup.mount_z_mm`. The simulator refuses a copy that has one.
+- `can` in `results/flow-can.json` has to be a coarser model. In a run's own file it is **the whole suppressor, only moved along z**, so leaving out the STL alone hides nothing.
+- `loops.can` follows that coarser model. `plane` shows where the metal is to within one cell, which can be as small as 0.125 mm, so make its cells larger too.
+- `run_id` is the copy's own, and `content_sha256` goes with it. Leave out anything a viewer doesn't need: file names, costs, the names in `solver` and its notes.
+
 ## `results/flow-can.json` and `results/flow-bare.json`
 
 ### `paths`: gas streamlines in 3D

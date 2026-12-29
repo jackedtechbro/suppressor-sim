@@ -74,6 +74,15 @@ Until step 3 the run stays on Modal and can be downloaded again. `ssim runs pull
 - **Bare runs stay cached on Modal**, because later can runs are paired with them. They are shared inputs, not results.
 - **Runs without a `run_id`** in `run.json`, from before this, are never deleted automatically.
 
+### Shared runs
+
+This is for runs started from an app. `PUT /library/<id>/share` stores a [shared copy](gcsim-format.md#shared-copies) in the run's folder on the volume and gives back a random token. `GET /shared/<token>` serves that copy without the key, and nothing else.
+
+- Nothing is shared until an app asks for it.
+- A share ends when the app turns it off, when the run is shared again or deleted, and when its results file is replaced. Copies people already downloaded stay with them.
+- Each download starts the small web container and counts toward the account's Modal bill. It never starts a GPU.
+- The address holds the Modal workspace's name. An app that wants to keep that private has to put something of its own in between.
+
 ### What a `.gcsim` takes from the run
 
 - **Front figure:** the probe `r150_front`, 150 mm ahead of the exit and 30 mm off the bullet's path. Runs from before it existed fall back to `r150_a0`, which the bullet flies through; `solver.front_probe` says which was used. The can run and its bare run both need the new probe, so bare runs from before it have to be run again once.

@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import zipfile
 from datetime import datetime, timezone
@@ -23,6 +24,8 @@ READINGS = "readings.json"
 FORMAT = "ssim/1"
 GOING = ("sending", "preparing", "queued", "running", "packing", "waiting", "ready")
 ID = r"[\w-][\w.-]{0,119}"
+# What secrets.token_urlsafe(32) gives. It names the shared copy's file, so it can't hold anything a path or a pattern reads.
+TOKEN = r"[A-Za-z0-9_-]{43}"
 MAX_FILE = 200 * 1024 * 1024
 # How long after its start a run may be missing from Modal's own records.
 LOST_S = 120
@@ -80,13 +83,17 @@ def _word(value) -> str:
     return value
 
 
+def _manifest(file) -> dict:
+    with zipfile.ZipFile(file) as z:
+        if z.getinfo("manifest.json").file_size > 4e6:
+            raise ValueError
+        return json.loads(z.read("manifest.json"))
+
+
 def facts(file) -> dict:
     """What the history shows of a results file, from its manifest. The app checks the rest when it opens the file."""
     try:
-        with zipfile.ZipFile(file) as z:
-            if z.getinfo("manifest.json").file_size > 4e6:
-                raise ValueError
-            m = json.loads(z.read("manifest.json"))
+        m = _manifest(file)
         can, bare, setup, mount = m["results"]["can"], m["results"]["bare"], m["setup"], m["setup"]["mount"]
         started = datetime.fromisoformat(m["started"].replace("Z", "+00:00"))
         if m["format"] != FORMAT or not re.fullmatch(ID, m["run_id"]) or _number(setup["barrel"]) is None:
@@ -111,11 +118,14 @@ def facts(file) -> dict:
 
 
 def keep(data: bytes) -> str:
-    """Adds a results file. The same run again replaces its file."""
+    """Adds a results file. The same run again replaces its file, and ends its share."""
     found = facts(io.BytesIO(data))
+    if _manifest(io.BytesIO(data)).get("shared"):
+        raise ValueError("This is a shared copy, which has no suppressor in it. Add the run's own file")
     was = get(found["id"])
     if was and was["state"] in GOING:
         raise ValueError("This run is still going")
+    _drop_copies(found["id"])
     place = folder(found["id"])
     place.mkdir(parents=True, exist_ok=True)
     fresh = place / (FILE + ".new")
@@ -149,6 +159,60 @@ def remove(run_id: str) -> None:
         site.forget(pending)
     _write(_root() / READINGS, [r for r in _readings() if r["run"] != run_id])
     shutil.rmtree(folder(run_id))
+
+
+# --- sharing ----------------------------------------------------------------------------------------------------------
+# A shared copy sits in its run's folder, so deleting the run takes it along. The run's record names the one token that opens it.
+
+def _copy(run_id: str, token: str) -> Path:
+    return folder(run_id) / f"shared-{token}.gcsim"
+
+
+def _drop_copies(run_id: str, but: Path | None = None) -> None:
+    for old in folder(run_id).glob("shared-*"):
+        if old != but:
+            old.unlink(missing_ok=True)
+
+
+def _checked_copy(data: bytes) -> None:
+    """Refuses a run's own file. Whether the model in a copy is coarse enough is up to the app that made it."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = z.namelist()
+        m = _manifest(io.BytesIO(data))
+        if m["format"] != FORMAT or m["shared"] is not True or "file" in m["can"] or "mount_file" in m["setup"] or any(n.lower().endswith(".stl") for n in names):
+            raise ValueError
+    except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile):
+        raise ValueError("This is not a shared copy of a run") from None
+
+
+def share(run_id: str, data: bytes, address: str) -> dict:
+    """Keeps the copy an app made for others and gives its token. Sharing again makes a new token and ends the old one."""
+    file(run_id)
+    _checked_copy(data)
+    token = secrets.token_urlsafe(32)
+    copy = _copy(run_id, token)
+    fresh = copy.with_suffix(".new")
+    fresh.write_bytes(data)
+    os.replace(fresh, copy)
+    told = {"token": token, "address": address, "at": round(datetime.now(timezone.utc).timestamp() * 1000), "size": len(data)}
+    put(need(run_id), share=told)
+    _drop_copies(run_id, but=copy)
+    return told
+
+
+def unshare(run_id: str) -> None:
+    put(need(run_id), share=None)
+    _drop_copies(run_id)
+
+
+def shared(token: str) -> Path:
+    """The copy a token opens, and nothing else"""
+    if re.fullmatch(TOKEN, token):
+        for copy in _root().glob(f"*/shared-{token}.gcsim"):
+            if ((get(copy.parent.name) or {}).get("share") or {}).get("token") == token:
+                return copy
+    raise LookupError("This run is no longer shared")
 
 
 # --- runs -------------------------------------------------------------------------------------------------------------

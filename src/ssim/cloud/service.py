@@ -1,4 +1,4 @@
-"""The run service: starts runs, reports on them and hands over their files. Every call needs its key.
+"""The run service: starts runs, reports on them and hands over their files. Every call needs its key, but for a run someone shared.
 
 home.py puts it up in a person's own Modal account.
 """
@@ -176,8 +176,26 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
                 return broke()
         return handle
 
+    async def shared(request):
+        """The one call without a key: a run's shared copy, for whoever has its token"""
+        token, gone = request.path_params["token"], answer({"error": "This run is no longer shared"}, 404)
+        # Before the lock and the volume, so that guesses don't hold up anyone's own calls.
+        if not re.fullmatch(library.TOKEN, token):
+            return gone
+
+        def run():
+            with lock:
+                volume.reload()
+                return FileResponse(copies.of(library.shared(token)), media_type="application/x-ssim", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        try:
+            return await run_in_threadpool(run)
+        except LookupError:
+            return gone
+        except Exception:
+            return broke()
+
     def received(limit, work):
-        """A call that brings a whole file"""
+        """A call that brings a whole file. `work` also gets the request, for the run and the address it was sent to."""
         async def handle(request):
             given = request.headers.get("authorization", "").removeprefix("Bearer ")
             if not key or not hmac.compare_digest(given.encode(), key.encode()):
@@ -191,11 +209,13 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
             def run():
                 with lock:
                     volume.reload()
-                    body = work(bytes(data))
+                    body = work(bytes(data), request)
                     volume.commit()
                     return answer(body)
             try:
                 return await run_in_threadpool(run)
+            except LookupError as error:
+                return answer({"error": str(error)}, 404)
             except ValueError as error:
                 return answer({"error": str(error)}, 400)
             except Exception:
@@ -220,7 +240,7 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         volume.commit()
         return answer(found)
 
-    def launched(data):
+    def launched(data, _):
         """One line of JSON that says what to do, then the can's STL, then the adapter's when the user uploaded one"""
         line, found, stl = data.partition(b"\n")
         try:
@@ -269,11 +289,17 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     def served(which, kind):
         return guarded(lambda run_id: FileResponse(copies.of(which(run_id)), media_type=kind, headers={"Cache-Control": "no-store"}))
 
+    def share(data, request):
+        # Modal only serves this over https, and the app reached it at the address others can use too.
+        return library.share(request.path_params["run_id"], data, f"https://{request.headers['host']}")
+
     kept = "/library/{run_id}"
     routes = [
+        Route("/shared/{token}", shared, methods=["GET"]),
+        Route(f"{kept}/share", received(library.MAX_FILE, share), methods=["PUT"]), Route(f"{kept}/share", guarded(saved(library.unshare)), methods=["DELETE"]),
         Route("/version", guarded(lambda _: answer(about))), Route("/library", guarded(listed)),
         Route("/library/runs", received(2 * MAX_STL + 65536, launched), methods=["POST"]),
-        Route("/library/files", received(library.MAX_FILE, lambda data: {"id": library.keep(data)}), methods=["PUT"]),
+        Route("/library/files", received(library.MAX_FILE, lambda data, _: {"id": library.keep(data)}), methods=["PUT"]),
         Route("/library/readings/{run_id:int}", guarded(saved(library.unread)), methods=["DELETE"]),
         Route(f"{kept}/file", served(library.file, "application/x-ssim")), Route(f"{kept}/can", served(lambda i: library.watched(i, library.CAN), "model/stl")),
         Route(f"{kept}/mount", served(lambda i: library.watched(i, library.MOUNT), "model/stl")),
@@ -281,6 +307,6 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         Route(f"{kept}/cancel", guarded(saved(stopped)), methods=["POST"]), Route(f"{kept}/resume", guarded(saved(resumed), True), methods=["POST"]),
         Route(f"{kept}/readings", guarded(saved(library.read), True), methods=["POST"]), Route(kept, guarded(saved(library.remove)), methods=["DELETE"]),
     ]
-    # Any page may call: without the key it gets nothing, and there are no cookies to borrow.
+    # Any page may call: without the key it gets nothing but a shared copy, and there are no cookies to borrow.
     cors = [Middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "PUT", "POST", "DELETE"], allow_headers=["authorization", "content-type"], max_age=86400)]
     return Starlette(middleware=cors, routes=routes)
