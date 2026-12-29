@@ -2,9 +2,7 @@
 
 **Nothing here has been checked against a measured suppressor.** These checks compare the solver with exact solutions, textbook formulas, published jet measurements and itself.
 
-`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 26 test cases pass on an NVIDIA H100 at `8b2b589`. The files of release v1.4.1 call that commit `da2b10d`, its name before the history was cleaned.
-
-**Outside air is newer than that and none of its tests have been run yet.** `dye` checks that it is conserved across levels and cut cells. `outside_air` checks what is drawn into a duct against exact flows. `records` now also checks that the dye changes nothing else and that a restart reproduces it.
+`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 29 test cases pass on an NVIDIA H100 at `b51efad`. The jets and the whole-suppressor checks were last run on `8b2b589`, before the solver followed outside air. Releases up to v1.8.0 use that one and call it `da2b10d`, its name before the history was cleaned. The tests both versions share give the same figures.
 
 A few checks needed a whole suppressor. **Those designs aren't published, so you can't repeat them here.** They are marked, and only what they say about the solver is given.
 
@@ -22,6 +20,17 @@ A few checks needed a whole suppressor. **Those designs aren't published, so you
 | Loose piston driven from rest to 146 m/s against the exact waves, 8 / 16 / 32 cells | speed -0.18% / -0.89% / -0.10%; the gas's lost energy is within 0.6% / 0.3% / 0.2% of the piston's gain |
 | Propellant gas at the start of a 9mm 147 gr run | 0.28920 g, against 0.28921 g from the barrel model. A start more than about 2% off is refused |
 | Stopped and resumed run | matches an unbroken one byte for byte |
+
+## Outside air
+
+| Test | Result |
+|---|---|
+| Closed box with cut cells and 3 levels | marked air is conserved to 1e-15, and its share stays between 0 and 1 to 4e-7 |
+| Air streaming through a duct against the exact amount | held 0.00%, drawn in -0.01% |
+| Air sucked into a duct with low pressure against the exact flow | held -0.08%, back in at the front +0.08%, drawn in at the back -0.24% |
+| The same run with other air marked | everything else is identical, byte for byte |
+
+These are straight ducts. No intake on a real suppressor has been checked.
 
 ## The gap around the bullet
 
