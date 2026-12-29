@@ -26,7 +26,7 @@ Solver::Totals Solver::totals () const
                 if (!msk[b](i,j,k)) { return {0, 0, 0, 0, 0, 0}; }
                 const Real w = v[b](i,j,k) * vol, mass = w * U[b](i,j,k,URHO);
                 return {mass, w * U[b](i,j,k,UE), w * U[b](i,j,k,UMZ), w * U[b](i,j,k,UY),
-                        zlo + (k + 0.5) * dx[2] > plane ? mass : Real(0), w * U[b](i,j,k,UA)};
+                        zlo + (k + Real(0.5)) * dx[2] > plane ? mass : Real(0), w * U[b](i,j,k,UA)};
             });
         t.mass += amrex::get<0>(sum); t.energy += amrex::get<1>(sum); t.mz += amrex::get<2>(sum);
         t.gas += amrex::get<3>(sum); t.above += amrex::get<4>(sum); t.air += amrex::get<5>(sum);
