@@ -15,6 +15,8 @@ The instant estimate (`ssim rom`) started from this project by **[Cameron Sutcli
 
 The solver is built on [AMReX](https://github.com/AMReX-Codes/amrex) 26.12 (BSD-3-Clause). Its notice is in [runner/licenses/AMReX.txt](runner/licenses/AMReX.txt). On a GPU it also uses NVIDIA's CUDA runtime libraries, under NVIDIA's own terms ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)).
 
+The Metal build for Apple GPUs is compiled with [AdaptiveCpp](https://github.com/AdaptiveCpp/AdaptiveCpp) (BSD-2-Clause) and needs its runtime to run. You install it yourself; none of it is in this repository. [solver/patches/amrex-adaptivecpp.patch](solver/patches/amrex-adaptivecpp.patch) changes AMReX for that build only, and contains lines of AMReX's code around ours.
+
 The Python and TypeScript packages it installs keep their own licences. They are listed in `pyproject.toml` and `rom/package.json`.
 
 ## Data
