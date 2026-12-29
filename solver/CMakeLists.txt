@@ -20,7 +20,7 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
 endif()
 
 set(AMReX_SPACEDIM 3)
-set(AMReX_PRECISION DOUBLE)
+set(AMReX_PRECISION DOUBLE CACHE STRING "DOUBLE, or SINGLE for a GPU without double precision")
 # The solver builds its own cut cells: AMReX's cannot move or hold several thin walls per cell.
 set(AMReX_EB OFF)
 set(AMReX_FORTRAN OFF)
