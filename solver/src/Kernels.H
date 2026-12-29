@@ -26,6 +26,7 @@ void cons_to_prim (amrex::Real const* U, amrex::Real* q, Eos const& eos,
     const amrex::Real ke = 0.5 * rho * (q[QU]*q[QU] + q[QV]*q[QV] + q[QW]*q[QW]);
     q[QK] = amrex::max(U[UK] / rho, amrex::Real(0));
     q[QEPS] = amrex::max(U[UEPS] / rho, amrex::Real(0));
+    q[QA] = amrex::min(amrex::max(U[UA] / rho, amrex::Real(0)), amrex::Real(1));
     q[QP] = amrex::max(eos.pressure(rho, U[UE] - ke - rho * q[QK], q[QY]), p_min);
 }
 
@@ -41,6 +42,7 @@ void prim_to_cons (amrex::Real const* q, amrex::Real* U, Eos const& eos) noexcep
     U[UY] = q[QRHO] * q[QY];
     U[UK] = q[QRHO] * q[QK];
     U[UEPS] = q[QRHO] * q[QEPS];
+    U[UA] = q[QRHO] * q[QA];
 }
 
 // HLLC with Einfeldt wave speeds, so the star states stay positive.
@@ -85,6 +87,7 @@ void hllc (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eo
         Us[UY] = fac * s[QY];
         Us[UK] = fac * s[QK];
         Us[UEPS] = fac * s[QEPS];
+        Us[UA] = fac * s[QA];
         for (int m = 0; m < NCONS; ++m) { F[m] += S * (Us[m] - U[m]); }
     }
 }

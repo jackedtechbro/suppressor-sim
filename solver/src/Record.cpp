@@ -6,6 +6,15 @@
 
 using namespace amrex;
 
+CanCells Solver::can_cells (int lev, Real z1) const
+{
+    if (!m_rec.can) { return {}; }
+    auto const& g = geom[lev];
+    const Real h = g.CellSize(2), lo = g.ProbLo(2);
+    return {int(std::ceil((m_rec.z0 - lo) / h - Real(1e-6))), int(std::floor((z1 - lo) / h + Real(1e-6))),
+            m_rec.r, g.ProbLo(0), g.ProbLo(1), g.CellSize(0)};
+}
+
 // Sets up the tables. On a restart they already exist, and read_checkpoint opens them.
 void Solver::open_records ()
 {
@@ -14,7 +23,7 @@ void Solver::open_records ()
     for (auto const& n : m_rec.names) { names += ",p_" + n; heat += ",q_" + n; }
     std::vector<std::pair<std::string, std::string>> want{
         {"exit.csv", "t_s,mdot_kg_s,momentum_N,enthalpy_W,area_m2,gas_mdot_kg_s"}};
-    if (m_rec.can) { want.push_back({"live.csv", "t_s,can_p_max_Pa,can_gas_kg,cap_T_K,can_force_N,can_heat_W,bullet_base_m"}); }
+    if (m_rec.can) { want.push_back({"live.csv", "t_s,can_p_max_Pa,can_gas_kg,cap_T_K,can_force_N,can_heat_W,bullet_base_m,can_outside_air_kg,front_outside_air_kg_s"}); }
     if (!m_rec.names.empty()) {
         want.push_back({"chambers.csv", "t_s" + names});
         want.push_back({"heat.csv", "t_s" + heat});
@@ -34,8 +43,8 @@ void Solver::open_records ()
 void Solver::write_records (Real dt)
 {
     // Sums: mass flow, momentum, enthalpy, area, gas flow and flow times temperature through the exit plane; force, heat and
-    // gas for the can; then pressure times volume, volume and heat for each chamber.
-    enum { MDOT, MOMENTUM, ENTHALPY, AREA, GAS_FLOW, FLOW_T, FORCE, HEAT, GAS, CHAMBERS };
+    // gas for the can; outside air in the can behind record.front and its flow through there; then pressure times volume, volume and heat for each chamber.
+    enum { MDOT, MOMENTUM, ENTHALPY, AREA, GAS_FLOW, FLOW_T, FORCE, HEAT, GAS, AIR, AIR_FLOW, CHAMBERS };
     const int nc = int(m_rec.names.size());
     std::vector<double> zero(CHAMBERS + 3 * nc, 0.0);
     auto sums = to_device(zero);
@@ -58,6 +67,7 @@ void Solver::write_records (Real dt)
         auto index = [&] (Real x, int d) { return int(std::floor((x - plo[d]) / dx[d])); };
         const Box tube(IntVect(index(-reach, 0), index(-reach, 1), index(z0, 2)), IntVect(index(reach, 0), index(reach, 1), index(z1, 2)));
         const int kp = index(plane, 2);
+        const CanCells held = can_cells(lev, m_rec.front);
         ReduceOps<ReduceOpMax> ops;
         ReduceData<Real> most(ops);
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
@@ -87,6 +97,15 @@ void Solver::write_records (Real dt)
                     HostDevice::Atomic::Add(&sum[FLOW_T], flow * T);
                 });
             }
+            // The last step's own fluxes through the front faces of the cells weighed below, so the two add up. Rearward is negative.
+            Box front = mfi.validbox();
+            if (can && held.k1 >= front.smallEnd(2) && held.k1 <= front.bigEnd(2)) {
+                front.setRange(2, held.k1);
+                auto const& f = L.flux[2][mfi].const_array();
+                ParallelFor(front, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                    if (msk(i,j,k) && held.within(i, j)) { HostDevice::Atomic::Add(&sum[AIR_FLOW], f(i,j,k,UA) * face); }
+                });
+            }
             const Box bx = mfi.validbox() & tube;
             if (!can || bx.isEmpty()) { continue; }
             const bool cut = L.cut[mfi];
@@ -101,6 +120,7 @@ void Solver::write_records (Real dt)
                 int c = -1;
                 for (int n = 0; n < nc; ++n) { if (z >= edge[n] && z < edge[n+1]) { c = n; } }
                 const bool within = inside(i, j);
+                if (held(i, j, k)) { HostDevice::Atomic::Add(&sum[AIR], u[UA] * cell * v(i,j,k)); }
                 if (within) {
                     HostDevice::Atomic::Add(&sum[GAS], u[UY] * cell * v(i,j,k));
                     const Real x = plo[0] + (i + Real(0.5)) * dx[0], y = plo[1] + (j + Real(0.5)) * dx[1];
@@ -134,7 +154,7 @@ void Solver::write_records (Real dt)
         if (name == "exit.csv") { for (int m = MDOT; m <= GAS_FLOW; ++m) { f << ',' << s[m]; } }
         else if (name == "live.csv") {
             f << ',' << top << ',' << s[GAS] << ',' << (s[MDOT] > 0 ? s[FLOW_T] / s[MDOT] : m_T0) << ',' << s[FORCE] << ',' << s[HEAT] << ','
-              << (m_bullet.active ? m_bullet.base(m_time) : 0.0);
+              << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << s[AIR] << ',' << s[AIR_FLOW];
         }
         else if (name == "chambers.csv") { for (int c = 0; c < nc; ++c) { f << ',' << s[CHAMBERS + 3*c] / std::max(s[CHAMBERS + 3*c + 1], 1e-30); } }
         else { for (int c = 0; c < nc; ++c) { f << ',' << s[CHAMBERS + 3*c + 2]; } }

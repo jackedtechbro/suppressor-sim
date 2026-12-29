@@ -4,6 +4,7 @@
 #include <AMReX_Print.H>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 
 using namespace amrex;
@@ -19,16 +20,16 @@ Solver::Totals Solver::totals () const
         auto const& U = L.U.const_arrays();
         auto const& v = L.V1.const_arrays();
         auto const& msk = L.mask.const_arrays();
-        const auto sum = ParReduce(TypeList<ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum>{},
-                                   TypeList<Real, Real, Real, Real, Real>{}, L.U, IntVect(0),
-            [=] AMREX_GPU_DEVICE (int b, int i, int j, int k) -> GpuTuple<Real, Real, Real, Real, Real> {
-                if (!msk[b](i,j,k)) { return {0, 0, 0, 0, 0}; }
+        const auto sum = ParReduce(TypeList<ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum, ReduceOpSum>{},
+                                   TypeList<Real, Real, Real, Real, Real, Real>{}, L.U, IntVect(0),
+            [=] AMREX_GPU_DEVICE (int b, int i, int j, int k) -> GpuTuple<Real, Real, Real, Real, Real, Real> {
+                if (!msk[b](i,j,k)) { return {0, 0, 0, 0, 0, 0}; }
                 const Real w = v[b](i,j,k) * vol, mass = w * U[b](i,j,k,URHO);
                 return {mass, w * U[b](i,j,k,UE), w * U[b](i,j,k,UMZ), w * U[b](i,j,k,UY),
-                        zlo + (k + 0.5) * dx[2] > plane ? mass : Real(0)};
+                        zlo + (k + 0.5) * dx[2] > plane ? mass : Real(0), w * U[b](i,j,k,UA)};
             });
         t.mass += amrex::get<0>(sum); t.energy += amrex::get<1>(sum); t.mz += amrex::get<2>(sum);
-        t.gas += amrex::get<3>(sum); t.above += amrex::get<4>(sum);
+        t.gas += amrex::get<3>(sum); t.above += amrex::get<4>(sum); t.air += amrex::get<5>(sum);
     }
     return t;
 }
@@ -213,12 +214,12 @@ void Solver::write_diag (Real dt)
                 << (m_bullet.active ? m_bullet.base(m_time) : 0.0) << ',' << m_fixes << ','
                 << plane_flow() << ',' << (m_bullet.active ? m_bullet.speed(m_time) : 0.0) << ',' << (dt > 0 ? m_impulse / dt : 0.0);
     if (m_wall.on) { for (double v : wall_loads(dt)) { m_diag_file << ',' << v; } }
-    m_diag_file << std::endl;
+    m_diag_file << ',' << t.air << std::endl;
     m_probe_file.flush();
 }
 
-// Mid-plane (y just above 0) of every level: int32 lev,ilo,ihi,klo,khi, then float32 V,p,T,rho,u,w,Y with i fastest.
-// With wall friction on there is an eighth value, v, the swirl through the plane.
+// Mid-plane (y just above 0) of every level: int32 lev,ilo,ihi,klo,khi, then float32 V,p,T,rho,u,w,Y,v,A with i fastest.
+// v, the swirl through the plane, is NaN without wall friction, so nine values always mean the same. A isn't clamped, so overshoot would show.
 void Solver::write_slice ()
 {
     std::ostringstream name;
@@ -228,7 +229,8 @@ void Solver::write_slice ()
     f.write(reinterpret_cast<char const*>(head), sizeof(head));
     const Eos eos = m_eos;
     const Real rmin = m_rho_min, pmin = m_p_min;
-    const int nv = m_wall.on ? 8 : 7;
+    constexpr int nv = 9;
+    const bool swirl = m_wall.on;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto const& L = m_lev[lev];
         const int j = geom[lev].CellIndex(RealVect(geom[lev].ProbLo(0), 1e-9, geom[lev].ProbLo(2)).begin())[1];
@@ -249,7 +251,8 @@ void Solver::write_slice ()
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = U(i,jj,k,m); }
                 cons_to_prim(u, q, eos, rmin, pmin);
-                const Real vals[8] = {v(i,jj,k), q[QP], eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY], q[QV]};
+                const Real vals[nv] = {v(i,jj,k), q[QP], eos.temperature(q[QRHO], q[QP], q[QY]), q[QRHO], q[QU], q[QW], q[QY],
+                                       swirl ? q[QV] : std::numeric_limits<Real>::quiet_NaN(), u[UA] / q[QRHO]};
                 for (int m = 0; m < nv; ++m) { d(i,jj,k,m) = float(vals[m]); }
             });
             Gpu::streamSynchronize();

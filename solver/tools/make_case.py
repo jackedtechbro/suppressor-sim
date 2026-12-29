@@ -189,7 +189,8 @@ def main():
     if a.record:
         p |= {f"surface.{k}": v for k, v in sound.items()} | {"record.on": 1}
         if has_can:
-            p |= {"record.rear": rear + 0.002, "record.radius": g["od_mm"] / 2e3 - 0.0005}
+            # Outside air is weighed up to 10 mm behind the front face: FRONT_MM in src/ssim/results/flow.py.
+            p |= {"record.rear": rear + 0.002, "record.radius": g["od_mm"] / 2e3 - 0.0005, "record.front": exit_z - 0.010}
             chambers = g.get("chambers") or []
             if chambers:
                 p["record.chambers"] = [c["id"] for c in chambers]

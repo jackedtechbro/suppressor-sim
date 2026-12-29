@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "solver/tools")]
+from slices import read_slice  # noqa: E402
 from ssim.geometry import plain  # noqa: E402
 
 TMP = tempfile.TemporaryDirectory()
@@ -36,6 +37,14 @@ CASES = {
 }
 
 
+def contents(path):
+    if not path.name.startswith("slice_"):
+        return path.read_bytes()
+    # Only the values every version writes, so builds from before and after a new one can be compared.
+    t, base, boxes = read_slice(path)
+    return b"".join([t.tobytes(), base.tobytes(), *(b[k].tobytes() for b in boxes for k in ("V", "p", "T", "rho", "u", "w", "Y"))])
+
+
 def fingerprint(item):
     name, args = item
     with tempfile.TemporaryDirectory() as tmp:
@@ -44,7 +53,7 @@ def fingerprint(item):
             return f"{name}: " + (r.stdout + r.stderr)[-900:]
         # diag.csv holds sums whose last digits depend on the thread count, so it isn't hashed.
         files = sorted(f for f in Path(tmp).iterdir() if f.suffix == ".bin" or f.name == "probes.csv")
-        h = hashlib.sha256(b"".join(f.read_bytes() for f in files)).hexdigest()[:16]
+        h = hashlib.sha256(b"".join(map(contents, files))).hexdigest()[:16]
         return f"{name} {len(files)} files {h} " + (Path(tmp) / "probes.csv").read_text().splitlines()[-1][:70]
 
 

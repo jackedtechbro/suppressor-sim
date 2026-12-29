@@ -14,6 +14,7 @@
 - **Friction and heat:** `wall.friction=1` applies the law of the wall for smooth walls to the barrel, can and bullet. `wall.temperature` sets how hot the walls are; 0 means they take no heat. Wall temperature stays constant, which suits a single shot.
 - **Spin:** the bullet turns at `2 pi v / twist` from the hand-off and drags gas with it. After the muzzle its spin stays constant.
 - **Rifling:** `rifling.on=1` makes the bore wall drag on gas that crosses the grooves, using Nikuradse's rough-wall law with the groove depth as the roughness. That is an estimate, not a fit to rifled barrels. The grooves themselves are too shallow for the cells.
+- **Outside air:** one more value per cell, `A`, is the mass share of air that began outside the can. It moves and mixes like the propellant share and nothing else depends on it. At the start it is 1 in the outside air and 0 in the barrel and in the can, which is everything from `record.rear` to `run.plane_z` within `record.radius`. Without `record.rear` nothing counts as the can. Gas from an `init` region or an inflow has 0 unless it sets `A`, such as `init.<name>.A = 1`.
 - **Refinement:** fixed zones and one time step for all levels. Fluxes and areas at a level boundary come from the fine side.
 - **Outer boundary:** `ambient` uses still outside air as the neighbour state. By linear theory a weak wave meeting it head-on passes out, and one at 45 degrees sends back about 17% of its pressure. No test with a larger domain has checked this.
 
@@ -51,19 +52,19 @@ Useful options: `--fine-level` sets the cell size in the bore and can, `--core-l
 
 For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the finer of the two grids in the grid study (21 to 24 M cells). Two grids 1.33 times apart show the answer moves little; they don't prove it has converged. The defaults are too coarse there.
 
-A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint. The last whole checkpoint stays until a new one is complete, so a crash or a full disk can't cost both. A file that can't be written stops the run.
+A checkpoint is written to `<run.out>/checkpoint` every 10 minutes (`run.checkpoint_wall_s`) and when a run stops early. Add `run.restart=1` to continue from it; the result is identical to an unbroken run. A finished run deletes its checkpoint. The last whole checkpoint stays until a new one is complete, so a crash or a full disk can't cost both. A checkpoint from a solver version with fewer values per cell is refused. A file that can't be written stops the run.
 
 Results go to the folder in `run.out`:
 
 | File | Content |
 |---|---|
 | `probes.csv` | Pressure and temperature at each probe, every step |
-| `diag.csv` | Mass, energy, extremes, bullet position, speed and push, flow through `run.plane_z` |
-| `slice_*.bin` | Mid-plane fields at full resolution: 7 values per cell, or 8 with friction on (the 8th is swirl, m/s) |
+| `diag.csv` | Mass, energy, extremes, bullet position, speed and push, flow through `run.plane_z`, outside air in the whole domain |
+| `slice_*.bin` | Mid-plane fields at full resolution, 9 values per cell. The 8th is swirl in m/s, NaN without friction, and the 9th is the share of outside air. Older files have the first 7, or 8 with friction |
 | `field_*.bin` | Velocity and pressure in 3D over the can region, 16-bit |
 | `wide_*.bin` | The same at the same times, over a larger box with coarser cells, for the plume. Only with `field.wide_box` and `field.wide_level` |
 | `surface.bin` | Pressure and velocity on a closed cylinder around the can, every 5 us, for working out sound farther away. Layout: top of `src/Surface.cpp` |
-| `live.csv` | Every 5 us: peak pressure and propellant mass in the can, gas temperature at the exit, force on the can, heat into it, bullet position |
+| `live.csv` | Every 5 us: peak pressure and propellant mass in the can, gas temperature at the exit, force on the can, heat into it, bullet position, outside air in the can behind `record.front` (kg) and its flow forward through that plane (kg/s, minus is rearward). `make_case.py` puts the plane 10 mm behind the front face, and it is `run.plane_z` if not set. What the two are for: [Outside air](../docs/gcsim-format.md#outside-air) |
 | `exit.csv` | Mass, momentum and energy flow through the exit |
 | `chambers.csv`, `heat.csv` | Pressure in each chamber (average within 2 mm of its probe point) and heat flow into its walls |
 | `wall_heat.csv` | Heat taken by each 1 mm ring of wall, in J, so far |
@@ -77,6 +78,6 @@ The log says what set each time step: the place, its cell size, and the step the
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart` and `records`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart`, `records`, `dye` and `outside_air`.
 
 `python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `uv run python solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

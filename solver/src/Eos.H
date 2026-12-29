@@ -4,9 +4,10 @@
 #include <AMReX_GpuQualifiers.H>
 #include <cmath>
 
-enum Cons { URHO = 0, UMX, UMY, UMZ, UE, UY, UK, UEPS };
-enum Prim { QRHO = 0, QU, QV, QW, QP, QY, QK, QEPS };
-inline constexpr int NCONS = 8, NPRIM = 8;
+// A is the mass fraction of air that began outside the can. It rides along and nothing else may depend on it.
+enum Cons { URHO = 0, UMX, UMY, UMZ, UE, UY, UK, UEPS, UA };
+enum Prim { QRHO = 0, QU, QV, QW, QP, QY, QK, QEPS, QA };
+inline constexpr int NCONS = 9, NPRIM = 9;
 
 // Air (ideal) mixed with propellant gas (Noble-Abel); Y is the propellant mass fraction.
 struct Eos {

@@ -47,7 +47,7 @@ Measured on an H100, 9mm 147 gr, 16 in barrel, 7.5 ms, 1 mm cells in the can, 9 
 | A baffled can | 30 min, $2.37 | 45 min, $3.58 |
 | A flow-through can | 86 min, $6.78 | 139 min, $11.01 |
 
-The H100 does 2.0 to 2.9e8 cell-steps/s and the 80 GB A100 about 2.0e8, for about the same cost per run. Modal's own figure is about 3% higher. Use these settings, the same for the can and its bare run:
+The H100 does 2.0 to 2.9e8 cell-steps/s and the 80 GB A100 about 2.0e8, for about the same cost per run. Modal's own figure is about 3% higher. All of this was measured before the solver followed outside air, which takes a ninth value per cell. Expect somewhat more time and GPU memory; how much hasn't been measured. Use these settings, the same for the can and its bare run:
 
 ```sh
 ssim run --modal runs/my-can --name my-run --max-hours 2.5 --set amr.max_grid_iterations=100 -- \

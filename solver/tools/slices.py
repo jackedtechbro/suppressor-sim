@@ -3,13 +3,13 @@ from pathlib import Path
 
 import numpy as np
 
-# v, the swirl through the plane, is there when the run had wall friction.
-FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v")
+# v, the swirl through the plane, needs wall friction: 9 values hold NaN there without it. Older files have 8 values, or 7 without v.
+FIELDS = ("V", "p", "T", "rho", "u", "w", "Y", "v", "A")
 
 
 def _columns(data):
-    """7 or 8 values per cell, whichever makes the boxes end exactly at the end of the file."""
-    for nv in (8, 7):
+    """7, 8 or 9 values per cell, whichever makes the boxes end exactly at the end of the file."""
+    for nv in (9, 8, 7):
         off = 16
         while off + 20 <= len(data):
             _, i0, i1, k0, k1 = (int(v) for v in np.frombuffer(data, "<i4", 5, off))

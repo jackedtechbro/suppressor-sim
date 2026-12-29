@@ -9,7 +9,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-from slices import axis_line, read_field, read_slice  # noqa: E402
+from slices import FIELDS, axis_line, read_field, read_slice  # noqa: E402
 
 EXE = HERE.parent / "build" / "ssim_solver"
 OUT = HERE.parent / "runs" / "tests"
@@ -221,8 +221,18 @@ def test_records():
     whole, d = run("records_whole", **args)
     run("records_parts", **args, run__max_step=100)
     parts, _ = run("records_parts", **args, run__restart=1)
-    files = ["surface.bin", "exit.csv", "live.csv", "chambers.csv", "heat.csv"]
+    files = ["surface.bin", "exit.csv", "live.csv", "chambers.csv", "heat.csv", last_slice(whole).name]
     differ = [f for f in files if (whole / f).read_bytes() != (parts / f).read_bytes()]
+    # The shot's gas dyed as outside air too: only the dye may change.
+    dyed, e = run("records_dyed", **args, init__a__A=1)
+    dye = ("can_outside_air_kg", "front_outside_air_kg_s")
+    lives = [table(o / "live.csv") for o in (whole, dyed)]
+    moved = [f for f in ("probes.csv", "surface.bin", "exit.csv", "chambers.csv", "heat.csv", "wall_heat.csv") if (whole / f).read_bytes() != (dyed / f).read_bytes()]
+    moved += [k for k in lives[0] if k not in dye and not np.array_equal(lives[0][k], lives[1][k])]
+    moved += [k for k in d if k != "outside_air_kg" and not np.array_equal(d[k], e[k])]
+    moved += [k for a, b in zip(*(read_slice(last_slice(o))[2] for o in (whole, dyed))) for k in FIELDS if k != "A" and not np.array_equal(a[k], b[k])]
+    more = lives[1][dye[0]][-1] - lives[0][dye[0]][-1]
+    check("What is dyed as outside air changes nothing else", not moved and more > 0, "%.1e kg more dye in the tube, different besides: %s" % (more, moved or "nothing"))
     bins, again = table(whole / "wall_heat.csv"), table(parts / "wall_heat.csv")
     heat = bins["energy_J"].sum()
     dt = np.diff(d["t_s"], prepend=0)
@@ -248,6 +258,54 @@ def test_records():
           "wall heat %.3f J in bins, %.3f J from the log, gas lost %.3f J (with the bullet's work); wall area %+.1f%%; chambers off the probes %.1f%%; "
           "surface off the probe by %.1f%% of the peak on average, area %+.4f%%; different after a restart: %s; peak heat %.0f W" % (
               heat, seen, lost, 100 * (bins["area_m2"].sum() / area - 1), 100 * room, 100 * sound, 100 * size, differ or "nothing", q["q_one"].max()))
+
+
+def test_dye():
+    """The dye that marks outside air: none is lost or made between levels and cut cells, and air that is all dyed stays so."""
+    args = dict(amr__max_level=2, refine__zones=["a", "b"], refine__a__sphere=[0, 0, 0, 0.07], refine__a__level=1,
+                refine__b__box=[-0.03, -0.03, -0.05, 0.03, 0.02, 0.05], refine__b__level=2, turb__model="ke", wall__friction=1)
+    out, d = sphere_case(32, "dye", **args)
+    share = np.concatenate([b["A"][b["V"] > 0] for b in read_slice(last_slice(out))[2]])
+    drift = np.ptp(d["outside_air_kg"]) / d["outside_air_kg"][0]
+    _, e = sphere_case(32, "dye_all", **args, init__b__A=1)
+    whole = np.abs(e["outside_air_kg"] / e["mass_kg"] - 1).max()
+    check("Outside air is conserved and stays between none and all", drift < 1e-11 and whole < 1e-11 and share.min() > -1e-3 and share.max() < 1.001 and share.min() < 0.5,
+          "drift %.1e, all dyed off by %.1e, share on the mid-plane %.2e to 1%+.1e" % (drift, whole, share.min(), share.max() - 1))
+
+
+def test_outside_air():
+    """Air drawn into a straight duct at known rates: the recorder's balance gives what came in at the back, not at the front."""
+    side, rear, front, p0, T0 = 0.004, 0.016, 0.048, 101325.0, 300.0
+    rho0, area = p0 / R / T0, side**2
+    # No walls, so no friction, and the finer cells span the front plane.
+    duct = dict(amr__n_cell=[8, 8, 128], amr__max_level=1, geometry__prob_lo=[-side / 2, -side / 2, 0], geometry__prob_hi=[side / 2, side / 2, 0.064],
+                geometry__is_periodic=[0, 0, 0], bc__hi=["wall", "wall", "outflow"], refine__zones="z", refine__z__box=[-1, -1, 0.040, 1, 1, 0.056],
+                refine__z__level=1, wall__friction=1, run__plane_z=front, record__on=1, record__dt=2e-6, record__rear=rear, record__radius=0.003,
+                gas__p_ambient=p0, gas__T_ambient=T0)
+
+    def balance(out):
+        live = table(out / "live.csv")
+        t, flow, held = live["t_s"], live["front_outside_air_kg_s"], live["can_outside_air_kg"]
+        return t[-1], held[-1], np.trapezoid(np.r_[0, flow], np.r_[0, t])
+
+    # A steady stream sweeps through, long enough to leave at the front again.
+    w = 100.0
+    out, _ = run("air_through", **duct, bc__lo=["wall", "wall", "inflow"], inflow__p=p0, inflow__T=T0, inflow__w=w, inflow__A=1, inflow__radius=1,
+                 init__regions=["all", "can"], init__all__box=[-1, -1, -1, 1, 1, 1], init__all__w=w, init__all__A=1,
+                 init__can__box=[-1, -1, rear, 1, 1, front], init__can__w=w, run__stop_time=6e-4)
+    t, held, left = balance(out)
+    through = held / (rho0 * area * (front - rear)) - 1, (held + left) / (rho0 * area * w * t) - 1
+    # Low pressure inside draws in the same at both ends, until the waves get back there.
+    low = (0.5 * rho0, 0.0, 0.5 * p0)
+    out, _ = run("air_sucked", **duct, bc__lo=["wall", "wall", "ambient"], init__regions="can", init__can__box=[-1, -1, rear, 1, 1, front],
+                 init__can__p=low[2], init__can__T=T0, run__stop_time=7e-5)
+    t, held, left = balance(out)
+    rho, u, _ = (v[0] for v in exact_riemann((rho0, 0.0, p0), low, np.zeros(1)))
+    want = rho * u * area * t
+    sucked = held / want / 2 - 1, -left / want - 1, (held + left) / want - 1
+    check("Outside air drawn into a duct against exact flows", max(map(abs, through)) < 0.02 and max(map(abs, sucked)) < 0.03,
+          "stream: held %+.2f%%, drawn in %+.2f%%; low pressure: held %+.2f%%, back in at the front %+.2f%%, drawn in at the back %+.2f%%"
+          % tuple(100 * v for v in (*through, *sucked)))
 
 
 def test_nose_crossing():

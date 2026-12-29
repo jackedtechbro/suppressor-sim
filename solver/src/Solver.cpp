@@ -55,6 +55,7 @@ void add_mixing (Array4<Real const> const& q, Array4<Real const> const& t, IntVe
     const Real a = mu / dx, fk = a / turb.sigma_k * (q(ir,QK) - q(il,QK));
     f[UE] -= work + a / turb.prandtl * (t(ir,10) - t(il,10)) + fk;
     f[UY] -= a / turb.schmidt * (q(ir,QY) - q(il,QY));
+    f[UA] -= a / turb.schmidt * (q(ir,QA) - q(il,QA));
     f[UK] -= fk;
     f[UEPS] -= a / turb.sigma_e * (q(ir,QEPS) - q(il,QEPS));
 }
@@ -132,11 +133,11 @@ void check_keys ()
         {"solid", {"stl", "stl_scale", "tubes", "spheres"}},
         {"wall", {"friction", "viscosity", "temperature"}},
         {"rifling", {"on", "twist", "depth", "radius", "z0", "z1"}},
-        {"record", {"on", "dt", "radius", "rear", "chambers", "edges"}},
+        {"record", {"on", "dt", "radius", "rear", "front", "chambers", "edges"}},
         {"surface", {"radius", "z0", "z1", "spacing", "dt"}},
         {"bullet", {"handoff", "muzzle_z", "outline_s", "outline_r", "t", "z", "v", "spin_rad_per_s", "mass", "free", "spin"}},
         {"turb", {"model", "c_mu", "c1", "c2", "prandtl", "schmidt", "sarkar", "a1", "hot", "k0", "nut0", "intensity", "length", "widest"}},
-        {"inflow", {"p", "T", "Y", "w", "radius"}},
+        {"inflow", {"p", "T", "Y", "A", "w", "radius"}},
         {"refine", {"zones", "drop_z"}},
         {"init", {"regions"}},
     };
@@ -144,7 +145,7 @@ void check_keys ()
     const std::map<std::string, Names> named{
         {"record", {"at"}},
         {"refine", {"box", "cyl", "sphere", "level", "until_exit"}},
-        {"init", {"box", "cyl", "sphere", "p", "T", "rho", "Y", "u", "v", "w", "w0", "w1"}},
+        {"init", {"box", "cyl", "sphere", "p", "T", "rho", "Y", "A", "u", "v", "w", "w0", "w1"}},
     };
     Names shapes;
     for (char const* list : {"tubes", "spheres"}) {
@@ -276,6 +277,9 @@ Solver::Solver ()
         pp.query("dt", m_rec.dt);
         pp.query("radius", m_rec.r);
         m_rec.can = pp.query("rear", m_rec.z0);
+        m_rec.front = m_plane_z;
+        pp.query("front", m_rec.front);
+        if (m_rec.can && !(m_rec.front > m_rec.z0 && m_rec.front <= m_plane_z)) { amrex::Abort("record.front must lie between record.rear and run.plane_z"); }
         pp.queryarr("chambers", m_rec.names);
         pp.queryarr("edges", m_rec.edges);
         if (!m_rec.names.empty() && m_rec.edges.size() != m_rec.names.size() + 1) { amrex::Abort("record.edges needs one more value than record.chambers"); }
@@ -336,7 +340,7 @@ Solver::Solver ()
         pp.query("length", m_turb.length);
         pp.query("widest", m_turb.widest);
     }
-    Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0, 0, 0};
+    Real q[NPRIM] = {m_eos.rho_pT(m_p0, m_T0, m_Y0), 0, 0, 0, m_p0, m_Y0, 0, 0, 1 - m_Y0};
     m_turb.seed(q);
     prim_to_cons(q, m_amb.data(), m_eos);
     {
@@ -345,6 +349,8 @@ Solver::Solver ()
         pp.query("p", q[QP]);
         pp.query("T", T);
         pp.query("Y", q[QY]);
+        q[QA] = 0;
+        pp.query("A", q[QA]);
         pp.query("w", q[QW]);
         pp.query("radius", m_inflow_r);
         q[QRHO] = m_eos.rho_pT(q[QP], T, q[QY]);
@@ -370,9 +376,11 @@ Solver::Solver ()
         pp.queryarr("regions", names);
         for (auto const& n : names) {
             ParmParse r("init." + n);
-            Region g{Shape::parse("init." + n), m_p0, 0, 0, 0, 0, 0, m_Y0};
+            // Gas put there on purpose is the shot's, not outside air, unless the region says so.
+            Region g{Shape::parse("init." + n), m_p0, 0, 0, 0, 0, 0, m_Y0, 0};
             r.query("p", g.p);
             r.query("Y", g.Y);
+            r.query("A", g.A);
             Real T = m_T0;
             r.query("T", T);
             if (!r.query("rho", g.rho)) { g.rho = m_eos.rho_pT(g.p, T, g.Y); }
@@ -591,7 +599,7 @@ void Solver::init ()
         m_probe_file << "\n";
         m_diag_file.open(m_out + "/diag.csv");
         m_diag_file << "step,t_s,dt_s,mass_kg,energy_J,mz_Ns,gas_kg,mass_above_plane_kg,p_max_Pa,p_min_Pa,rho_min,T_max_K,speed_max,bullet_base_m,fixes,plane_flow_kg_per_s,bullet_speed_m_per_s,bullet_push_N"
-                    << (m_wall.on ? ",bullet_friction_N,bullet_torque_Nm,wall_friction_N,bullet_heat_W,wall_heat_W\n" : "\n");
+                    << (m_wall.on ? ",bullet_friction_N,bullet_torque_Nm,wall_friction_N,bullet_heat_W,wall_heat_W" : "") << ",outside_air_kg\n";
     }
 
     build_surface();
@@ -692,6 +700,7 @@ void Solver::init_state ()
         auto const plo = geom[lev].ProbLoArray();
         // Cut cells on the bore wall can have their centre outside the bore.
         const double rb = widest + 0.87 * dx[0];
+        const CanCells can = can_cells(lev, m_plane_z);
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
             auto const& U = L.U[mfi].array();
             auto const& V = L.V1[mfi].const_array();
@@ -699,26 +708,28 @@ void Solver::init_state ()
                 if (V(i,j,k) <= 0) { return; }
                 const Real x = plo[0] + (i + 0.5) * dx[0], y = plo[1] + (j + 0.5) * dx[1], z = plo[2] + (k + 0.5) * dx[2];
                 Real q[NPRIM];
-                bool set = false;
+                bool set = false, dyed = !can(i, j, k);
                 for (int n = 0; n < nregion; ++n) {
                     auto const& g = region[n];
                     if (!g.shape.contains(x, y, z)) { continue; }
                     Real w = g.w0;
                     if (g.w1 != g.w0) { w += (g.w1 - g.w0) * (z - g.shape.v[1]) / (g.shape.v[2] - g.shape.v[1]); }
-                    const Real s[NPRIM] = {g.rho, g.u, g.v, w, g.p, g.Y, 0, 0};
+                    const Real s[NPRIM] = {g.rho, g.u, g.v, w, g.p, g.Y, 0, 0, g.A};
                     for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                     set = true;
                 }
                 if (handoff && std::hypot(x, y) < rb) {
                     const double xm = z - muzzle;
+                    // Air in the barrel didn't begin outside, whether or not the hand-off says how it moves.
+                    dyed = dyed && !(xm > breech && xm < 0);
                     if (xm > breech && xm < front) {
                         const double p = behind.at(behind.p, xm), T = behind.at(behind.T, xm);
-                        const Real s[NPRIM] = {eos.rho_pT(p, T, 1), 0, 0, behind.at(behind.u, xm), p, 1, 0, 0};
+                        const Real s[NPRIM] = {eos.rho_pT(p, T, 1), 0, 0, behind.at(behind.u, xm), p, 1, 0, 0, 0};
                         for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                         set = true;
                     } else if (ahead.n > 0 && xm > base && xm < 0) {
                         const double p = ahead.at(ahead.p, xm), T = ahead.at(ahead.T, xm);
-                        const Real s[NPRIM] = {eos.rho_pT(p, T, 0), 0, 0, ahead.at(ahead.u, xm), p, 0, 0, 0};
+                        const Real s[NPRIM] = {eos.rho_pT(p, T, 0), 0, 0, ahead.at(ahead.u, xm), p, 0, 0, 0, 0};
                         for (int m = 0; m < NPRIM; ++m) { q[m] = s[m]; }
                         set = true;
                     }
@@ -729,6 +740,7 @@ void Solver::init_state ()
                     prim_to_cons(q, u, eos);
                     for (int m = 0; m < NCONS; ++m) { U(i,j,k,m) = u[m]; }
                 }
+                else if (!dyed) { U(i,j,k,UA) = 0; }
             });
         }
     }
@@ -887,6 +899,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                                 && h[QP] - 0.5 * std::abs(g[d][QP]) > 0.1 * c[QP];
                 }
                 h[QY] = amrex::min(amrex::max(h[QY], Real(0)), Real(1));
+                h[QA] = amrex::min(amrex::max(h[QA], Real(0)), Real(1));
                 for (int m = 0; m < NPRIM; ++m) {
                     w(i,j,k,m) = good ? h[m] : c[m];
                     for (int d = 0; d < 3; ++d) { s(i,j,k,m + d * NPRIM) = good ? 0.5 * g[d][m] : 0; }
@@ -955,6 +968,8 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         }
                         l[QY] = amrex::min(amrex::max(l[QY], Real(0)), Real(1));
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
+                        l[QA] = amrex::min(amrex::max(l[QA], Real(0)), Real(1));
+                        r[QA] = amrex::min(amrex::max(r[QA], Real(0)), Real(1));
                         if (use_hll) { hll(lf ? l : r, rf ? r : l, d, f, eos); }
                         else { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
                         if (mixed && lf && rf) { add_mixing(q, t, il, iv, d, dx[d], dt, turb, f); }

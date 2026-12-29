@@ -35,6 +35,17 @@ struct Shape {
     static Shape parse (std::string const& prefix);
 };
 
+// The cells of one level that count as inside the can: whole ones between its rear and a plane ahead, within the recorder's radius.
+// Only whole ones, so air sliding along the outside of a face isn't counted.
+struct CanCells {
+    int k0 = 0, k1 = 0;
+    amrex::Real r = 0, x0 = 0, y0 = 0, h = 0;
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    bool within (int i, int j) const noexcept { return std::hypot(x0 + (i + amrex::Real(0.5)) * h, y0 + (j + amrex::Real(0.5)) * h) < r; }
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    bool operator() (int i, int j, int k) const noexcept { return k >= k0 && k < k1 && within(i, j); }
+};
+
 class Solver : public amrex::AmrMesh {
 public:
     Solver ();
@@ -69,7 +80,7 @@ public:
     struct Zone { Shape shape; int level; bool until_exit; };
     // A point of the recording surface, with its place inside the block of eight cells it reads from.
     struct SurfacePoint { amrex::Array4<amrex::Real const> U, V; amrex::IntVect iv; amrex::GpuArray<amrex::Real, 3> w; };
-    struct Region { Shape shape; amrex::Real p, rho, u, v, w0, w1, Y; };
+    struct Region { Shape shape; amrex::Real p, rho, u, v, w0, w1, Y, A; };
 
     void ErrorEst (int lev, amrex::TagBoxArray& tags, amrex::Real time, int ngrow) override;
     void MakeNewLevelFromScratch (int lev, amrex::Real time, amrex::BoxArray const& ba,
@@ -108,7 +119,7 @@ public:
     amrex::Real compute_dt ();
     void advance (amrex::Real dt);
 
-    struct Totals { double mass = 0, energy = 0, mz = 0, gas = 0, above = 0; };
+    struct Totals { double mass = 0, energy = 0, mz = 0, gas = 0, above = 0, air = 0; };
     Totals totals () const;
     double plane_flow () const;
     void locate_probes ();
@@ -122,6 +133,8 @@ public:
     void build_surface ();
     void locate_surface ();
     void write_surface ();
+    // Up to z1; no cells at all without a can.
+    CanCells can_cells (int lev, amrex::Real z1) const;
     void open_records ();
     void write_records (amrex::Real dt);
     // Moves the heat gathered per cell into the 1 mm bins, which outlive the grids.
@@ -190,7 +203,8 @@ public:
     // Live values every dt: chambers are z ranges ahead of the muzzle inside radius r; z0 is the can's rear face.
     struct Record {
         bool on = false, can = false;
-        amrex::Real dt = 5e-6, r = 0.025, z0 = 0;
+        // front: outside air is weighed up to here. It lies behind any front vents, so what they let back in can't pass for an intake.
+        amrex::Real dt = 5e-6, r = 0.025, z0 = 0, front = 0;
         std::vector<std::string> names;
         std::vector<amrex::Real> edges;
         // The roomiest point of each chamber; pressure is averaged over the 2 mm around it.

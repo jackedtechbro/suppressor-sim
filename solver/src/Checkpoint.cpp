@@ -112,7 +112,11 @@ void Solver::read_checkpoint ()
     f >> magic >> m_dropped >> ncons >> levels >> models >> m_time >> m_step >> m_last_dt >> m_nslice >> m_nfield
       >> m_next_slice >> m_next_field >> m_fixes >> probe_size >> diag_size;
     if (!f || magic != "ssim-checkpoint-2") { amrex::Abort("restart: no usable checkpoint in " + dir); }
-    if (ncons != NCONS || levels != finest_level || models != int(m_turb.on) + 2 * int(m_wall.on)) { amrex::Abort("restart: the checkpoint is from a different setup"); }
+    if (ncons != NCONS) {
+        amrex::Abort("restart: the checkpoint is from another solver version. It holds " + std::to_string(ncons) + " values per cell and this one needs "
+                     + std::to_string(NCONS) + ". Go on with the solver that wrote it, or start the run again");
+    }
+    if (levels != finest_level || models != int(m_turb.on) + 2 * int(m_wall.on)) { amrex::Abort("restart: the checkpoint is from a different setup"); }
     for (int lev = 0; lev <= finest_level; ++lev) {
         long boxes = 0, cells = 0;
         f >> boxes >> cells;

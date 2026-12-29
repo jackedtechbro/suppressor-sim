@@ -4,6 +4,8 @@
 
 `python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 26 test cases pass on an NVIDIA H100 at `8b2b589`. The files of release v1.4.1 call that commit `da2b10d`, its name before the history was cleaned.
 
+**Outside air is newer than that and none of its tests have been run yet.** `dye` checks that it is conserved across levels and cut cells. `outside_air` checks what is drawn into a duct against exact flows. `records` now also checks that the dye changes nothing else and that a restart reproduces it.
+
 A few checks needed a whole suppressor. **Those designs aren't published, so you can't repeat them here.** They are marked, and only what they say about the solver is given.
 
 ## Shocks, conservation and the moving bullet
@@ -105,6 +107,7 @@ Early runs without a bullet or a turbulence model were compared with `rhoCentral
 - **The bullet only moves along the bore:** no tilt, sideways drift or contact with a baffle. No chronograph has checked its speed.
 - **Air drag on the bullet is too high in coarse cells:** 10 N in one run 300 mm past the muzzle, where about 2 N is right. `ssim pack` reads its speed 50 mm past the exit for that reason, where the error is about 0.1 m/s.
 - **Heat per chamber** is split at the middle of each bore, so with coned baffles both faces of a cone count partly toward the neighbour. Chamber pressure is an average within 2 mm of its probe point.
+- **Outside air drawn in** has its own list of limits in [gcsim-format.md](../docs/gcsim-format.md#outside-air). The main ones: intakes need fine cells, leaks count too, and a can that isn't round reads too high.
 - **Mass, over 1 ms:** total mass falls by about 5e-8 kg, which fits still air leaving through the open boundary. A closed box loses nothing. Another 1.7e-8 kg of propellant gas, 0.006%, goes missing around when the fine cells in the baffle bores are dropped. That cause is not traced.
 
 ## Speed
