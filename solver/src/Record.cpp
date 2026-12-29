@@ -84,7 +84,7 @@ void Solver::write_records (Real dt)
             Box flat = mfi.validbox() & tube;
             flat.setRange(2, kp);
             if (flat.smallEnd(0) <= flat.bigEnd(0) && flat.smallEnd(1) <= flat.bigEnd(1) && kp >= mfi.validbox().smallEnd(2) && kp <= mfi.validbox().bigEnd(2)) {
-                ParallelFor(flat, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                in_double(flat, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     if (!msk(i,j,k) || v(i,j,k) <= 0 || !inside(i, j)) { return; }
                     Real u[NCONS], q[NPRIM];
                     for (int m = 0; m < NCONS; ++m) { u[m] = U(i,j,k,m); }
@@ -105,7 +105,7 @@ void Solver::write_records (Real dt)
             if (can && held.k1 >= front.smallEnd(2) && held.k1 <= front.bigEnd(2)) {
                 front.setRange(2, held.k1);
                 auto const& f = L.flux[2][mfi].const_array();
-                ParallelFor(front, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                in_double(front, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                     if (msk(i,j,k) && held.within(i, j)) { add(AIR_FLOW, f(i,j,k,UA) * face); }
                 });
             }
@@ -147,7 +147,12 @@ void Solver::write_records (Real dt)
                 }
                 return {within ? q[QP] : Real(0)};
             };
+#ifdef AMREX_USE_SYCL
+            Gpu::streamSynchronize();
+            amrex::LoopOnCpu(bx, [&] (int i, int j, int k) { top = std::max(top, amrex::get<0>(each(i, j, k))); });
+#else
             ops.eval(bx, most, each);
+#endif
         }
         top = std::max(top, amrex::get<0>(most.value(ops)));
     }
@@ -187,7 +192,7 @@ void Solver::bank_heat ()
             auto const& msk = L.mask[mfi].const_array();
             auto const& taken = L.heat[mfi].const_array();
             auto const& who = L.who[mfi].const_array();
-            ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+            in_double(mfi.validbox(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 if (!msk(i,j,k)) { return; }
                 Real u[NCONS], q[NPRIM];
                 for (int m = 0; m < NCONS; ++m) { u[m] = rub.U(i,j,k,m); }

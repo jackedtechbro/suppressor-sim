@@ -51,7 +51,6 @@ double overlap (double a0, double a1, double b0, double b1) noexcept { return am
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 double clean (double v) noexcept { return v < 1e-10 ? 0.0 : v; }
-
 }
 using namespace cutcell;
 
@@ -235,7 +234,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
         auto const& b = (*L.bits)[mfi].const_array();
         auto const& v0 = L.V0[mfi].array();
         auto const& v1 = L.V1[mfi].array();
-        ParallelFor(cells, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+        in_double(cells, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             const double zc = plo[2] + k * dx[2], zt = zc + dx[2];
             double c0 = 0, c1 = 0;
             std::uint64_t full0 = 0, full1 = 0;
@@ -273,7 +272,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
             auto const& a = L.ap[d][mfi].array();
             Box faces = amrex::surroundingNodes(cells, d);
             faces.growLo(d, -1).growHi(d, -1);
-            ParallelFor(faces & L.ap[d][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+            in_double(faces & L.ap[d][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
                 if (a(i,j,k) <= 0) { return; }
                 const double zc = plo[2] + k * dx[2];
                 double c = 0;
@@ -297,7 +296,7 @@ void Solver::move_geometry (int lev, Real t0, Real t1)
         auto const& az = L.ap[2][mfi].array();
         Box faces = amrex::surroundingNodes(cells, 2);
         faces.growLo(2, -1).growHi(2, -1);
-        ParallelFor(faces & L.ap[2][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+        in_double(faces & L.ap[2][mfi].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
             if (az(i,j,k) <= 0) { return; }
             const double zf = plo[2] + k * dx[2];
             const std::uint64_t open = b(i,j,k-1,7) & b(i,j,k,0);
