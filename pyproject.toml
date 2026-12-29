@@ -34,3 +34,7 @@ dev = [
     "pytest>=9.2.0",
     "starlette>=1.11.2",
 ]
+
+[tool.pytest.ini_options]
+# tests/thermal imports a helper from tests/acoustics, which needs the repo root on the path.
+pythonpath = ["."]
