@@ -15,9 +15,9 @@ Give it a can as an STL or STEP file and a cartridge load. It works out the gas 
 
 Each can is compared with a bare muzzle, using the same load and barrel.
 
-This repo is the solver only. Runs are set up, started and viewed in **GunCAD Bench**, under Simulate.
+**Anyone can run it:** in your own cloud account, from the command line or on your own NVIDIA GPU. See [Run it yourself](#run-it-yourself). This repo has no graphical interface, so use an app that supports it or [build your own](#build-your-own-ui).
 
-**On this page:** [One shot](#one-shot) · [How it works](#how-it-works) · [The hard parts](#the-hard-parts) · [Why AMReX](#why-amrex) · [What to trust](#what-to-trust) · [Quick start](#quick-start) · [Layout](#layout)
+**On this page:** [One shot](#one-shot) · [Run it yourself](#run-it-yourself) · [Build your own UI](#build-your-own-ui) · [How it works](#how-it-works) · [The hard parts](#the-hard-parts) · [Why AMReX](#why-amrex) · [What to trust](#what-to-trust) · [Layout](#layout)
 
 ## One shot
 
@@ -54,6 +54,188 @@ Outside the can, the same view shows the blast wave spreading:
 *Each panel is at its own time after the bullet leaves the barrel, so compare the shapes, not how far the waves have travelled.*
 
 All pictures here are simulated: 9mm 147 gr subsonic from a 16 in barrel, on a flat cut through the bore. [docs/images/draw.py](docs/images/draw.py) draws them from the run files.
+
+## Run it yourself
+
+Anyone can run this solver, with any interface or none. There are three ways to do a full 3D run:
+
+| | Good for | You need |
+|---|---|---|
+| [**A. Your own simulator on Modal**](#a-your-own-simulator-on-modal) | Most people, and every app | A [Modal](https://modal.com) account with a payment method |
+| [**B. The command line**](#b-the-command-line) | Changing settings or the solver itself | The same, and this repo |
+| [**C. Your own NVIDIA GPU**](#c-your-own-nvidia-gpu) | No cloud | CUDA 12.2 or newer and a GPU with fast 64-bit maths, such as an A100 or H100 |
+
+A and B rent a GPU by the second, so **runs cost real money**. In our tests on an H100, a baffled can took 45 minutes and $3.58, a flow-through can 139 minutes and $11.01, and the bare muzzle each is compared with 18 minutes and $1.45. Prices can change.
+
+You also need [uv](https://docs.astral.sh/uv/). For B and C, clone this repo and run `uv sync` in it.
+
+### A. Your own simulator on Modal
+
+```sh
+uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.6.0/gcbench_simulate-1.6.0-py3-none-any.whl gcbench-simulate install
+```
+
+This signs you in to Modal, installs the compiled solver there and prints a private link. **Anyone with the link can start runs you pay for.** Your designs, results and bill stay in your account. [runner/README.md](runner/README.md) covers updating, changing the key and removing it.
+
+Then connect something to it:
+
+- **An app that supports it.** [GunCAD Bench](https://guncadbench.com/simulate) does, and the printed link opens it.
+- **A script.** [contract/example.py](contract/example.py) starts a run, follows it and downloads the results:
+
+  ```sh
+  python3 contract/example.py 'https://…#gcs1.…' my-can.stl
+  ```
+
+  It asks before it spends anything. The caliber, barrel and cost limit are at the top of the file.
+- **Your own app.** See [Build your own UI](#build-your-own-ui).
+
+### B. The command line
+
+Sign in once with `uv run modal token new`. Then run the can, and a bare muzzle to compare it with:
+
+```sh
+uv run ssim geometry prep my-can.stl --cartridge 9mm-luger --load 147-xtp-ultimate-max --barrel-thread 1/2x28 --out runs/geometry/my-can
+uv run ssim geometry prep --cartridge 9mm-luger --load 147-xtp-ultimate-max --barrel-thread 1/2x28 --out runs/geometry/bare
+
+for case in my-can bare; do
+  uv run ssim run --modal runs/geometry/$case --name $case-147 --max-hours 2.5 --set amr.max_grid_iterations=100 -- \
+    --mode bullet --handoff data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json --gap-cells 2 \
+    --base 0.032 --jet-level 5 --near-level 4 --far-level 3
+done
+
+uv run ssim pack runs/my-can-147 runs/bare-147
+```
+
+The last command writes one `.gcsim` file with the results of both. [docs/modal.md](docs/modal.md) has every command, and [docs/geometry.md](docs/geometry.md) covers adapters and STEP files. For another load, `uv run ssim ballistics handoff --help` shows how to make the hand-off file.
+
+### C. Your own NVIDIA GPU
+
+Build the solver, make a case and run it:
+
+```sh
+# 90 is an H100, 80 an A100
+cmake -S solver -B solver/build-cuda -DAMReX_GPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=90
+cmake --build solver/build-cuda -j 8
+
+uv run ssim geometry prep my-can.stl --cartridge 9mm-luger --load 147-xtp-ultimate-max --barrel-thread 1/2x28 --out runs/geometry/my-can
+uv run python solver/tools/make_case.py runs/geometry/my-can solver/runs/my-can.inputs \
+  --mode bullet --handoff data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json --gap-cells 2 \
+  --base 0.032 --jet-level 5 --near-level 4 --far-level 3 \
+  --set amr.max_grid_size=128 --set amr.grid_eff=0.7 --set amr.max_grid_iterations=100
+SSIM_SOLVER=solver/build-cuda/ssim_solver uv run python solver/tools/run_cases.py solver/runs/my-can.inputs
+```
+
+The results are the solver's own files in `solver/runs/my-can/`, listed in [solver/README.md](solver/README.md#run). We have only run it on rented GPUs, so expect to work some things out. There is no one-step way to make a `.gcsim` from a run on your own GPU yet.
+
+### Without a GPU: the instant estimate
+
+Free, and needs no cloud account. It is a rough chamber model, not a 3D run. It also needs Node.js 22 or newer.
+
+```sh
+uv run ssim geometry plain --out runs/plain    # a made-up can to try it on
+uv run ssim rom runs/plain --cartridge 9mm-luger --load 147-xtp-ultimate-max
+```
+
+`uv run ssim --help` lists every command.
+
+## Build your own UI
+
+A website, a desktop or phone app, or a script can use a simulator installed the [first way](#a-your-own-simulator-on-modal). Your app talks to it over HTTPS and needs none of this repo's code. The simulator runs in each user's own Modal account, so you host nothing and pay for no GPUs.
+
+1. **Ask the user for their link.** The part after `#` is `gcs1.` and then base64url JSON: `{"a": "<address>", "k": "<key>"}`. Treat the key like a password: keep it out of logs and off your server.
+2. **Send the key with every request,** as `Authorization: Bearer <key>`. Browsers can call it from any site.
+3. **Check `GET /version`.** Its `contract` has to match the one in [contract/version.json](contract/version.json) that you built against.
+4. **Fill your menus from [contract/data.json](contract/data.json):** calibers and loads, threads, adapters, materials, prices and limits.
+5. **Start a run,** then ask `GET /library` how it is going every 20 seconds or so.
+6. **Show the results** from the `.gcsim` file. It is a zip of JSON files and the can's STL, described in [docs/gcsim-format.md](docs/gcsim-format.md).
+
+[contract/example.py](contract/example.py) does the connecting, starting, following and downloading in about 70 lines.
+
+### Requests
+
+| Request | What it does |
+|---|---|
+| `GET /version` | `contract`, `runner` (the installer's version) and `solver` |
+| `GET /library` | `runs`, newest first, and `readings` |
+| `POST /library/runs` | Starts a run and answers `{"id"}`. **This spends the user's money** |
+| `GET /library/<id>/file` | The `.gcsim` of a saved run. Takes range requests |
+| `GET /library/<id>/can`, `/mount`, `/setup` | The can's STL, an uploaded adapter's STL and your `app` object, while the run goes |
+| `POST /library/<id>/cancel` | Stops a run |
+| `POST /library/<id>/resume` | Goes on with a `stopped` run: `{"hours": 1}` |
+| `DELETE /library/<id>` | Deletes an ended run and its file |
+| `PUT /library/files` | Adds a `.gcsim` file, sent as the body |
+| `POST /library/<id>/readings` | Saves sound-meter readings: `{"place": "m1", "weight": "A", "what": "can", "shots": [131.2], "note": ""}`. `place` is `m1` (1 m) or `ear`, `weight` is `A` or `Z`, `what` is `can` or `bare` |
+| `DELETE /library/readings/<id>` | Deletes a reading |
+
+Errors come back as `{"error": "<what to tell the user>"}` with status 400, 401, 404, 413 or 500. The first request after a quiet minute takes longer, because Modal has to start a container.
+
+### Starting a run
+
+The body is one line of JSON, a newline, then the bytes of the can's STL (60 MB at most):
+
+```json
+{
+  "setup": {
+    "name": "my-can", "cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "threadLen": 12.7,
+    "unit": "mm", "axis": "z", "flip": false, "mount": null, "material": "ti64_lpbf",
+    "gpu": "H100", "hours": 1.5, "max_usd": 8
+  },
+  "facts": {
+    "name": "my-can", "gpu": "H100",
+    "setup": {"cal": "9mm", "load": "147 gr subsonic", "barrel": 16, "thread": "1/2x28", "mount": "Direct thread", "built_in": true}
+  },
+  "app": {}
+}
+```
+
+It is spread out here to be readable. Send it without line breaks.
+
+**`setup`** is what gets simulated:
+
+| Field | Meaning |
+|---|---|
+| `cal`, `load`, `thread`, `gpu`, `material` | From `data.json`. `material` can be left out |
+| `barrel`, `threadLen` | Barrel length in **inches**, and its thread length in **mm** |
+| `unit`, `axis`, `flip` | The STL's unit (`mm`, `in` or `m`) and which axis the bore is on. `flip` is `true` when the end that screws on is the high end of that axis |
+| `mount` | `null` when the barrel screws straight into the can. Otherwise a library adapter's ID (the part before the `:` in `data.json`), `generic:<barrel thread>:<can thread>`, or [the user's own](#an-adapter-of-the-users-own) |
+| `hours` | Time limit for the can's run, 0.5 to 3. A run that hits it is `stopped` and can be resumed |
+| `max_usd` | Optional, at least 6: the most the can's run and its bare run may cost together at the prices in `data.json`. Resuming can cost more |
+| `tilt`, `runout` | Optional, 0 to 10: bullet tilt in degrees, and how far off centre the can's front sits in mm. Only for the clearance check |
+
+**`facts`** is what the history shows. **`app`** is any object of yours, handed back by `/setup` so another device can show the run while it goes.
+
+### Following it
+
+Each run in `GET /library` has a `state`:
+
+| State | Meaning |
+|---|---|
+| `preparing`, `queued`, `running`, `waiting`, `packing`, `ready` | Under way. `live` can have `t_ms` of `stop_ms` simulated, and `cost_usd` so far |
+| `saved` | Done, and its file can be downloaded. `dB` is the headline figure |
+| `stopped` | Ran out of time. It can be resumed until the simulator gets a new solver |
+| `failed`, `cancelled` | Ended. `reason` says why |
+
+Runs go on without your app. The simulator moves a finished run into the history the next time something asks for `/library`.
+
+### An adapter of the user's own
+
+Put its STL straight after the can's in the body, and its length in bytes in `mount_bytes`, beside `setup`. The STL is binary, in mm, with the bore on z, +z toward the exit and z = 0 on the face the barrel's shoulder rests on. `setup.mount` is then an object:
+
+```json
+{
+  "name": "My adapter", "registers_on": "shoulder", "barrel_thread": "1/2x28", "can_thread": "1-3/8x24",
+  "dimensions": {"barrel_thread_depth_mm": 16, "seat_offset_mm": 5, "can_thread_length_mm": 11, "flange_od_mm": 38, "bore_mm": 11}
+}
+```
+
+[src/ssim/geometry/fields.py](src/ssim/geometry/fields.py) lists every dimension with its limits.
+
+### What to know before you ship
+
+- **Licence:** everything in [`contract/`](contract/) is MIT, so any app can use it, open or closed. The rest is AGPL. An app that only sends requests to a user's simulator is a separate program, which is how GunCAD Bench works. If you hand out a changed solver, or let people use one over a network, you have to share its source. This is a summary, not legal advice.
+- **What stays the same:** `contract` goes up when something here changes meaning or goes away. New fields can appear at any time, so ignore the ones you don't know.
+- **Say what the figures are:** nothing has been checked against a measured suppressor. See [What to trust](#what-to-trust).
+- **Show the cost first.** Say what a run can cost before it starts, and offer `max_usd`.
 
 ## How it works
 
@@ -164,34 +346,14 @@ This is from our survey in December 2026, not a benchmark. We didn't run every c
 
 Every check and known limit is in [solver/VALIDATION.md](solver/VALIDATION.md).
 
-## Quick start
-
-You need [uv](https://docs.astral.sh/uv/), and Node.js 22 or newer for the instant estimate.
-
-**From GunCAD Bench:** it installs this solver in your own Modal account, with the download [runner/pack.py](runner/pack.py) makes.
-
-**Instant estimate** (free, no 3D run):
-
-```sh
-uv sync
-uv run ssim geometry plain --out runs/plain
-uv run ssim rom runs/plain --cartridge 9mm-luger --load 147-xtp-ultimate-max
-```
-
-That uses a made-up can. For your own, make the folder with `uv run ssim geometry prep my-can.stl --cartridge 9mm-luger --out runs/my-can` ([docs/geometry.md](docs/geometry.md)).
-
-**Full 3D run** on a rented GPU: see [docs/modal.md](docs/modal.md). This costs money, and nothing stops runs at a total. `ssim spend` shows it so far.
-
-`uv run ssim --help` lists every command.
-
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `solver/` | The 3D solver in C++, its tests and [how it was checked](solver/VALIDATION.md) |
 | `src/ssim/` | The `ssim` command and everything in Python: `geometry`, `ballistics`, `acoustics`, `thermal`, `results` and `cloud` |
-| `runner/` | The download that sets the solver up in someone's own Modal account ([how to make it](runner/pack.py)) |
-| `contract/` | What GunCAD Bench needs to know about the solver and its files |
+| `runner/` | The download that sets the solver up in someone's own Modal account ([how it is released](runner/RELEASING.md)) |
+| `contract/` | What an app needs to work with the solver, and [an example](contract/example.py) |
 | `rom/` | Source of the instant estimate |
 | `data/` | Cartridges, powders, threads, mounts and hand-offs |
 | `reference/` | Published jet data and earlier OpenFOAM results |

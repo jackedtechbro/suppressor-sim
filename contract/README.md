@@ -1,6 +1,6 @@
 # The contract
 
-What another program needs to set up runs, start them and read their results. GunCAD Bench keeps a copy of this folder and nothing else from this repo.
+What another program needs to set up runs, start them and read their results. How to use it is in [Build your own UI](../README.md#build-your-own-ui). An app can keep a copy of this folder and needs nothing else from this repo, which is how GunCAD Bench does it.
 
 **This folder is under the [MIT licence](LICENSE)**, unlike the rest of the repo, so any program may copy it, open or closed. Such a program should download the solver's installer from this repo and talk to it over the network, not build the solver's code in.
 
@@ -8,6 +8,7 @@ What another program needs to set up runs, start them and read their results. Gu
 |---|---|
 | `version.json` | `contract` goes up when something here changes meaning or goes away. New optional fields don't raise it. `format` is the `.gcsim` format. `solver_version` goes up when the same setup can give different figures |
 | `data.json` | Threads, adapters, calibers with their loads and bullet outlines, materials, GPU prices and time limits |
+| `example.py` | Starts a run, follows it and downloads the results |
 | `chambers/` | Two made-up cans and the chambers `ssim.geometry.chambers` finds in them. A copy of the method has to agree: volumes within 1%, ends within 0.1 mm, bores within 0.02 mm, openings within 5% |
 
 The `.gcsim` format is in [gcsim-format.md](../docs/gcsim-format.md).

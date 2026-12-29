@@ -4,11 +4,7 @@
 
 ## Setup
 
-The Modal client reads `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` from the environment (Modal: Settings, API Tokens). Keep them out of files. With the keys in the Consoles vault, put this in front of each command:
-
-```sh
-secret run --env MODAL_TOKEN_ID --env MODAL_TOKEN_SECRET -- uv run ssim ...
-```
+Sign in once with `uv run modal token new`, which opens Modal in your browser. Or set `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` in the environment (Modal: Settings, API Tokens), and keep them out of files.
 
 ## Run a case
 
@@ -33,7 +29,7 @@ ssim run --modal solver/runs/g3-bare.inputs --name g3-bare
 | `ssim runs discard <id>` | Deletes an ended run from Modal without keeping it |
 | `ssim runs confirm <id> <sha256>` | Says the `.gcsim` is on this machine, so Modal can delete the run. For files downloaded another way |
 | `ssim spend` | Estimated spend, and what is still running |
-| `ssim pack <can run> <bare run>` | Writes a `.gcsim` file for GunCAD Bench. Both runs must reach 5 ms after the bullet leaves the barrel |
+| `ssim pack <can run> <bare run>` | Writes a [`.gcsim` file](gcsim-format.md). Both runs must reach 5 ms after the bullet leaves the barrel |
 
 `--max-hours` (default 6, at most 23.5) stops the run with a checkpoint. 
 
@@ -63,7 +59,7 @@ For no bullet, use `--mode kit` and leave out `--handoff` and `--gap-cells`. Wit
 
 ## Run history
 
-This is about runs started from the command line. Runs started in GunCAD Bench are kept by the service in `src/ssim/cloud/`, and `ssim runs` leaves them to it.
+This is about runs started from the command line. Runs started from an app are kept by the service in `src/ssim/cloud/`, and `ssim runs` leaves them to it.
 
 The history is a folder of `.gcsim` files on this machine: `~/SilentLab/runs`, or the folder in `SILENTLAB_RUNS`. `ssim runs` reads each file's manifest, so there is no index to keep in step. Modal holds only what isn't confirmed on this machine yet.
 

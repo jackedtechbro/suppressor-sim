@@ -16,7 +16,7 @@ After changing the last two, or `data/`, run `uv run ssim contract`.
 
 ## Steps
 
-1. **Raise `VERSION`,** and change the version in the install command in `runner/README.md`. Commit and push to `main`. The wheel copies files from your checkout, so it must be clean and match `main`.
+1. **Raise `VERSION`,** and change the version in the install command in `README.md` and `runner/README.md`. Commit and push to `main`. The wheel copies files from your checkout, so it must be clean and match `main`.
 2. **Build the solver:** `uv run modal run runner/compiled.py`. It lands in `runner/build/<commit>`, named after the last commit that changed `solver/src` or `solver/CMakeLists.txt`. Skip this if that folder already exists.
 3. **Test the solver on an H100** if `ssim_solver` differs from the last release's (compare with `shasum -a 256`). The same file doesn't need testing again. All tests have to pass:
 
