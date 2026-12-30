@@ -974,7 +974,13 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
                         l[QA] = amrex::min(amrex::max(l[QA], Real(0)), Real(1));
                         r[QA] = amrex::min(amrex::max(r[QA], Real(0)), Real(1));
-                        const Real part = amrex::max(shock(il), shock(iv));
+                        // The rows just ahead of and behind a shock need it too, so this looks one cell to every side of the face.
+                        Real part = amrex::max(shock(il), shock(iv));
+                        for (int e = 0; e < 3; ++e) {
+                            if (e == d) { continue; }
+                            const IntVect side = IntVect::TheDimensionVector(e);
+                            part = amrex::max(part, amrex::max(shock(il-side), shock(il+side)), amrex::max(shock(iv-side), shock(iv+side)));
+                        }
                         if (part < 1) { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
                         if (part > 0) {
                             Real smooth[NCONS];

@@ -176,7 +176,7 @@ def test_standing_shock():
                 init__behind__box=[-1, -1, 0.032, 1, 1, 1], init__behind__p=p * jump, init__behind__T=T * jump / squeeze, init__behind__w=u / squeeze,
                 run__stop_time=1.5e-3)
     sideways, uneven = {}, {}
-    for flux in ("hybrid", "hllc"):
+    for flux in ("hybrid", "hllc", "hll"):
         out, _ = run(f"standing_{flux}", **args, run__flux=flux)
         boxes = read_slice(last_slice(out))[2]
         sideways[flux] = max(np.abs(b["u"]).max() for b in boxes) / u
@@ -186,7 +186,7 @@ def test_standing_shock():
                 rows.setdefault(round(b["z0"] / b["dx"]) + k, []).append(row)
         uneven[flux] = max(np.ptp(np.concatenate(r)) for r in rows.values()) / (p * jump)
     check("A strong shock along the grid stays flat", max(sideways["hybrid"], uneven["hybrid"]) < 0.01 < sideways["hllc"],
-          "sideways speed %.1e of the flow, pressure uneven by %.1e; HLLC alone %.1e and %.1e" % (sideways["hybrid"], uneven["hybrid"], sideways["hllc"], uneven["hllc"]))
+          "sideways speed over the flow's, and unevenness of the pressure: " + ", ".join("%s %.1e and %.1e" % (k, sideways[k], uneven[k]) for k in sideways))
 
 
 def test_closed_box():
