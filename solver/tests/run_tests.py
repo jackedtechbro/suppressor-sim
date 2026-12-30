@@ -165,6 +165,30 @@ def test_sphere():
           "front/side/back bar: " + "; ".join("%d: %.2f %.2f %.2f" % (n, *v) for n, v in peak.items()))
 
 
+def test_standing_shock():
+    """A Mach 6 shock standing along the grid stays flat after a small bump in the gas ahead has crossed it. HLLC alone breaks it up."""
+    p, T, m = 1e5, 300, 6
+    u, jump, squeeze = m * np.sqrt(G * R * T), 1 + 2 * G / (G + 1) * (m**2 - 1), (G + 1) * m**2 / ((G - 1) * m**2 + 2)
+    args = dict(amr__n_cell=[32, 32, 64], geometry__prob_lo=[-0.016, -0.016, 0], geometry__prob_hi=[0.016, 0.016, 0.064], geometry__is_periodic=[1, 1, 0],
+                bc__lo=["ambient", "ambient", "inflow"], bc__hi=["ambient", "ambient", "outflow"], inflow__p=p, inflow__T=T, inflow__w=u, inflow__radius=1,
+                init__regions=["ahead", "bump", "behind"], init__ahead__box=[-1, -1, -1, 1, 1, 0.032], init__ahead__p=p, init__ahead__T=T, init__ahead__w=u,
+                init__bump__sphere=[0.003, 0.005, 0.02, 0.004], init__bump__p=p, init__bump__T=T * 0.99, init__bump__w=u,
+                init__behind__box=[-1, -1, 0.032, 1, 1, 1], init__behind__p=p * jump, init__behind__T=T * jump / squeeze, init__behind__w=u / squeeze,
+                run__stop_time=1.5e-3)
+    sideways, uneven = {}, {}
+    for flux in ("hybrid", "hllc"):
+        out, _ = run(f"standing_{flux}", **args, run__flux=flux)
+        boxes = read_slice(last_slice(out))[2]
+        sideways[flux] = max(np.abs(b["u"]).max() for b in boxes) / u
+        rows = {}
+        for b in boxes:
+            for k, row in enumerate(b["p"]):
+                rows.setdefault(round(b["z0"] / b["dx"]) + k, []).append(row)
+        uneven[flux] = max(np.ptp(np.concatenate(r)) for r in rows.values()) / (p * jump)
+    check("A strong shock along the grid stays flat", max(sideways["hybrid"], uneven["hybrid"]) < 0.01 < sideways["hllc"],
+          "sideways speed %.1e of the flow, pressure uneven by %.1e; HLLC alone %.1e and %.1e" % (sideways["hybrid"], uneven["hybrid"], sideways["hllc"], uneven["hllc"]))
+
+
 def test_closed_box():
     out, d = sphere_case(32, "closed_box", amr__max_level=2, refine__zones=["a", "b"], refine__a__sphere=[0, 0, 0, 0.07],
                          refine__a__level=1, refine__b__box=[-0.03, -0.03, -0.05, 0.03, 0.02, 0.05], refine__b__level=2)

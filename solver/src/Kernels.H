@@ -92,7 +92,7 @@ void hllc (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eo
     }
 }
 
-// HLL with the wave speeds of OpenFOAM's Kurganov flux. It smears shear layers, so it's here for comparisons.
+// HLL with the wave speeds of OpenFOAM's Kurganov flux. It smears shear layers, so the hybrid uses it only in strong shocks.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 void hll (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eos const& eos) noexcept
 {
@@ -109,6 +109,17 @@ void hll (amrex::Real const* l, amrex::Real const* r, int d, amrex::Real* F, Eos
         if (m == UE) { fl += l[QP] * l[n]; fr += r[QP] * r[n]; }
         F[m] = (ap * fl - am * fr + ap * am * (Ur[m] - Ul[m])) / (ap - am);
     }
+}
+
+enum Flux { FLUX_HYBRID = 0, FLUX_HLLC, FLUX_HLL };
+
+// How much HLL a cell needs, from the pressures on either side of it and how fast the gas there moves apart. HLLC alone lets a
+// strong shock that lies along the grid break up into fingers (the carbuncle, Quirk 1994). A pressure ratio of 2 starts the blend, 3 completes it.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real shock_strength (amrex::Real below, amrex::Real above, amrex::Real apart) noexcept
+{
+    if (apart >= 0) { return 0; }
+    return amrex::min(amrex::max(amrex::max(below, above) / amrex::min(below, above) - 2, amrex::Real(0)), amrex::Real(1));
 }
 
 // Exact Riemann pressure at a slip wall; un is the gas speed into the wall, relative to it.

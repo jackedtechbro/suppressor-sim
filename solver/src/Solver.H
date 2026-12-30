@@ -179,7 +179,8 @@ public:
     // A larger, coarser box around it, written at the same times.
     std::vector<amrex::Real> m_wide_box;
     int m_wide_level = 0;
-    bool m_rk2 = false, m_hll = false, m_still = false;
+    bool m_rk2 = false, m_still = false;
+    int m_flux = FLUX_HYBRID;
     // Wall seconds between checkpoints; run.restart continues from the one in run.out.
     amrex::Real m_chk_wall = 600;
     bool m_restart = false, m_debug = false;

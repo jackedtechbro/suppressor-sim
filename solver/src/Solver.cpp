@@ -191,9 +191,9 @@ Solver::Solver ()
         pp.query("checkpoint_wall_s", m_chk_wall);
         pp.query("restart", m_restart);
         pp.query("debug_cells", m_debug);
-        std::string lim = "vanleer", scheme = "hancock", flux = "hllc";
+        std::string lim = "vanleer", scheme = "hancock", flux = "hybrid";
         pp.query("flux", flux);
-        m_hll = choice("run.flux", flux, {"hllc", "hll"}) == 1;
+        m_flux = choice("run.flux", flux, {"hybrid", "hllc", "hll"});
         pp.query("limiter", lim);
         pp.query("scheme", scheme);
         const int limiters[] = {LIM_NONE, LIM_MINMOD, LIM_VANLEER};
@@ -820,7 +820,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
     const Eos eos = m_eos;
     const int lim = m_limiter;
     const Real rmin = m_rho_min, pmin = m_p_min;
-    const bool use_hll = m_hll;
+    const int flux = m_flux;
     const Turb turb = m_turb;
     const Wall wall = m_wall;
     const bool mixed = turb.on || wall.on;
@@ -842,12 +842,14 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
             const int nq = NPRIM + int(mixed);
             qfab.resize(b2, nq);
             Elixir qhold = qfab.elixir();
-            sfab.resize(b1, 4 * NPRIM);
+            sfab.resize(b1, 4 * NPRIM + 1);
             Elixir shold = sfab.elixir();
             auto const& U = L.U[mfi].const_array();
             auto const& q = qfab.array();
             auto const& w = sfab.array(0);
             auto const& s = sfab.array(NPRIM);
+            // How much of the flux is HLL: 1 in a strong shock, 0 away from any.
+            auto const& shock = sfab.array(4 * NPRIM);
             auto const& v0 = L.V0[mfi].const_array();
             auto const& v1 = L.V1[mfi].const_array();
             GpuArray<Array4<Real const>, 3> ap{L.ap[0][mfi].const_array(), L.ap[1][mfi].const_array(), L.ap[2][mfi].const_array()};
@@ -872,6 +874,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                 });
             }
             ParallelFor(b1, [=] AMREX_GPU_DEVICE (int i, int j, int k) {
+                shock(i,j,k) = flux == FLUX_HLL ? 1 : 0;
                 if (cut && v0(i,j,k) <= 0 && v1(i,j,k) <= 0) { return; }
                 Real g[3][NPRIM], c[NPRIM];
                 for (int m = 0; m < NPRIM; ++m) { c[m] = q(i,j,k,m); }
@@ -879,6 +882,7 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                     const IntVect o = IntVect::TheDimensionVector(d), iv(i, j, k);
                     const bool ok = !cut || (v0(iv) > 0 && v0(iv-o) > 0 && v0(iv+o) > 0 && ap[d](iv) > 0 && ap[d](iv+o) > 0);
                     for (int m = 0; m < NPRIM; ++m) { g[d][m] = ok ? limited_slope(c[m] - q(iv-o,m), q(iv+o,m) - c[m], lim) : 0; }
+                    if (ok && flux == FLUX_HYBRID) { shock(iv) = amrex::max(shock(iv), shock_strength(q(iv-o,QP), q(iv+o,QP), q(iv+o,QU+d) - q(iv-o,QU+d))); }
                 }
                 Real h[NPRIM];
                 for (int m = 0; m < NPRIM; ++m) { h[m] = c[m]; }
@@ -970,8 +974,13 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                         r[QY] = amrex::min(amrex::max(r[QY], Real(0)), Real(1));
                         l[QA] = amrex::min(amrex::max(l[QA], Real(0)), Real(1));
                         r[QA] = amrex::min(amrex::max(r[QA], Real(0)), Real(1));
-                        if (use_hll) { hll(lf ? l : r, rf ? r : l, d, f, eos); }
-                        else { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
+                        const Real part = amrex::max(shock(il), shock(iv));
+                        if (part < 1) { hllc(lf ? l : r, rf ? r : l, d, f, eos); }
+                        if (part > 0) {
+                            Real smooth[NCONS];
+                            hll(lf ? l : r, rf ? r : l, d, smooth, eos);
+                            for (int m = 0; m < NCONS; ++m) { f[m] += part * (smooth[m] - f[m]); }
+                        }
                         if (mixed && lf && rf) { add_mixing(q, t, il, iv, d, dx[d], dt, turb, f); }
                     }
                     for (int m = 0; m < NCONS; ++m) { F(i,j,k,m) = area * f[m]; }
