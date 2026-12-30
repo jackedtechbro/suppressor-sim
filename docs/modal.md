@@ -78,7 +78,7 @@ It prints the ports it found, and for each `--port-mm` the cells, steps, hours, 
 - **Cells** come from making the same grid the solver will. They matched the solver's own logs exactly in nine runs.
 - **Steps** follow the smallest cells. While the bullet is in the can those are the 0.25 mm ones beside it, and after that the port cells.
 - **Time and memory** are fitted to finished runs on an H100, and came within 10% of six of them. Those are the runs it was fitted to, so expect more on another can. The A100 is taken as 1.4 times slower. Runs with 0.25 and 0.125 mm have a much wider range, because only one run with 0.25 mm has been made, 8% slower than its estimate.
-- **The suggestion** is a rule of thumb: 4 cells across the narrowest opening, or 6 when there are ports in three or more places along the can.
+- **The suggestion** is a rule of thumb: 4 cells across the narrowest opening, or 6 when there are ports in three or more places along the can. It never suggests finer than 0.5 mm, because 0.25 mm drew in the same outside air for about three times the price. Finer cells can still be picked.
 
 `ssim run` refuses port cells that wouldn't fit the GPU or finish within `--max-hours`. Runs from an app may take 3 hours, or 16 with finer port cells. One that hits its limit stops with a checkpoint and can go on.
 

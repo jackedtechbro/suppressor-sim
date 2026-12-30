@@ -29,9 +29,11 @@ GB_PER_CELL = 0.85e-6
 GPU_GB = 70.0
 # How far a finished run may be from the estimate, for each cell size. Of the two finest, only one run with 0.25 mm has been made.
 SPREAD = {1: (0.75, 1.3), 0.5: (0.75, 1.35), 0.25: (0.65, 1.7), 0.125: (0.55, 2.2)}
-MEASURED_MM = 0.5
+MEASURED_MM = 0.25
 # Cells wanted across the narrowest opening, and with ports in this many places or more along the can.
 WANTED, MANY, WANTED_MANY = 4, 3, 6
+# Half of this drew in the same outside air for three times the price. A user can still pick finer.
+FINEST_SUGGESTED_MM = 0.5
 
 
 def of_case(folder: Path, gpu: str = "h100") -> dict:
@@ -72,14 +74,15 @@ def suggest(groups: list[dict], fits: dict[float, bool]) -> tuple[float, str]:
         return 1, "No side ports were found, so this setting does nothing for this can."
     width, places = min(g["width_mm"] for g in openings), len(openings)
     wanted = WANTED_MANY if places >= MANY else WANTED
-    allowed = [mm for mm in site.PORT_MM if fits[mm]] or [1]
+    offered = [mm for mm in site.PORT_MM if mm >= FINEST_SUGGESTED_MM]
+    allowed = [mm for mm in offered if fits[mm]] or [1]
     enough = [mm for mm in allowed if width / mm >= wanted]
     pick = enough[0] if enough else allowed[-1]
     where = f"{places} places" if places > 1 else "one place"
     text = (f"Ports in {where} along the can, the narrowest {width:.1f} mm wide: {width / pick:.1f} cells across at {pick:g} mm. "
             f"The aim is {wanted}{', because there are ports in many places' if wanted == WANTED_MANY else ''}.")
     if not enough:
-        text += " Finer ones would take too long or too much memory." if pick != site.PORT_MM[-1] else " This is the finest there is."
+        text += " Finer ones would take too long or too much memory." if pick != offered[-1] else " You can pick finer ones, but they cost much more."
     return pick, text
 
 
