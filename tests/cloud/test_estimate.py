@@ -66,7 +66,7 @@ def test_the_port_cells_of_a_case_can_be_read_back():
     ([], site.PORT_MM, 1), ([6], site.PORT_MM, 1), ([2.1], site.PORT_MM, 0.5), ([2.1, 5, 5], site.PORT_MM, 0.25), ([0.2], site.PORT_MM, 0.125), ([0.2], (1, 0.5), 0.5)])
 def test_suggestions(widths, fits, want):
     pick, why = estimate.suggest([{"kind": "opening", "width_mm": w} for w in widths] + [{"kind": "sleeve", "width_mm": 0.1}], {mm: mm in fits for mm in site.PORT_MM})
-    assert pick == want and (("rule of thumb" in why) if widths else ("does nothing" in why))
+    assert pick == want and (("cells across" in why) if widths else ("does nothing" in why))
 
 
 def test_too_much_is_said_plainly():

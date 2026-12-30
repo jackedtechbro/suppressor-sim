@@ -151,7 +151,7 @@ def test_an_estimate_covers_every_size_and_starts_nothing(modal):
     assert r.status_code == 200, r.text
     told = r.json()
     assert [v["port_mm"] for v in told["values"]] == list(site.PORT_MM) and told["suggested_port_mm"] == 0.5
-    assert "rule of thumb" in told["why"] and told["bare"]["needed"]
+    assert "cells across" in told["why"] and told["bare"]["needed"]
     for a, b in zip(told["values"], told["values"][1:]):
         assert a["cells"] < b["cells"] and a["hours"] < b["hours"] and a["usd"] < b["usd"]
     for v in told["values"]:

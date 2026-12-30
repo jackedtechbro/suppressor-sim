@@ -80,7 +80,7 @@ def suggest(groups: list[dict], fits: dict[float, bool]) -> tuple[float, str]:
             f"The aim is {wanted}{', because there are ports in many places' if wanted == WANTED_MANY else ''}.")
     if not enough:
         text += " Finer ones would take too long or too much memory." if pick != site.PORT_MM[-1] else " This is the finest there is."
-    return pick, text + " This is a rule of thumb, tried on one can."
+    return pick, text
 
 
 def describe(mm: float, told: dict, gpu: str) -> dict:
