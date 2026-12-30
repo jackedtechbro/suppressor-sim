@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ssim import EXTENSION
+from ssim.cloud.case import port_cells
 from ssim.geometry.library import load_threads
 from ssim.results import ADAPTER
 from ssim.results.flow import flow_data, triangles, volume_used
@@ -146,6 +147,8 @@ def setup_of(run: Run, notes: list[str]) -> dict:
               "bore_mm": 0, "rear_overhang_mm": 0, "rear_bore_mm": 20, "nose_length_mm": 0, "estimated": [], "published": []}
     return {"cal": cal, "load": load, "barrel": round(g["barrel_length_mm"] / 25.4, 3), "gpu": gpu, "thread": thread,
             "threadLen": round(length, 3), "mount": direct,
+            # The can has 1 mm cells there when this is missing.
+            **({"port_mm": port} if (port := run.info.get("port_mm") or port_cells({k: " ".join(v) for k, v in run.inputs.items()})) else {}),
             **({"material": run.info["material"]} if run.info.get("material") in materials() else {})}
 
 

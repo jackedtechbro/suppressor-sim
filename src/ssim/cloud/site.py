@@ -20,8 +20,13 @@ HANDOFF_MM = 50
 # A bare run took 18 to 20 minutes.
 BARE_HOURS = 0.75
 MIN_HOURS, MAX_HOURS = 0.5, 3.0
+# Cells in the can's side ports, in mm. 1 is what the rest of the can has.
+PORT_MM = (1, 0.5, 0.25, 0.125)
+# Finer ones take longer. A run that hits this can go on from its checkpoint like any other.
+MAX_PORT_HOURS = 16.0
 # The lowest spending cap that leaves both runs time to get somewhere, in dollars.
 MIN_CAP = 6
+MAX_CAP = 100
 PREPARE_S = 1800
 # How far the ends of an adapter's STL may be from what its dimensions say.
 ADAPTER_OFF_MM = 1.0
@@ -57,15 +62,19 @@ def put(run: dict, **changes) -> dict:
     return run
 
 
-def within(cap: float, gpu: str, bare: bool) -> tuple[float, float]:
+def max_hours(port_mm: float | None) -> float:
+    return MAX_PORT_HOURS if port_mm and port_mm < 1 else MAX_HOURS
+
+
+def within(cap: float, gpu: str, bare: bool, most: float = MAX_HOURS) -> tuple[float, float]:
     """Hours for the can and for its bare run that cost `cap` dollars at most, saving included."""
     hours, saving = cap / machines.rate(gpu), remote.GRACE_S / 3600
     if not bare:
-        return min(MAX_HOURS, hours - saving), 0
+        return min(most, hours - saving), 0
     hours -= 2 * saving
     # The bare run gets more than its usual third: a can can go on later, a bare run that runs out is lost.
     short = min(BARE_HOURS, max(0.4, 0.4 * hours))
-    return min(MAX_HOURS, hours - short), short
+    return min(most, hours - short), short
 
 
 # --- starting ---------------------------------------------------------------------------------------------------------
@@ -116,6 +125,18 @@ def _handoff(setup: dict, out: Path) -> Path:
     return handoff.write(out, document, result)
 
 
+def _cases(setup: dict, work: Path, stl: Path, adapter: Path | None) -> list[str]:
+    """Geometry for the can and for its bare run, and the bare run's case. Gives the options for the can's case."""
+    from ssim.cloud import case
+
+    handoff = _handoff(setup, work / "handoff")
+    _geometry(stl, setup, work / "can", adapter)
+    _geometry(None, setup, work / "bare")
+    options = ["--mode", "bullet", "--handoff", str(handoff), *GRID]
+    case.prepare(work / "bare", work / "cases/bare", options, SETTINGS, True)
+    return [*options, "--gap-cells", GAP_CELLS]
+
+
 def _has_bare(pair: str) -> bool:
     """Whether a bare run with this key has finished or is on its way."""
     from ssim.cloud.pairing import pair_of
@@ -147,18 +168,22 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
     try:
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
-            handoff = _handoff(setup, work / "handoff")
             # Under this name, since messages about the file show it.
             own = shutil.copyfile(adapter, work / "adapter.stl") if adapter.exists() else None
-            _geometry(stl, setup, work / "can", own)
-            _geometry(None, setup, work / "bare")
-            options = ["--mode", "bullet", "--handoff", str(handoff), *GRID]
-            case.prepare(work / "can", work / "cases/can", [*options, "--gap-cells", GAP_CELLS], SETTINGS, True)
-            case.prepare(work / "bare", work / "cases/bare", options, SETTINGS, True)
+            port = setup.get("port_mm") or 1
+            options = _cases(setup, work, stl, own)
+            inputs = case.prepare(work / "can", work / "cases/can", [*options, *(["--port-mm", str(port)] if port < 1 else [])], SETTINGS, True)
+            finer = case.port_cells(inputs) is not None
             pair, gpu = pair_key(work / "cases/can", solver), mine["gpu"]
             alone, (can_h, bare_h) = _has_bare(pair), (setup["hours"], BARE_HOURS)
             if setup.get("max_usd"):
-                can_h, bare_h = within(setup["max_usd"], gpu.lower(), not alone)
+                can_h, bare_h = within(setup["max_usd"], gpu.lower(), not alone, max_hours(port))
+            if finer:
+                from ssim.cloud import estimate
+
+                why = estimate.too_much(estimate.describe(port, estimate.of_case(work / "cases/can", gpu.lower()), gpu.lower()), can_h)
+                if why:
+                    raise ValueError(why)
             wanted = [("can", mine["name"], run_id, can_h)]
             if not alone:
                 bare_id = hashlib.sha256(f"bare {run_id}".encode()).hexdigest()[:8]
@@ -173,10 +198,10 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
                     shutil.copyfile(own, folder / ADAPTER)
                 until = case.read_inputs(folder / "case.inputs").get("run.stop_time")
                 info = {"name": name, **({"title": setup["name"], "material": setup.get("material")} if role == "can" else {}), "mode": "bullet", "wall_s": 0, "cost_usd": 0, "run_id": one, "case": setup["name"] if role == "can" else "bare",
-                        "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "solver_version": SOLVER_VERSION, "max_usd": round(most[role], 2), "pair": pair}
+                        "gpu": gpu, "started": started, "status": "running", "solver_commit": solver, "solver_version": SOLVER_VERSION, "max_usd": round(most[role], 2), "pair": pair, **({"port_mm": port} if role == "can" and finer else {})}
                 (folder / "run.json").write_text(json.dumps(info))
                 entry = mine if role == "can" else {"run_id": one, "name": name, "case": "bare", "gpu": gpu, "site": True, "for": run_id}
-                put(entry, state="queued", started=started, stop_ms=float(until) * 1e3 if until else None, max_usd=round(most[role], 2), pair=pair)
+                put(entry, state="queued", started=started, stop_ms=float(until) * 1e3 if until else None, max_usd=round(most[role], 2), pair=pair, **({"port_mm": port} if role == "can" and finer else {}))
             remote._commit()
             for role, name, one, hours in wanted:
                 calls.append(launch(name, gpu.lower(), hours))
@@ -197,6 +222,30 @@ def begin(run_id: str, setup: dict, solver: str, launch, stop) -> None:
         for left in (stl, adapter):
             left.unlink(missing_ok=True)
         remote._commit()
+
+
+def estimate_of(setup: dict, stl: bytes, adapter: bytes, solver: str) -> dict:
+    """What a run with this setup would take with each size of port cells. Starts nothing and keeps nothing."""
+    from ssim.cloud import estimate
+    from ssim.cloud.pairing import pair_key
+
+    with tempfile.TemporaryDirectory() as temporary:
+        work, gpu = Path(temporary), setup["gpu"].lower()
+        for name, data in (("can.stl", stl), ("adapter.stl", adapter)):
+            if data:
+                (work / name).write_bytes(data)
+        options = _cases(setup, work, work / "can.stl", work / "adapter.stl" if adapter else None)
+        found = estimate.table(work / "can", options, SETTINGS, gpu)
+        bare = estimate.describe(1, estimate.of_case(work / "cases/bare", gpu), gpu)
+        needed = not _has_bare(pair_key(work / "cases/bare", solver))
+    has_ports = bool(found["ports"])
+    for row in found["values"]:
+        hours = setup.get("hours")
+        if setup.get("max_usd"):
+            hours, _ = within(setup["max_usd"], gpu, needed, max_hours(row["port_mm"]))
+        row["refused"] = estimate.too_much(row, hours) if has_ports else None
+        row["limits"] = estimate.limits(row, gpu, needed)
+    return {"gpu": setup["gpu"], "bare": {"needed": needed, **{k: bare[k] for k in ("hours", "hours_range", "usd", "usd_range")}}, **found}
 
 
 def resume(run_id: str, hours: float, launch) -> dict:

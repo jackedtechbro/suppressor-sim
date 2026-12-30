@@ -14,6 +14,7 @@ It is a zip holding `mimetype` (first, uncompressed, `application/x-ssim`), `man
 |---|---|
 | `run_id`, `content_sha256` | The run's ID, and a hash over it and every file |
 | `setup.material` | The material picked when the run was set up, an id from `src/ssim/thermal/materials.yaml`. Missing when none was picked. It only sets what the app shows first: the heat figures cover every material |
+| `setup.port_mm` | Size of the cells in the can's side ports in mm: 0.5, 0.25 or 0.125. Missing when they were 1 mm like the rest of the can, or the can has no ports |
 | `setup.mount` | Always a direct thread, because the can's STL already holds any adapter. `solver.mounts` names what was joined to it |
 | `setup.mount_file` | Path of the STL of an adapter the user uploaded, as it came: mm, bore on z, z = 0 where the barrel's shoulder rests. It is also part of the can's STL, so don't draw both. Missing otherwise |
 | `setup.mount_z_mm` | Where that adapter's z = 0 is in this file's z |

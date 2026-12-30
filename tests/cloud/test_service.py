@@ -40,7 +40,7 @@ def modal(tmp_path, monkeypatch):
 
     client = TestClient(service.api(Volume(), KEY, lambda *a: calls["prepared"].append(a), launch,
                                 lambda call: calls["dead"].get(call), calls["stopped"].append,
-                                {"contract": 1, "solver": "abc123"}), headers=AUTH)
+                                {"contract": 1, "solver": "abc123"}, lambda *a: site.estimate_of(*a, "abc123")), headers=AUTH)
     calls["begin"] = lambda: site.begin(*calls["prepared"][-1], "abc123", launch, calls["stopped"].append)
     return client, tmp_path, calls
 
@@ -51,8 +51,18 @@ def stl() -> bytes:
         return plain.write_stl(Path(tmp) / "can.stl").read_bytes()
 
 
-def start(client, **changes):
-    return client.post("/library/runs", content=json.dumps({"setup": SETUP | changes, "facts": FACTS, "app": {}}).encode() + b"\n" + stl())
+@cache
+def ported_stl() -> bytes:
+    with tempfile.TemporaryDirectory() as tmp:
+        return plain.write_stl(Path(tmp) / "can.stl", "ported").read_bytes()
+
+
+def start(client, can=stl, **changes):
+    return client.post("/library/runs", content=json.dumps({"setup": SETUP | changes, "facts": FACTS, "app": {}}).encode() + b"\n" + can())
+
+
+def priced(client, can=stl, **changes):
+    return client.post("/library/estimate", content=json.dumps({"setup": SETUP | changes}).encode() + b"\n" + can())
 
 
 def begin(modal, **changes):
@@ -95,6 +105,79 @@ def test_a_cap_covers_both_runs(modal, gpu, cap):
     assert site.record(again)["max_usd"] <= cap + 0.01
 
 
+def test_finer_port_cells_run_with_the_ordinary_bare_run(modal):
+    client, root, calls = modal
+    begin(modal, can=ported_stl)
+    run = begin(modal, can=ported_stl, port_mm=0.5, hours=2)
+    # The second one needed no bare run of its own.
+    (bare, *_), (usual, *_), (finer, _, hours) = calls["launched"]
+    assert bare.startswith("bare-") and hours == 2
+    info, before = (json.loads((root / name / "run.json").read_text()) for name in (finer, usual))
+    assert info["port_mm"] == 0.5 and site.record(run)["port_mm"] == 0.5 and "port_mm" not in before and info["pair"] == before["pair"]
+    assert "refine.port0" in (root / finer / "case.inputs").read_text() and "refine.port0" not in (root / usual / "case.inputs").read_text()
+
+
+def test_port_cells_do_nothing_for_a_can_without_ports(modal):
+    client, root, calls = modal
+    begin(modal)
+    begin(modal, port_mm=0.125)
+    usual, finer = (root / calls["launched"][n][0] for n in (1, 2))
+    assert (usual / "case.inputs").read_text() == (finer / "case.inputs").read_text()
+    assert "port_mm" not in json.loads((finer / "run.json").read_text())
+
+
+def test_port_cells_that_cannot_finish_are_refused_before_a_gpu_starts(modal):
+    client, root, calls = modal
+    run = begin(modal, can=ported_stl, port_mm=0.125, max_usd=8)
+    assert not calls["launched"] and not list(root.glob("my-can*"))
+    record = site.record(run)
+    assert record["state"] == "failed" and "Raise the limit or pick coarser port cells" in record["reason"]
+
+
+def test_a_long_run_can_only_go_on_that_long_with_finer_port_cells(modal):
+    client, root, calls = modal
+    assert start(client, port_mm=0.25, hours=9).status_code == 200
+    assert start(client, port_mm=1, hours=9).status_code == 400
+    run = begin(modal, can=ported_stl, port_mm=0.5, hours=2)
+    site.put(site.record(run), state="stopped")
+    client.get("/library")
+    assert client.post(f"/library/{run}/resume", json={"hours": site.MAX_PORT_HOURS + 1}).status_code == 400
+    assert client.post(f"/library/{run}/resume", json={"hours": 9}).status_code == 200
+
+
+def test_an_estimate_covers_every_size_and_starts_nothing(modal):
+    client, root, calls = modal
+    r = priced(client, can=ported_stl, hours=None)
+    assert r.status_code == 200, r.text
+    told = r.json()
+    assert [v["port_mm"] for v in told["values"]] == list(site.PORT_MM) and told["suggested_port_mm"] == 0.5
+    assert "rule of thumb" in told["why"] and told["bare"]["needed"]
+    for a, b in zip(told["values"], told["values"][1:]):
+        assert a["cells"] < b["cells"] and a["hours"] < b["hours"] and a["usd"] < b["usd"]
+    for v in told["values"]:
+        assert v["hours_range"][0] < v["hours"] < v["hours_range"][1] and v["fits_gpu"] and v["refused"] is None
+        assert v["measured"] == (v["port_mm"] >= 0.5)
+    assert not calls["prepared"] and not calls["launched"] and not any(root.iterdir())
+
+    # With a cap, it says what starting would say.
+    capped = {v["port_mm"]: v["refused"] for v in priced(client, can=ported_stl, max_usd=8).json()["values"]}
+    assert capped[1] is None and "limit" in capped[0.125]
+
+
+def test_an_estimate_for_a_can_without_ports_says_so(modal):
+    client, root, calls = modal
+    told = priced(client).json()
+    assert told["suggested_port_mm"] == 1 and "does nothing" in told["why"] and told["ports"] == []
+    assert len({v["cells"] for v in told["values"]}) == 1 and not any(v["refused"] for v in told["values"])
+
+
+def test_a_bad_estimate_is_refused(modal):
+    client, root, calls = modal
+    assert priced(client, port_mm=0.3).status_code == 400
+    assert client.post("/library/estimate", content=json.dumps({"setup": SETUP}).encode() + b"\n" + stl(), headers={"authorization": "Bearer no"}).status_code == 401
+    assert priced(client, can=lambda: b"x" * 200).status_code == 400
+
+
 def test_a_bare_run_from_the_command_line_is_reused(modal):
     client, root, calls = modal
     begin(modal)
@@ -113,7 +196,7 @@ def test_a_bare_run_from_the_command_line_is_reused(modal):
     assert [c[0].split("-")[0] for c in calls["launched"][3:]] == ["bare", "my"]
 
 
-@pytest.mark.parametrize("bad", [{"cal": "50 BMG"}, {"hours": 9}, {"hours": True}, {"max_usd": 2}, {"max_usd": "9"}, {"barrel": "16"}, {"mount": "../../etc"}, {"gpu": "B200"}, {"material": "../etc"}])
+@pytest.mark.parametrize("bad", [{"cal": "50 BMG"}, {"hours": 9}, {"hours": True}, {"max_usd": 2}, {"max_usd": "9"}, {"barrel": "16"}, {"mount": "../../etc"}, {"gpu": "B200"}, {"port_mm": 0.3}, {"port_mm": True}, {"port_mm": "0.5"}, {"material": "../etc"}])
 def test_bad_setups_are_refused(modal, bad):
     client, root, calls = modal
     assert start(client, **bad).status_code == 400 and not calls["prepared"]

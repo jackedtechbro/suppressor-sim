@@ -70,8 +70,18 @@ def prepare(run_id: str, setup: dict) -> None:
     site.begin(run_id, setup, about()["solver"], launch, stop)
 
 
+# On its own, so it never waits for a run that is being prepared.
+@app.function(image=_full, max_containers=2, cpu=2, memory=4096, timeout=600, scaledown_window=30, **_common)
+def estimate(setup: dict, stl: bytes, adapter: bytes) -> dict:
+    remote._volume().reload()
+    try:
+        return site.estimate_of(setup, stl, adapter, about()["solver"])
+    except ValueError as error:
+        return {"error": str(error)}
+
+
 @app.function(image=_small, secrets=[modal.Secret.from_name(NAME)], max_containers=1, scaledown_window=60, **_common)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def web():
-    return api(remote._volume(), os.environ.get(KEY, ""), prepare.spawn, launch, ended, stop, about())
+    return api(remote._volume(), os.environ.get(KEY, ""), prepare.spawn, launch, ended, stop, about(), estimate.remote)

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,16 @@ def register(subparsers) -> None:
     p.add_argument("--resume", metavar="NAME", help="continue a stopped run from its checkpoint")
     p.add_argument("--detach", action="store_true", help="return as soon as it has started")
     p.set_defaults(run=_run)
+
+    p = subparsers.add_parser("estimate", help="what a run would take with each size of port cells", description=(
+        "Print the cells, hours, dollars and GPU memory a can's run would take with each --port-mm, and the ports it found. Starts nothing. "
+        "Options after -- go to solver/tools/make_case.py, as for `ssim run`."))
+    p.add_argument("case", type=Path, help="geometry folder of a can")
+    p.add_argument("options", nargs="*", metavar="-- CASE OPTIONS", help="e.g. -- --mode bullet --handoff <handoff.json> --gap-cells 2")
+    p.add_argument("--gpu", choices=("h100", "a100"), default="h100")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra solver input")
+    p.add_argument("--json", action="store_true", help="print it as JSON")
+    p.set_defaults(run=_estimate)
 
     p = subparsers.add_parser("fetch", help="wait for a Modal run and download its results")
     p.add_argument("name")
@@ -59,6 +70,24 @@ def register(subparsers) -> None:
 
     p = subparsers.add_parser("spend", help="estimated Modal spend so far")
     p.set_defaults(run=_spend)
+
+
+def _estimate(args) -> int:
+    from ssim.cloud import estimate
+
+    found = estimate.table(args.case, args.options, args.set, args.gpu)
+    if args.json:
+        print(json.dumps(found, indent=1))
+        return 0
+    for g in found["ports"]:
+        print(f"{g['kind']:8} z {g['z_from_mm']:6.1f} to {g['z_to_mm']:6.1f} mm, radius {g['r_from_mm']:4.1f} to {g['r_to_mm']:4.1f}: {g['count']}, {g['width_mm']:.1f} mm wide")
+    print(f"{'ports':>6} {'cells':>8} {'steps':>8} {'hours':>18} {'dollars':>18} {'memory':>7}")
+    for r in found["values"]:
+        spread = [f"{r[k]:.{n}f} ({r[f'{k}_range'][0]:.{n}f} to {r[f'{k}_range'][1]:.{n}f})" for k, n in (("hours", 1), ("usd", 0))]
+        note = estimate.too_much(r) or ("" if r["measured"] else "a guess: no run with cells this fine yet")
+        print(f"{r['port_mm']:6g} {r['cells'] / 1e6:6.1f} M {r['steps']:8} {spread[0]:>18} {spread[1]:>18} {r['gpu_memory_gb']:4.0f} GB  {note}".rstrip())
+    print(f"Suggested: {found['suggested_port_mm']:g} mm. {found['why']}")
+    return 0
 
 
 def _open_runs() -> list[tuple[str, dict]]:
@@ -117,6 +146,14 @@ def _run(args) -> int:
             raise ValueError("--name can't start with a dot or an underscore")
         folder = RUNS / name
         inputs = case.prepare(args.case, folder, args.options, args.set, gpu)
+        if case.port_cells(inputs) and "bullet.handoff" in inputs and gpu:
+            from ssim.cloud import estimate
+
+            row = estimate.describe(case.port_cells(inputs), estimate.of_case(folder, args.gpu), args.gpu)
+            if not row["fits_gpu"] or row["hours"] > args.max_hours:
+                shutil.rmtree(folder)
+                raise ValueError(f"{row['port_mm']:g} mm port cells need about {row['hours']:.1f} hours (${row['usd']:.0f}) and {row['gpu_memory_gb']:.0f} GB of GPU memory. "
+                                 + ("That is more than --max-hours" if row["fits_gpu"] else "That is more than the GPU has"))
         run = {"name": name, "mode": "bullet" if "bullet.handoff" in inputs else "kit", "wall_s": 0, "cost_usd": 0,
                "run_id": history.new_id(), "case": args.case.resolve().stem}
         with app.volume.batch_upload() as batch:

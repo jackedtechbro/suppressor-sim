@@ -110,7 +110,8 @@ def facts(file) -> dict:
             "id": m["run_id"], "name": _word(m["name"]), "bullet": (m.get("solver") or {}).get("mode") == "bullet", "gpu": "A100" if setup.get("gpu") == "A100" else "H100",
             "started": started.isoformat(), "old": m.get("sample_data") is not False,
             "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(name),
-                      "built_in": built_in if built_in is not None else m["can"].get("can_thread") == setup["thread"]},
+                      "built_in": built_in if built_in is not None else m["can"].get("can_thread") == setup["thread"],
+                      **({"port_mm": port} if (port := _number(setup.get("port_mm"))) else {})},
             "dB": can.get("front_dB") or None, "side_dB": can.get("side_dB") or None, "cost": _number(cost), "levels": {"can": level(can), "bare": level(bare)},
         }
     except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile):

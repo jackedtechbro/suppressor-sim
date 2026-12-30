@@ -71,8 +71,8 @@ def is_binary_stl(data: bytes) -> bool:
     return len(data) > 84 and len(data) == 84 + 50 * int.from_bytes(data[80:84], "little")
 
 
-def checked(setup: dict) -> dict:
-    """Only what a run needs, with every value inside its limits."""
+def checked(setup: dict, needs_hours: bool = True) -> dict:
+    """Only what a run needs, with every value inside its limits. An estimate can do without a time limit."""
     def number(key, low, high, needed=True):
         value = setup.get(key)
         if value is None and not needed:
@@ -86,6 +86,9 @@ def checked(setup: dict) -> dict:
             raise ValueError(f"{key} must be one of {', '.join(map(str, options))}")
         return setup[key]
 
+    port = setup.get("port_mm")
+    if port is not None and (isinstance(port, bool) or port not in site.PORT_MM):
+        raise ValueError(f"port_mm must be one of {', '.join(f'{v:g}' for v in site.PORT_MM)}")
     cal = one_of("cal", list(site.LOADS))
     mount, name = setup.get("mount"), str(setup.get("name", ""))
     if isinstance(mount, dict):
@@ -100,8 +103,8 @@ def checked(setup: dict) -> dict:
     return {"cal": cal, "load": one_of("load", list(site.LOADS[cal][1])), "barrel": number("barrel", 2, 30), "thread": setup["thread"],
             "threadLen": number("threadLen", 5, 30), "unit": one_of("unit", ["mm", "in", "m"]), "axis": one_of("axis", ["x", "y", "z"]),
             "flip": bool(setup.get("flip")), "mount": mount, "tilt": number("tilt", 0, 10, False), "runout": number("runout", 0, 10, False),
-            "material": material, "gpu": one_of("gpu", ["H100", "A100"]), "hours": number("hours", site.MIN_HOURS, site.MAX_HOURS),
-            "max_usd": number("max_usd", site.MIN_CAP, 100, False),
+            "material": material, "gpu": one_of("gpu", ["H100", "A100"]), "hours": number("hours", site.MIN_HOURS, site.max_hours(port) if needs_hours else site.MAX_PORT_HOURS, needs_hours),
+            "max_usd": number("max_usd", site.MIN_CAP, site.MAX_CAP, False), "port_mm": port,
             "name": re.sub(r"[^\w.-]+", "-", name)[:80].strip("-.") or "can"}
 
 
@@ -125,10 +128,10 @@ class Copies:
         return copy
 
 
-def api(volume, key: str, prepare, launch, ended, stop, about: dict):
+def api(volume, key: str, prepare, launch, ended, stop, about: dict, estimate=None):
     """The ASGI app, on a volume mounted at remote.VOLUME.
 
-    `about` tells an app which version this is. library.py keeps the history.
+    `about` tells an app which version this is. `estimate(setup, stl, adapter)` works out what a run would take. library.py keeps the history.
     """
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
@@ -195,8 +198,10 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         except Exception:
             return broke()
 
-    def received(limit, work):
-        """A call that brings a whole file. `work` also gets the request, for the run and the address it was sent to."""
+    def received(limit, work, changes=True):
+        """A call that brings a whole file. `work` also gets the request, for the run and the address it was sent to.
+
+        One that changes nothing on the volume doesn't hold up the others."""
         async def handle(request):
             given = request.headers.get("authorization", "").removeprefix("Bearer ")
             if not key or not hmac.compare_digest(given.encode(), key.encode()):
@@ -208,6 +213,8 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
                     return answer({"error": "The file is too large"}, 413)
 
             def run():
+                if not changes:
+                    return answer(work(bytes(data), request))
                 with lock:
                     volume.reload()
                     body = work(bytes(data), request)
@@ -241,13 +248,13 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         volume.commit()
         return answer(found)
 
-    def launched(data, _):
+    def sent(data, needs_hours=True):
         """One line of JSON that says what to do, then the can's STL, then the adapter's when the user uploaded one"""
         line, found, stl = data.partition(b"\n")
         try:
             told = json.loads(line) if found else None
-            setup, facts, size = told["setup"], told["facts"], told.get("mount_bytes") or 0
-            if not isinstance(told["app"], dict) or not isinstance(facts, dict) or type(size) is not int:
+            setup, size = told["setup"], told.get("mount_bytes") or 0
+            if not isinstance(setup, dict) or type(size) is not int:
                 raise TypeError
         except (KeyError, TypeError, ValueError):
             raise ValueError("Send the setup and the STL") from None
@@ -256,11 +263,18 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         stl, adapter = stl[:len(stl) - size], stl[len(stl) - size:]
         if max(len(stl), size) > MAX_STL:
             raise ValueError(f"The {'adapter' if size > MAX_STL else 'suppressor'}'s STL is over {MAX_STL >> 20} MB")
-        setup, run_id = checked(setup), secrets.token_hex(4)
+        setup = checked(setup, needs_hours)
         if isinstance(setup["mount"], dict) != bool(adapter):
             raise ValueError("An uploaded adapter needs both its STL and its dimensions")
         if adapter and not is_binary_stl(adapter):
             raise ValueError("The adapter must be a whole binary STL. Check mount_bytes")
+        return told, setup, stl, adapter
+
+    def launched(data, _):
+        told, setup, stl, adapter = sent(data)
+        if not all(isinstance(told.get(k), dict) for k in ("facts", "app")):
+            raise ValueError("Send the setup and the STL")
+        run_id = secrets.token_hex(4)
         try:
             library.add(run_id, told, stl, adapter)
         except (KeyError, TypeError):
@@ -272,6 +286,15 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         begin(run_id, setup)
         return {"id": run_id}
 
+    def priced(data, _):
+        _, setup, stl, adapter = sent(data, needs_hours=False)
+        if len(stl) <= 84:
+            raise ValueError("Send the setup and the STL")
+        found = estimate(setup, stl, adapter)
+        if "error" in found:
+            raise ValueError(found["error"])
+        return found
+
     def stopped(run_id):
         library.need(run_id)
         if not site.cancel(run_id, stop):
@@ -281,9 +304,9 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         run = library.need(run_id)
         if library.solver_of(run_id) != about["solver"]:
             raise ValueError("The simulator was updated since this run started, so it can't go on. Start it again")
-        hours = told.get("hours")
-        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not site.MIN_HOURS <= hours <= site.MAX_HOURS:
-            raise ValueError(f"hours must be from {site.MIN_HOURS} to {site.MAX_HOURS}")
+        hours, most = told.get("hours"), site.max_hours((site.record(run_id) or {}).get("port_mm"))
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not site.MIN_HOURS <= hours <= most:
+            raise ValueError(f"hours must be from {site.MIN_HOURS} to {most}")
         site.resume(run_id, hours, launch)
         library.put(run, state="queued", reason=None)
 
@@ -304,6 +327,7 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         Route(f"{kept}/share", received(library.MAX_FILE, share), methods=["PUT"]), Route(f"{kept}/share", guarded(saved(library.unshare)), methods=["DELETE"]),
         Route("/version", guarded(lambda _: answer(about))), Route("/library", guarded(listed)),
         Route("/library/runs", received(2 * MAX_STL + 65536, launched), methods=["POST"]),
+        Route("/library/estimate", received(2 * MAX_STL + 65536, priced, changes=False), methods=["POST"]),
         Route("/library/files", received(library.MAX_FILE, lambda data, _: {"id": library.keep(data)}), methods=["PUT"]),
         Route("/library/readings/{run_id:int}", guarded(saved(library.unread)), methods=["DELETE"]),
         Route(f"{kept}/file", served(library.file, "application/x-ssim")), Route(f"{kept}/can", served(lambda i: library.watched(i, library.CAN), "model/stl")),

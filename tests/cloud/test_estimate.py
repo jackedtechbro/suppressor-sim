@@ -1,0 +1,75 @@
+import subprocess
+import sys
+
+import pytest
+
+from ssim.cloud import case, estimate, grids, site
+from ssim.geometry import plain
+
+HAND_OFF = case.ROOT / "data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json"
+OPTIONS = ["--mode", "bullet", "--handoff", str(HAND_OFF), *site.GRID]
+
+
+@pytest.fixture(scope="module")
+def bare(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("bare")
+    plain.prepared(folder / "geometry", None)
+    return folder
+
+
+def test_the_grid_is_the_one_the_solver_makes(bare, tmp_path):
+    p = case.prepare(bare / "geometry", tmp_path / "case", OPTIONS, site.SETTINGS, True)
+    # From the log of a finished run of this same case.
+    assert [level.cells for level in grids.levels(p)] == [32768, 262144, 817664, 3160576, 4023296, 972800]
+    assert grids.levels(p)[-1].cell_m == pytest.approx(0.001)
+    # That run took 18.4 minutes.
+    assert estimate.of_case(tmp_path / "case")["hours"] * 60 == pytest.approx(18.4, rel=0.25)
+
+
+def test_cells_for_the_bullet_go_with_it(tmp_path):
+    plain.prepared(tmp_path / "geometry", "plain")
+    p = case.prepare(tmp_path / "geometry", tmp_path / "case", [*OPTIONS, "--gap-cells", "2"], site.SETTINGS, True)
+    gaps = [n for n in p["refine.zones"].split() if n.startswith("gap")]
+    during, after = grids.levels(p), grids.levels(p, bullet_gone=True)
+    assert bool(gaps) and sum(v.cells for v in during) >= sum(v.cells for v in after)
+
+
+def test_the_port_cells_of_a_case_can_be_read_back():
+    p = {"geometry.prob_lo": "-0.512 0 0", "geometry.prob_hi": "0.512 1 1", "amr.n_cell": "32 32 32", "refine.zones": "can port0 port1",
+         "refine.can.level": "5", "refine.port0.level": "6", "refine.port1.level": "7"}
+    assert case.port_cells(p) == 0.25
+    assert case.port_cells(p | {"refine.zones": "can gap0"}) is None
+
+
+@pytest.mark.parametrize("widths, fits, want", [
+    ([], site.PORT_MM, 1), ([6], site.PORT_MM, 1), ([2.1], site.PORT_MM, 0.5), ([2.1, 5, 5], site.PORT_MM, 0.25), ([0.2], site.PORT_MM, 0.125), ([0.2], (1, 0.5), 0.5)])
+def test_suggestions(widths, fits, want):
+    pick, why = estimate.suggest([{"kind": "opening", "width_mm": w} for w in widths] + [{"kind": "sleeve", "width_mm": 0.1}], {mm: mm in fits for mm in site.PORT_MM})
+    assert pick == want and (("rule of thumb" in why) if widths else ("does nothing" in why))
+
+
+def test_too_much_is_said_plainly():
+    def row(**told):
+        return estimate.describe(0.125, {"cells": 1, "steps": 1, "hours": 2.0, "gpu_memory_gb": 9.0} | told, "h100")
+
+    assert estimate.too_much(row()) is None and estimate.too_much(row(), 3) is None
+    assert "GPU memory" in estimate.too_much(row(gpu_memory_gb=99.0))
+    assert "16 at most" in estimate.too_much(row(hours=20.0))
+    assert "this run's limit" in estimate.too_much(row(), 1)
+    # The ordinary cells start as they always did.
+    assert estimate.too_much(row(hours=20.0) | {"port_mm": 1}, 1) is None
+
+
+@pytest.mark.parametrize("bare_needed", [True, False])
+@pytest.mark.parametrize("hours", [0.3, 2.0, 7.0])
+def test_the_limits_it_gives_are_enough(hours, bare_needed):
+    row = estimate.describe(0.25, {"cells": 1, "steps": 1, "hours": hours, "gpu_memory_gb": 9.0}, "h100")
+    limits = estimate.limits(row, "h100", bare_needed)
+    given, _ = site.within(limits["max_usd"], "h100", bare_needed, site.max_hours(0.25))
+    assert given >= limits["hours"] - 1e-9 and limits["hours"] >= min(row["hours_range"][1], site.MAX_PORT_HOURS)
+
+
+def test_the_web_part_needs_no_geometry_packages():
+    """The small container that answers requests has none of them."""
+    code = "import sys\nfor n in ('numpy', 'scipy', 'trimesh', 'manifold3d'): sys.modules[n] = None\nimport ssim.cloud.service"
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).returncode == 0

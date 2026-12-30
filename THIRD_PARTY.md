@@ -15,6 +15,8 @@ The instant estimate (`ssim rom`) started from this project by **[Cameron Sutcli
 
 The solver is built on [AMReX](https://github.com/AMReX-Codes/amrex) 26.12 (BSD-3-Clause). Its notice is in [runner/licenses/AMReX.txt](runner/licenses/AMReX.txt). On a GPU it also uses NVIDIA's CUDA runtime libraries, under NVIDIA's own terms ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)).
 
+`src/ssim/cloud/grids.py` works out the grid of a run before it starts. It follows AMReX's clustering (`AMReX_Cluster.cpp` and `AMReX_AmrMesh.cpp`), rewritten in Python.
+
 The Python and TypeScript packages it installs keep their own licences. They are listed in `pyproject.toml` and `rom/package.json`.
 
 ## Data

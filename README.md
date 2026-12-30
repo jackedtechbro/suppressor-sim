@@ -158,6 +158,7 @@ A website, a desktop or phone app, or a script can use a simulator installed the
 | `GET /version` | `contract`, `runner` (the installer's version) and `solver` |
 | `GET /library` | `runs`, newest first, and `readings` |
 | `POST /library/runs` | Starts a run and answers `{"id"}`. **This spends the user's money** |
+| `POST /library/estimate` | What a run would take with each size of [port cells](#port-cells). Starts nothing |
 | `GET /library/<id>/file` | The `.gcsim` of a saved run. Takes range requests |
 | `GET /library/<id>/can`, `/mount`, `/setup` | The can's STL, an uploaded adapter's STL and your `app` object, while the run goes |
 | `GET /library/<id>/live`, `/live/<n>` | The [flow so far](docs/live-frames.md) while the run goes: the list of frames, and one frame |
@@ -202,11 +203,36 @@ It is spread out here to be readable. Send it without line breaks.
 | `barrel`, `threadLen` | Barrel length in **inches**, and its thread length in **mm** |
 | `unit`, `axis`, `flip` | The STL's unit (`mm`, `in` or `m`) and which axis the bore is on. `flip` is `true` when the end that screws on is the high end of that axis |
 | `mount` | `null` when the barrel screws straight into the can. Otherwise a library adapter's ID (the part before the `:` in `data.json`), `generic:<barrel thread>:<can thread>`, or [the user's own](#an-adapter-of-the-users-own) |
-| `hours` | Time limit for the can's run, 0.5 to 3. A run that hits it is `stopped` and can be resumed |
+| `port_mm` | Optional: 1, 0.5, 0.25 or 0.125, the size of the [cells in the can's side ports](#port-cells). Leaving it out is the same as 1 |
+| `hours` | Time limit for the can's run, 0.5 to 3, or to 16 with `port_mm` under 1. A run that hits it is `stopped` and can be resumed |
 | `max_usd` | Optional, at least 6: the most the can's run and its bare run may cost together at the prices in `data.json`. Resuming can cost more |
 | `tilt`, `runout` | Optional, 0 to 10: bullet tilt in degrees, and how far off centre the can's front sits in mm. Only for the clearance check |
 
 **`facts`** is what the history shows. **`app`** is any object of yours, handed back by `/setup` so another device can show the run while it goes.
+
+### Port cells
+
+The can has 1 mm cells, which is coarse for a narrow port in its side. `port_mm` makes them smaller there, and the run takes longer. Ask what it costs first: `POST /library/estimate` takes the same body as starting a run. `facts` and `app` can be left out, and so can `hours` and `max_usd` in the setup. It uses no GPU and can take a minute or two:
+
+```json
+{
+  "gpu": "H100", "suggested_port_mm": 0.5, "why": "Ports in 2 places along the can, …",
+  "bare": {"needed": true, "hours": 0.32, "hours_range": [0.24, 0.41], "usd": 1.51, "usd_range": [1.13, 1.96]},
+  "values": [
+    {"port_mm": 0.5, "cells": 11708416, "steps": 68277, "hours": 1.12, "hours_range": [0.84, 1.51], "usd": 5.3, "usd_range": [3.98, 7.16],
+     "gpu_memory_gb": 10.0, "fits_gpu": true, "fits_time": true, "measured": true, "refused": null, "limits": {"hours": 1.75, "max_usd": 15}}
+  ],
+  "ports": [{"kind": "opening", "count": 6, "width_mm": 6.0, "z_from_mm": 53.7, "z_to_mm": 60.4, "r_from_mm": 17.2, "r_to_mm": 20.0}]
+}
+```
+
+- `values` has one entry for each size in `port_cells` of `data.json`. Its costs are for the can's run alone; add `bare` when it is `needed`.
+- `refused` is what starting would say with these `hours` and `max_usd`, or `null`. A refused run ends as `failed` before it uses a GPU.
+- `limits` are an `hours` and a `max_usd` that leave room for the top of the range, up to the most a run may have.
+- `measured` is `false` where no run with cells that fine has been made, so the range is a guess.
+- `why` is a sentence to show. The suggestion is a rule of thumb. A can without side ports gets 1, because the setting does nothing for it.
+
+An installed simulator from before this answers 405, and ignores `port_mm` when it starts a run. Only offer the setting where the estimate works.
 
 ### Following it
 

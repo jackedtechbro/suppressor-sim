@@ -89,6 +89,7 @@ def data() -> dict:
         "gpus": {name: {"usd_per_hour": round(spend.rate(name.lower()), 3)} for name in ("H100", "A100")},
         "hours": {"min": site.MIN_HOURS, "max": site.MAX_HOURS, "bare": site.BARE_HOURS},
         "cap": {"min_usd": site.MIN_CAP},
+        "port_cells": {"mm": list(site.PORT_MM), "default": 1, "hours_max": site.MAX_PORT_HOURS},
     }
 
 
