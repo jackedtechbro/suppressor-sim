@@ -27,7 +27,7 @@ GAS_R, GAS_GAMMA = 346.4, 1.24
 GB_PER_CELL = 0.85e-6
 # What the solver can use of an 80 GB card, with room for the bursts when it changes grids.
 GPU_GB = 70.0
-# How far a finished run may be from the estimate, for each cell size. Of the two finest, only half a run with 0.25 mm has been made.
+# How far a finished run may be from the estimate, for each cell size. Of the two finest, only one run with 0.25 mm has been made.
 SPREAD = {1: (0.75, 1.3), 0.5: (0.75, 1.35), 0.25: (0.65, 1.7), 0.125: (0.55, 2.2)}
 MEASURED_MM = 0.5
 # Cells wanted across the narrowest opening, and with ports in this many places or more along the can.
