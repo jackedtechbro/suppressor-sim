@@ -90,8 +90,8 @@ def stage(told: dict, out: Path) -> Path:
     _copy(SRC / "ssim/thermal/materials.yaml", payload / "ssim/thermal/materials.yaml")
     shutil.copytree(ROOT / "data", payload / "data", ignore=shutil.ignore_patterns("handoffs", ".DS_Store"))
     _copy(ROOT / "solver/tools/make_case.py", payload / "solver/tools/make_case.py")
-    contract = json.loads((ROOT / "contract/version.json").read_text())["contract"]
-    (payload / "about.json").write_text(json.dumps({"contract": contract, "runner": VERSION, "solver": told["commit"]}))
+    contract = json.loads((ROOT / "contract/version.json").read_text())
+    (payload / "about.json").write_text(json.dumps({"contract": contract["contract"], "runner": VERSION, "solver": told["commit"], "solver_version": contract["solver_version"]}))
     (payload / "solver.json").write_text(json.dumps(told))
     for path in NOTICES:
         _copy(path, out / "licenses" / path.name)

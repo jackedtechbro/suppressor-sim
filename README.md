@@ -155,7 +155,7 @@ A website, a desktop or phone app, or a script can use a simulator installed the
 
 | Request | What it does |
 |---|---|
-| `GET /version` | `contract`, `runner` (the installer's version) and `solver` |
+| `GET /version` | `contract`, `runner` (the installer's version), `solver` (its commit) and `solver_version`, the number in [contract/version.json](contract/version.json) |
 | `GET /library` | `runs`, newest first, and `readings` |
 | `POST /library/runs` | Starts a run and answers `{"id"}`. **This spends the user's money** |
 | `POST /library/estimate` | What a run would take with each size of [port cells](#port-cells). Starts nothing |
@@ -263,6 +263,8 @@ Each run in `GET /library` has a `state`:
 | `saved` | Done, and its file can be downloaded. `dB` is the headline figure |
 | `stopped` | Ran out of time. It can be resumed until the simulator gets a new solver |
 | `failed`, `cancelled` | Ended. `reason` says why |
+
+A run's `solver_version` is the solver it was made with. For a saved run it is the older of the can's and the bare run's. When it is lower than the one in `GET /version`, running the same setup again can give different figures. Neither field is there on an older simulator, or on a run that ended before its version was kept.
 
 Runs go on without your app. The simulator moves a finished run into the history the next time something asks for `/library`.
 

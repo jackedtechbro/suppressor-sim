@@ -14,6 +14,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ssim import SOLVER_VERSION, solver_version
 from ssim.cloud import live, remote, site
 
 FOLDER = "_library"
@@ -90,6 +91,12 @@ def _manifest(file) -> dict:
         return json.loads(z.read("manifest.json"))
 
 
+def _version(manifest: dict) -> int:
+    """The older of the solver versions of the can's run and its bare run"""
+    solver = manifest.get("solver") or {}
+    return min(int(solver_version(solver.get(k) or {})) for k in ("can", "bare"))
+
+
 def facts(file) -> dict:
     """What the history shows of a results file, from its manifest. The app checks the rest when it opens the file."""
     try:
@@ -108,7 +115,7 @@ def facts(file) -> dict:
         level = lambda side: {k: n for k, name in LEVELS.items() if (n := _number(side.get(name))) is not None}
         return {
             "id": m["run_id"], "name": _word(m["name"]), "bullet": (m.get("solver") or {}).get("mode") == "bullet", "gpu": "A100" if setup.get("gpu") == "A100" else "H100",
-            "started": started.isoformat(), "old": m.get("sample_data") is not False,
+            "started": started.isoformat(), "old": m.get("sample_data") is not False, "solver_version": _version(m),
             "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(name),
                       "built_in": built_in if built_in is not None else m["can"].get("can_thread") == setup["thread"],
                       **({"port_mm": port} if (port := _number(setup.get("port_mm"))) else {})},
@@ -236,7 +243,7 @@ def shared(token: str) -> Path:
 def add(run_id: str, told: dict, stl: bytes, mount: bytes) -> None:
     """A run about to start: what the app says of it, and the STLs and setup to show it with while it runs. `mount` is empty without an uploaded adapter."""
     given, setup, port = told["facts"], told["facts"]["setup"], told.get("setup", told["facts"]["setup"]).get("port_mm")
-    run = {"id": run_id, "name": _word(given["name"]), "bullet": True, "gpu": given["gpu"], "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "old": False,
+    run = {"id": run_id, "name": _word(given["name"]), "bullet": True, "gpu": given["gpu"], "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "old": False, "solver_version": SOLVER_VERSION,
            "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(setup["mount"]), "built_in": bool(setup["built_in"]),
                      **({"port_mm": port} if port in site.PORT_MM and port < 1 else {})}}
     place = folder(run_id)
@@ -248,11 +255,27 @@ def add(run_id: str, told: dict, stl: bytes, mount: bytes) -> None:
     put(run, state="preparing")
 
 
-def solver_of(run_id: str) -> str | None:
-    """The solver version a run started with. Another version can't read its checkpoint."""
+def _started_with(run_id: str) -> dict:
+    """What the solver's own folder says of a run, while there is one"""
     pending = site.record(run_id)
     path = remote.VOLUME / pending["name"] / "run.json" if pending else None
-    return json.loads(path.read_text()).get("solver_commit") if path and path.exists() else None
+    return json.loads(path.read_text()) if path and path.exists() else {}
+
+
+def solver_of(run_id: str) -> str | None:
+    """The solver commit a run started with. Another one can't read its checkpoint."""
+    return _started_with(run_id).get("solver_commit")
+
+
+def _dated(run: dict) -> dict:
+    """A run from before the history kept solver versions, with its own filled in for good"""
+    try:
+        if run["state"] == "saved":
+            return put(run, solver_version=_version(_manifest(folder(run["id"]) / FILE)))
+        info = _started_with(run["id"])
+        return put(run, solver_version=solver_version(info)) if info else run
+    except (OSError, KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile):
+        return run
 
 
 def _ended(run: dict, state: str, reason: str | None, cost: float | None = None) -> None:
@@ -314,7 +337,8 @@ def _all() -> list[dict]:
 
 def history(ended) -> dict:
     sync(ended)
-    runs = [run | {"watchable": run["state"] in GOING and (folder(run["id"]) / SETUP).exists()} | _span(run) for run in _all()]
+    known = [run if "solver_version" in run else _dated(run) for run in _all()]
+    runs = [run | {"watchable": run["state"] in GOING and (folder(run["id"]) / SETUP).exists()} | _span(run) for run in known]
     return {"runs": sorted(runs, key=lambda r: datetime.fromisoformat(r["started"]), reverse=True), "readings": _readings(), "modal": {"connected": True}}
 
 

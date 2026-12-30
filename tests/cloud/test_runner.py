@@ -38,7 +38,8 @@ def test_only_what_a_run_needs_is_in_it(compiled, tmp_path):
     assert not [f for f in files if f.endswith(".py") and "bad-idea" in (out / f).read_text().lower().replace(" ", "-")]
     assert {"licenses/LICENSE", "licenses/LICENSE-EXCEPTION.md", "licenses/AMReX.txt", "licenses/NOTICE.txt"} <= set(files)
     about = json.loads((out / "src/gcbench_simulate/payload/about.json").read_text())
-    assert about == {"contract": json.loads((ROOT / "contract/version.json").read_text())["contract"], "runner": pack.VERSION, "solver": "abc1234"}
+    contract = json.loads((ROOT / "contract/version.json").read_text())
+    assert about == {"contract": contract["contract"], "runner": pack.VERSION, "solver": "abc1234", "solver_version": contract["solver_version"]}
 
 
 def test_other_libraries_are_refused(compiled, tmp_path):

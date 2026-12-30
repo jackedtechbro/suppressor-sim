@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ssim import EXTENSION
+from ssim import EXTENSION, solver_version
 from ssim.cloud.case import port_cells
 from ssim.geometry.library import load_threads
 from ssim.results import ADAPTER
@@ -232,11 +232,6 @@ def content_hash(manifest: dict) -> str:
 def run_id_of(run: Run) -> str:
     """The run's id. Runs from before there were ids get one that stays the same each time."""
     return run.info.get("run_id") or hashlib.sha256(f"{run.path.resolve().name} {run.started.isoformat()}".encode()).hexdigest()[:8]
-
-
-def solver_version(info: dict) -> int:
-    """ssim.SOLVER_VERSION as it was when a run started. Runs from before it was kept are 1, except on the first solver with 2's fixes."""
-    return info.get("solver_version") or (2 if info.get("solver_commit") == "694a9fd" else 1)
 
 
 def pack(can: Run, bare: Run, name: str | None = None) -> tuple[bytes, dict]:

@@ -9,6 +9,7 @@ import zipfile
 import pytest
 from starlette.testclient import TestClient
 
+from ssim import SOLVER_VERSION
 from ssim.cloud import library, remote, service, site
 from ssim.results.pack import FORMAT
 
@@ -19,12 +20,12 @@ FACTS = {"name": "my can", "gpu": "H100", "setup": {"cal": "9mm", "load": "147 g
 READING = {"place": "m1", "weight": "A", "what": "can", "shots": [131.2, 132], "note": "calm"}
 
 
-def results(run_id="72455f36", mounts=()):
+def results(run_id="72455f36", mounts=(), **sides):
     """A results file with only what the history reads"""
     side = lambda level: {"front_dB": "15.3 dB", "side_dB": "24.3 dB", "spl_1m_dBA": level, "spl_ear_dBA": level + 5}
     manifest = {"format": FORMAT, "run_id": run_id, "name": "Plain", "started": "2026-12-26T02:47:34.000Z", "sample_data": False,
                 "can": {"file": "can/plain.stl", "can_thread": "1/2x28", "built_in": True}, "setup": SETUP | {"mount": {"name": "Direct thread"}},
-                "results": {"can": side(130.0) | {"cost_usd": 2.7}, "bare": side(150.0)}, "solver": {"mode": "bullet", "mounts": list(mounts)}}
+                "results": {"can": side(130.0) | {"cost_usd": 2.7}, "bare": side(150.0)}, "solver": {"mode": "bullet", "mounts": list(mounts)} | sides}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr(zipfile.ZipInfo("manifest.json"), json.dumps(manifest))
@@ -140,6 +141,40 @@ def test_a_run_from_start_to_its_file(modal):
     assert run["state"] == "saved" and "live" not in run and not run["watchable"]
     assert client.get(f"/library/{run_id}/file").content == results(run_id) and client.get(f"/library/{run_id}/can").status_code == 404
     assert not (root / name).exists() and site.record(run_id) is None
+
+
+@pytest.mark.parametrize("sides, version", [
+    ({}, 1), ({"can": {"solver_commit": "694a9fd"}, "bare": {"solver_version": 3}}, 2), ({"can": {"solver_version": 3}, "bare": {"solver_version": 3}}, 3),
+    ({"can": {"solver_version": 3}, "bare": {"solver_version": 2}}, 2)])
+def test_a_saved_run_says_the_older_of_its_solver_versions(modal, monkeypatch, sides, version):
+    client, _, _ = modal
+    run_id = client.put("/library/files", content=results(**sides)).json()["id"]
+    assert only(client)["solver_version"] == version
+    # One saved before the history kept it
+    library._write(library.folder(run_id) / library.RECORD, {k: v for k, v in library.get(run_id).items() if k != "solver_version"})
+    assert only(client)["solver_version"] == version
+    monkeypatch.setattr(library, "_manifest", lambda file: pytest.fail("the file was read again"))
+    assert only(client)["solver_version"] == version
+
+
+def test_a_run_says_its_solver_version_while_it_goes(modal):
+    client, root, _ = modal
+    run_id = start(client).json()["id"]
+    assert only(client)["solver_version"] == SOLVER_VERSION
+    library._write(library.folder(run_id) / library.RECORD, {k: v for k, v in library.get(run_id).items() if k != "solver_version"})
+    assert "solver_version" not in only(client)
+    folder = root / site.record(run_id)["name"]
+    folder.mkdir()
+    (folder / "run.json").write_text(json.dumps({"solver_commit": "694a9fd"}))
+    assert only(client)["solver_version"] == 2
+
+
+def test_a_damaged_file_does_not_stop_the_list(modal):
+    client, _, _ = modal
+    run_id = client.put("/library/files", content=results()).json()["id"]
+    library._write(library.folder(run_id) / library.RECORD, {k: v for k, v in library.get(run_id).items() if k != "solver_version"})
+    (library.folder(run_id) / library.FILE).write_bytes(b"broken")
+    assert only(client)["id"] == run_id and "solver_version" not in only(client)
 
 
 def test_cancelled_failed_stopped_and_lost(modal):

@@ -13,5 +13,11 @@ except PackageNotFoundError:  # copied into a container without being installed
 # 3: strong shocks along the grid no longer break up into fingers.
 SOLVER_VERSION = 3
 
+
+def solver_version(info: dict) -> int:
+    """SOLVER_VERSION as it was when a run started. Runs from before it was kept are 1, except on the first solver with 2's fixes."""
+    return info.get("solver_version") or (2 if info.get("solver_commit") == "694a9fd" else 1)
+
+
 # Results files were named .ssim up to December 27, 2026. What is inside didn't change, so both names open.
 EXTENSION, OLD_EXTENSION = ".gcsim", ".ssim"
