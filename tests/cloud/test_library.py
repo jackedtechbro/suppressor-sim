@@ -177,6 +177,18 @@ def test_a_bad_setup_starts_nothing(modal, change):
     assert not calls["prepared"] and client.get("/library").json()["runs"] == []
 
 
+def test_a_run_says_its_port_cells_while_it_goes(modal):
+    client, *_ = modal
+    assert start(client, SETUP | {"port_mm": 0.25, "hours": 9}).status_code == 200
+    assert only(client)["setup"]["port_mm"] == 0.25
+
+
+def test_ordinary_port_cells_are_left_out(modal):
+    client, *_ = modal
+    start(client, SETUP | {"port_mm": 1})
+    assert "port_mm" not in only(client)["setup"]
+
+
 def sent(client, path, meanwhile, **headers):
     """Gets `path`, and calls `meanwhile` when each part of the answer is on its way. Returns the status, headers and body."""
     got, body = {}, bytearray()

@@ -1,10 +1,12 @@
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from ssim.cloud import case, estimate, grids, site
 from ssim.geometry import plain
+from ssim.geometry.mesh import frame
 
 HAND_OFF = case.ROOT / "data/handoffs/9mm-luger-16in/147-xtp-ultimate-max-50mm/handoff.json"
 OPTIONS = ["--mode", "bullet", "--handoff", str(HAND_OFF), *site.GRID]
@@ -43,6 +45,14 @@ def test_the_boxes_to_draw_hold_the_cells_they_should(bare, tmp_path):
     assert [g["cell_mm"] for g in finest] == [1]
     muzzle = float(p["bullet.muzzle_z"]) * 1e3
     assert any(b[0] < 0 < b[3] and b[1] < 0 < b[4] and b[2] < muzzle < b[5] for b in finest[0]["boxes_mm"])
+
+
+@pytest.mark.parametrize("bore, flip, want", [
+    ((0, 0, 1), False, ["x", "y"]), ((0, 0, 1), True, ["x", "-y"]), ((0, 1, 0), False, ["x", "-z"]), ((0, 1, 0), True, ["x", "z"]),
+    ((1, 0, 0), False, ["y", "z"]), ((1, 0, 0), True, ["y", "-z"])])
+def test_the_axes_are_the_ones_the_readme_gives(bore, flip, want):
+    turn = np.diag([1, -1, -1] if flip else [1, 1, 1]) @ frame(np.array(bore))
+    assert [("-" if row.sum() < 0 else "") + "xyz"[abs(row).argmax()] for row in turn[:2]] == want
 
 
 def test_the_port_cells_of_a_case_can_be_read_back():

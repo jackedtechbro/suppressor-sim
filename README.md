@@ -231,8 +231,25 @@ The can has 1 mm cells, which is coarse for a narrow port in its side. `port_mm`
 - `refused` is what starting would say with these `hours` and `max_usd`, or `null`. A refused run ends as `failed` before it uses a GPU.
 - `limits` are an `hours` and a `max_usd` that leave room for the top of the range, up to the most a run may have.
 - `measured` is `false` where no run with cells that fine has been made, so the range is a guess.
-- `grid` is where the cells are, to draw before a run. Each box is `[x0, y0, z0, x1, y1, z1]` in mm, in the same place as the can in a `.gcsim` file, and its cells start at its corner. Where boxes overlap, the finest one counts. Sizes above the can's 1 mm are left out, and so are the cells around the bullet, which go away once it has left.
+- `grid` is where the cells are, to draw before a run. Each box is `[x0, y0, z0, x1, y1, z1]` in mm, on the solver's [axes](#axes-in-an-estimate), and its cells start at its corner. Where boxes overlap, the finest one counts. Sizes above the can's 1 mm are left out, and so are the cells around the bullet, which go away once it has left.
 - `why` is a sentence to show. The suggestion is a rule of thumb. A can without side ports gets 1, because the setting does nothing for it.
+
+#### Axes in an estimate
+
+`grid` and `ports` have the bore on z, +z toward the exit, and z = 0 at the can's own rear face. An adapter that sticks out behind the can is below 0. A `.gcsim` file has its z = 0 at the rear of the adapter instead, so there every z is larger by that much.
+
+x and y come from your STL like this:
+
+| Bore on | `flip` | x, y in the estimate |
+|---|---|---|
+| z | no | x, y of the STL |
+| z | yes | x, −y |
+| y | no | x, −z |
+| y | yes | x, z |
+| x | no | y, z |
+| x | yes | y, −z |
+
+They are measured from the bore, not from the STL's own zero.
 
 An installed simulator from before this answers 405, and ignores `port_mm` when it starts a run. Only offer the setting where the estimate works.
 

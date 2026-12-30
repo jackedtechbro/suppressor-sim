@@ -235,9 +235,10 @@ def shared(token: str) -> Path:
 
 def add(run_id: str, told: dict, stl: bytes, mount: bytes) -> None:
     """A run about to start: what the app says of it, and the STLs and setup to show it with while it runs. `mount` is empty without an uploaded adapter."""
-    given, setup = told["facts"], told["facts"]["setup"]
+    given, setup, port = told["facts"], told["facts"]["setup"], told.get("setup", told["facts"]["setup"]).get("port_mm")
     run = {"id": run_id, "name": _word(given["name"]), "bullet": True, "gpu": given["gpu"], "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "old": False,
-           "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(setup["mount"]), "built_in": bool(setup["built_in"])}}
+           "setup": {"cal": _word(setup["cal"]), "load": _word(setup["load"]), "barrel": _number(setup["barrel"]), "thread": _word(setup["thread"]), "mount": _word(setup["mount"]), "built_in": bool(setup["built_in"]),
+                     **({"port_mm": port} if port in site.PORT_MM and port < 1 else {})}}
     place = folder(run_id)
     place.mkdir(parents=True, exist_ok=True)
     (place / CAN).write_bytes(stl)
