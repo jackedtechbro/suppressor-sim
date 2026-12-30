@@ -199,7 +199,7 @@ void Solver::build_static_geometry (int lev)
     }
 }
 
-Box Solver::tube_box (int lev, Real t0, Real t1) const
+Box Solver::tube_box (int lev, double t0, double t1) const
 {
     auto const dx = geom[lev].CellSizeArray();
     auto const plo = geom[lev].ProbLoArray();
@@ -211,7 +211,7 @@ Box Solver::tube_box (int lev, Real t0, Real t1) const
     return {IntVect(ic - half, jc - half, k0), IntVect(ic + half - 1, jc + half - 1, k1)};
 }
 
-void Solver::move_geometry (int lev, Real t0, Real t1)
+void Solver::move_geometry (int lev, double t0, double t1)
 {
     auto& L = m_lev[lev];
     auto const dx = geom[lev].CellSizeArray();

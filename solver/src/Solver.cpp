@@ -809,7 +809,7 @@ void Solver::fill_ghosts (int lev, MultiFab& U)
             b.setHi(d, t);
         }
     }
-    amrex::FillPatchTwoLevels(U, m_time, {&m_lev[lev-1].U}, {m_time}, {&U}, {m_time}, 0, 0, NCONS,
+    amrex::FillPatchTwoLevels(U, Real(m_time), {&m_lev[lev-1].U}, {Real(m_time)}, {&U}, {Real(m_time)}, 0, 0, NCONS,
                               geom[lev-1], geom[lev], cbc, 0, fbc, 0, refRatio(lev-1), &cell_cons_interp, bcs, 0);
 }
 
@@ -1556,7 +1556,10 @@ void Solver::run ()
         if (!m_dropped && m_bullet.active && m_bullet.base(m_time) > m_drop_z) { drop_zones(); cells = count_cells(); }
         Real next = compute_dt();
         if (m_step < 10) { next *= 0.2; } else if (m_last_dt > 0) { next = std::min(next, Real(1.2) * m_last_dt); }
-        const Real dt = std::min(next, m_stop - m_time);
+        const double left = m_stop - m_time;
+        Real dt = std::min(next, Real(left));
+        // A float that rounded down would leave a sliver of time for one more step.
+        if (dt < left && dt < next) { dt = std::nextafter(dt, next); }
         advance(dt);
         m_time += dt;
         m_bullet.push(m_time, m_impulse);
