@@ -414,6 +414,16 @@ Every check and known limit is in [solver/VALIDATION.md](solver/VALIDATION.md).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting problems and making changes, and [AGENTS.md](AGENTS.md) for coding agents.
 
+### Help wanted
+
+Nobody is working on these. Open an issue before you start, so we can agree on the approach.
+
+- **Gas burning after it leaves the barrel (flash and afterburn).** Propellant gas still holds fuel, mostly carbon monoxide and hydrogen, and can burn once it mixes with hot enough air. The solver mixes the two but never burns them, so it misses that heat, pressure and flash. It would need:
+  - what is left to burn for each powder, from a published source
+  - a rule for when it lights and how fast it burns, working with the k-epsilon turbulence in [Turbulence.H](solver/src/Turbulence.H), and its heat added to the gas in [Eos.H](solver/src/Eos.H) and [Solver.cpp](solver/src/Solver.cpp)
+  - checks against a chemistry code such as [Cantera](https://cantera.org), and against published muzzle flash or blast measurements
+  - a switch that is off by default, with results unchanged when it is off
+
 ## Credits and references
 
 - **Bad Idea Labs `physics-core`** by [Cameron Sutcliff](https://www.cameronsutcliff.com/): the instant estimate is adapted from its chamber model.
