@@ -72,7 +72,7 @@ You also need [uv](https://docs.astral.sh/uv/). For B and C, clone this repo and
 ### A. Your own simulator on Modal
 
 ```sh
-uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.11.0/gcbench_simulate-1.11.0-py3-none-any.whl gcbench-simulate install
+uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.12.0/gcbench_simulate-1.12.0-py3-none-any.whl gcbench-simulate install
 ```
 
 This signs you in to Modal, installs the compiled solver there and prints a private link. **Anyone with the link can start runs you pay for.** Your designs, results and bill stay in your account. [runner/README.md](runner/README.md) covers updating, changing the key and removing it.
@@ -232,7 +232,7 @@ The can has 1 mm cells, which is coarse for a narrow port in its side. `port_mm`
 - `limits` are an `hours` and a `max_usd` that leave room for the top of the range, up to the most a run may have.
 - `measured` is `false` where no run with cells that fine has been made, so the range is a guess.
 - `grid` is where the cells are, to draw before a run. Each box is `[x0, y0, z0, x1, y1, z1]` in mm, on the solver's [axes](#axes-in-an-estimate), and its cells start at its corner. Where boxes overlap, the finest one counts. Sizes above the can's 1 mm are left out, and so are the cells around the bullet, which go away once it has left.
-- `why` is a sentence to show. The suggestion is a rule of thumb. A can without side ports gets 1, because the setting does nothing for it.
+- `why` is a sentence to show. The suggestion is a rule of thumb, and never finer than 0.5 mm. Finer cells can still be picked. A can without side ports gets 1, because the setting does nothing for it.
 
 #### Axes in an estimate
 
