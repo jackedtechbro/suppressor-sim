@@ -10,8 +10,11 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+
+from ssim.cloud import live
 
 REPO = Path("/repo")
 # A person's own Modal account uses another one (home.py).
@@ -19,6 +22,8 @@ VOLUME_NAME = os.environ.get("SSIM_VOLUME", "ssim-runs")
 VOLUME = Path("/runs")
 SCRATCH = Path("/tmp/work")
 SYNC_S = 120
+# How often new frames of the flow go to the volume in between, for whoever is watching.
+LIVE_S = 30
 # How far past its time limit a run may go, counted from its launch.
 GRACE_S = 900
 STARTED = "started"
@@ -119,8 +124,6 @@ def reason(tail: str) -> str:
 
 def work_out(case: Path) -> None:
     """Sound, and heat and strength for a can, into the run's post folder unless they are there. A failure only leaves them out of the file."""
-    import traceback
-
     from ssim.acoustics.run import sound, write_post
     from ssim.results.run import Run
     from ssim.thermal.run import heat
@@ -176,6 +179,18 @@ def after(case: Path, info: dict) -> None:
             pack(waiting, json.loads((waiting / "run.json").read_text()))
 
 
+def _frames(info: dict, scratch: Path) -> subprocess.Popen | None:
+    """Starts making frames of the flow for a run an app can show. The run goes on without them if that fails."""
+    try:
+        from ssim.cloud import library
+
+        if "run_id" in info and (library.folder(info["run_id"]) / library.SETUP).exists():
+            return live.start(scratch)
+    except Exception:
+        traceback.print_exc()
+    return None
+
+
 def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict:
     """Run one case from the volume, resuming from its checkpoint when it has one."""
     case, scratch = VOLUME / run_id, SCRATCH / run_id
@@ -204,6 +219,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
     if resume:
         command.append("run.restart=1")
     started = time.time()
+    frames = _frames(info, scratch)
     with open(out / "log.txt", "a" if resume else "w") as log:
         process = subprocess.Popen(command, cwd=scratch, env=env, text=True, bufsize=1,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -215,6 +231,7 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
         with contextlib.suppress(ValueError):  # not the main thread
             signal.signal(signal.SIGTERM, stop)
         last, tail, speed, at = time.time(), [], None, None
+        shown = last
         try:
             for line in process.stdout:
                 log.write(line)
@@ -226,14 +243,25 @@ def solve(run_id: str, gpu: bool, wall_limit_s: float, extra: list[str]) -> dict
                     at = float(m[1])
                 if time.time() - last > SYNC_S:
                     log.flush()
+                    live.save(scratch, case)
                     sync(out, saved)
                     note(info, t_ms=at)
-                    last = time.time()
+                    last = shown = time.time()
+                elif time.time() - shown > LIVE_S:
+                    shown = time.time()
+                    if live.save(scratch, case):
+                        # The next sync commits them if this one can't.
+                        with contextlib.suppress(Exception):
+                            _commit()
             code = process.wait()
         finally:
             process.kill()
+            if frames:
+                frames.kill()
+                frames.wait()
             log.flush()
             sync(out, saved)
+            live.save(scratch, case)
     text = "".join(tail)
     status = "failed" if code else "stopped" if "STOPPED EARLY" in text else "done"
     if status == "done":

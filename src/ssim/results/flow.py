@@ -181,6 +181,30 @@ def lead_in(run: Run, fields: list) -> list:
     return before if run.mode == "bullet" else before[-1:]
 
 
+def velocity(run: Run, corner: np.ndarray, h: float, values: np.ndarray, can_radius: float | None) -> tuple[dict, np.ndarray]:
+    """Where a field's cells are, in mm, and its velocity without the gas beside the can."""
+    nz, ny, nx = values.shape[1:]
+    reach = (nx - 1) / 2 * h
+    if nx != ny or np.abs(corner[:2] + nx / 2 * h).max() > h / 100:
+        raise ValueError("the 3D box must be square and centred on the bore")
+    speeds = values[:3]
+    if can_radius:
+        axis = -reach + h * np.arange(nx)
+        z = corner[2] + h * (np.arange(nz) + 0.5)
+        beside = (np.hypot(axis[:, None], axis) >= can_radius)[None] & (z <= run.exit_z)[:, None, None]
+        speeds = np.where(beside, np.nan, speeds)
+    return {"n": nx, "nz": nz, "R": round(reach * 1e3, 4), "z0": round((corner[2] + h / 2 + run.shift) * 1e3, 4), "h": round(h * 1e3, 5)}, speeds
+
+
+def top_speed(frames: list) -> int:
+    return max(SPEED_SCALE, int(np.ceil(max(np.nanmax(np.abs(f)) for f in frames))))
+
+
+def coded_speed(frame: np.ndarray, top: int) -> str:
+    code = np.round(np.sign(frame) * np.sqrt(np.abs(frame) / top) * 127)
+    return packed(np.where(np.isnan(code), -128, code).astype(np.int8).tobytes())
+
+
 def volume(run: Run, fields: list, can_radius: float | None, read=lambda t, path: read_field(path)) -> dict:
     """Velocity on the solver's own grid at every saved frame up to VOLUME_END_MS, with the bullet's last stretch of barrel."""
     last = min(fields, key=lambda f: abs(f[0] * 1e3 - VOLUME_END_MS))[0]
@@ -189,24 +213,17 @@ def volume(run: Run, fields: list, can_radius: float | None, read=lambda t, path
         chosen = [chosen[i] for i in np.linspace(0, len(chosen) - 1, MAX_FRAMES).round().astype(int)]
     frames = []
     for t, path in chosen:
-        corner, h, values = read(t, path)
-        nz, ny, nx = values.shape[1:]
-        reach = (nx - 1) / 2 * h
-        if nx != ny or np.abs(corner[:2] + nx / 2 * h).max() > h / 100:
-            raise ValueError(f"{path}: the 3D box must be square and centred on the bore")
-        if can_radius:
-            axis = -reach + h * np.arange(nx)
-            z = corner[2] + h * (np.arange(nz) + 0.5)
-            beside = (np.hypot(axis[:, None], axis) >= can_radius)[None] & (z <= run.exit_z)[:, None, None]
-            values[:, beside] = np.nan
-        frames.append(values[:3])
-    top = max(SPEED_SCALE, int(np.ceil(max(np.nanmax(np.abs(f)) for f in frames))))
-    out = []
-    for frame in frames:
-        code = np.round(np.sign(frame) * np.sqrt(np.abs(frame) / top) * 127)
-        out.append(packed(np.where(np.isnan(code), -128, code).astype(np.int8).tobytes()))
-    return {"times": [round(t * 1e3, 3) + 0.0 for t, _ in chosen], "u": out, "max": top, "n": nx, "nz": nz,
-            "R": round(reach * 1e3, 4), "z0": round((corner[2] + h / 2 + run.shift) * 1e3, 4), "h": round(h * 1e3, 5)}
+        box, speeds = velocity(run, *read(t, path), can_radius)
+        frames.append(speeds)
+    top = top_speed(frames)
+    return {"times": [round(t * 1e3, 3) + 0.0 for t, _ in chosen], "u": [coded_speed(f, top) for f in frames], "max": top, **box}
+
+
+def on_cut(values: np.ndarray) -> np.ndarray:
+    """Pressure on y = 0 as [x, z]."""
+    # y = 0 is a cell face, so average the two rows beside it where both hold gas.
+    a, b = values[3, :, (values.shape[2] - 1) // 2], values[3, :, values.shape[2] // 2]
+    return np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2)).T
 
 
 def mid_plane(run: Run, fields: list, read=lambda t, path: read_field(path)) -> dict:
@@ -217,10 +234,8 @@ def mid_plane(run: Run, fields: list, read=lambda t, path: read_field(path)) -> 
     planes = []
     for t, path in kept:
         corner, h, values = read(t, path)
-        # y = 0 is a cell face, so average the two rows beside it where both hold gas.
-        a, b = values[3, :, (values.shape[2] - 1) // 2], values[3, :, values.shape[2] // 2]
-        planes.append(np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2)))
-    p = np.stack(planes).transpose(0, 2, 1)
+        planes.append(on_cut(values))
+    p = np.stack(planes)
     return {"t": np.array([t for t, _ in kept]), "x0": corner[0] + h / 2, "z0": corner[2] + h / 2, "h": h, "p": p - run.ambient_Pa}
 
 

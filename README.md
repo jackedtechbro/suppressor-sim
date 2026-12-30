@@ -72,7 +72,7 @@ You also need [uv](https://docs.astral.sh/uv/). For B and C, clone this repo and
 ### A. Your own simulator on Modal
 
 ```sh
-uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.9.0/gcbench_simulate-1.9.0-py3-none-any.whl gcbench-simulate install
+uvx --from https://github.com/jjjrmy/suppressor-sim/releases/download/v1.10.0/gcbench_simulate-1.10.0-py3-none-any.whl gcbench-simulate install
 ```
 
 This signs you in to Modal, installs the compiled solver there and prints a private link. **Anyone with the link can start runs you pay for.** Your designs, results and bill stay in your account. [runner/README.md](runner/README.md) covers updating, changing the key and removing it.
@@ -160,6 +160,7 @@ A website, a desktop or phone app, or a script can use a simulator installed the
 | `POST /library/runs` | Starts a run and answers `{"id"}`. **This spends the user's money** |
 | `GET /library/<id>/file` | The `.gcsim` of a saved run. Takes range requests |
 | `GET /library/<id>/can`, `/mount`, `/setup` | The can's STL, an uploaded adapter's STL and your `app` object, while the run goes |
+| `GET /library/<id>/live`, `/live/<n>` | The [flow so far](docs/live-frames.md) while the run goes: the list of frames, and one frame |
 | `POST /library/<id>/cancel` | Stops a run |
 | `POST /library/<id>/resume` | Goes on with a `stopped` run: `{"hours": 1}` |
 | `PUT /library/<id>/share` | Shares a saved run. The body is a [shared copy](docs/gcsim-format.md#shared-copies) your app makes. Answers `{"token", "address", "at", "size"}`, which `GET /library` also gives as the run's `share`. Sharing again ends the old token |
@@ -213,7 +214,7 @@ Each run in `GET /library` has a `state`:
 
 | State | Meaning |
 |---|---|
-| `preparing`, `queued`, `running`, `waiting`, `packing`, `ready` | Under way. `live` can have `t_ms` of `stop_ms` simulated, and `cost_usd` so far |
+| `preparing`, `queued`, `running`, `waiting`, `packing`, `ready` | Under way. `live` can have `t_ms` of `stop_ms` simulated, and `cost_usd` so far, and `frames` says how much of the [flow](docs/live-frames.md) can be drawn already |
 | `saved` | Done, and its file can be downloaded. `dB` is the headline figure |
 | `stopped` | Ran out of time. It can be resumed until the simulator gets a new solver |
 | `failed`, `cancelled` | Ended. `reason` says why |

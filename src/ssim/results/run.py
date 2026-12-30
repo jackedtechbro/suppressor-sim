@@ -166,6 +166,14 @@ class Run:
         """Added to z so the rear of can.stl, which can include a mount, sits at 0."""
         return max(0.0, -(self.geometry.get("rear_z_mm") or 0.0) / 1e3) if self.can_stl else 0.0
 
+    @property
+    def twist_mm(self) -> float | None:
+        """How far the bullet travels per turn, minus for left-hand twist. None for runs that didn't turn it."""
+        barrel = self.handoff.get("barrel", {})
+        if self.inputs.get("bullet.spin", ["0"])[0] != "1" or not barrel.get("twist_m_per_turn"):
+            return None
+        return round(barrel["twist_m_per_turn"] * 1e3 * (1 if barrel["twist_direction"] == "right" else -1), 2)
+
     def check_finished(self) -> None:
         log, status = self.path / "out/log.txt", self.info.get("status", "done")
         if log.exists():

@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ssim.cloud import remote, site
+from ssim.cloud import live, remote, site
 
 FOLDER = "_library"
 RECORD, FILE, CAN, MOUNT, SETUP = "run.json", "result.ssim", "can.stl", "mount.stl", "setup.json"
@@ -150,6 +150,21 @@ def watched(run_id: str, name: str) -> Path:
     return path
 
 
+def frame(run_id: str, n: int | None = None) -> Path:
+    """One frame of the flow of a run in progress, or the index of them"""
+    pending = site.record(run_id) if need(run_id)["state"] in GOING else None
+    path = live.file(remote.VOLUME / pending["name"], n) if pending else None
+    if path is None or not path.exists():
+        raise LookupError("This run has no such live frame")
+    return path
+
+
+def _span(run: dict) -> dict:
+    pending = site.record(run["id"]) if run["state"] in GOING else None
+    frames = live.span(remote.VOLUME / pending["name"]) if pending else None
+    return {"frames": frames} if frames else {}
+
+
 def remove(run_id: str) -> None:
     """Takes a run out of the history, with its file and its readings"""
     if need(run_id)["state"] in GOING:
@@ -279,6 +294,8 @@ def sync(ended) -> None:
             _collect(run, now)
         elif state == "unpacked":
             _ended(run, "failed", f"It finished, but its results file could not be made. Modal still has the raw results. {now.get('reason') or ''}".strip(), now.get("cost_usd"))
+            # The raw results stay, but nothing shows these any more.
+            shutil.rmtree(live.file(remote.VOLUME / now["name"]).parent, ignore_errors=True)
         elif state in ("failed", "cancelled"):
             _ended(run, state, now.get("reason"), now.get("cost_usd"))
             site.forget(now)
@@ -295,7 +312,7 @@ def _all() -> list[dict]:
 
 def history(ended) -> dict:
     sync(ended)
-    runs = [run | {"watchable": run["state"] in GOING and (folder(run["id"]) / SETUP).exists()} for run in _all()]
+    runs = [run | {"watchable": run["state"] in GOING and (folder(run["id"]) / SETUP).exists()} | _span(run) for run in _all()]
     return {"runs": sorted(runs, key=lambda r: datetime.fromisoformat(r["started"]), reverse=True), "readings": _readings(), "modal": {"connected": True}}
 
 

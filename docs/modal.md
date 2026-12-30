@@ -98,6 +98,7 @@ This is for runs started from an app. `PUT /library/<id>/share` stores a [shared
 - The image holds the solver built twice, with CUDA for the A100 and H100 and for CPU. The first run after a change in `solver/` rebuilds it, which takes one to two minutes. It is always the committed solver: uncommitted edits are left out. `run.json` records the commit, and a resumed run uses the same one.
 - Each run is a self-contained folder: `case.inputs`, `geometry/`, `handoff/`, `out/` and `run.json`. It is uploaded to the Modal Volume `ssim-runs`.
 - The solver writes to the container's disk. New results are copied to the volume every two minutes, and the solver writes a checkpoint every ten. If Modal takes the machine away, the run starts again from the last one.
+- For a run started from an app, a second process in the same container turns each saved 3D field into a small [live frame](live-frames.md). It runs at the lowest CPU priority, and if it fails the run goes on without it. New frames go to the volume with the results, or up to every 30 seconds in between. They sit in the run's own folder, so they are deleted with its raw output.
 - Checkpoints stay on the volume. Everything else in `out/` is downloaded.
 - For geometry folders the grid uses `amr.max_grid_size=128` and `amr.grid_eff=0.7`. A GPU wants few large boxes: with 0.95 the same case has 1048 boxes instead of 127 and takes 3.8 times longer per step.
 

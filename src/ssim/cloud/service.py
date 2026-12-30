@@ -134,7 +134,7 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     from starlette.middleware.cors import CORSMiddleware
     from starlette.applications import Starlette
     from starlette.concurrency import run_in_threadpool
-    from starlette.responses import FileResponse, JSONResponse
+    from starlette.responses import FileResponse, JSONResponse, Response
     from starlette.routing import Route
 
     # One container serves everything, so this keeps two calls from changing the same record.
@@ -165,7 +165,8 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
             def run():
                 with lock:
                     volume.reload()
-                    return work(request.path_params.get("run_id"), told) if body else work(request.path_params.get("run_id"))
+                    named = list(request.path_params.values()) or [None]
+                    return work(*named, told) if body else work(*named)
             try:
                 return await run_in_threadpool(run)
             except LookupError as error:
@@ -289,6 +290,10 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
     def served(which, kind):
         return guarded(lambda run_id: FileResponse(copies.of(which(run_id)), media_type=kind, headers={"Cache-Control": "no-store"}))
 
+    def frame(run_id, n=None):
+        # Read here and now, so no file is open on the volume while it is sent.
+        return Response(library.frame(run_id, n).read_bytes(), media_type="application/json", headers={"Cache-Control": "no-store"})
+
     def share(data, request):
         # Modal only serves this over https, and the app reached it at the address others can use too.
         return library.share(request.path_params["run_id"], data, f"https://{request.headers['host']}")
@@ -304,6 +309,7 @@ def api(volume, key: str, prepare, launch, ended, stop, about: dict):
         Route(f"{kept}/file", served(library.file, "application/x-ssim")), Route(f"{kept}/can", served(lambda i: library.watched(i, library.CAN), "model/stl")),
         Route(f"{kept}/mount", served(lambda i: library.watched(i, library.MOUNT), "model/stl")),
         Route(f"{kept}/setup", served(lambda i: library.watched(i, library.SETUP), "application/json")),
+        Route(f"{kept}/live", guarded(frame)), Route(f"{kept}/live/{{n:int}}", guarded(frame)),
         Route(f"{kept}/cancel", guarded(saved(stopped)), methods=["POST"]), Route(f"{kept}/resume", guarded(saved(resumed), True), methods=["POST"]),
         Route(f"{kept}/readings", guarded(saved(library.read), True), methods=["POST"]), Route(kept, guarded(saved(library.remove)), methods=["DELETE"]),
     ]
