@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import re
+import sys
 from array import array
 from math import ceil, hypot, log2
 from pathlib import Path
@@ -55,6 +56,8 @@ def main():
     ap.add_argument("--core-level", type=int, default=0, help="level along the bore axis inside the can")
     ap.add_argument("--core-radius", type=float, default=0.014, help="m")
     ap.add_argument("--gap-cells", type=float, default=0, help="cells wanted between the bullet and each baffle bore")
+    ap.add_argument("--port-mm", type=float, default=1, metavar="MM",
+                    help="cells in the can's side ports, with coarser ones in the sleeves behind them; 1, the default, adds none")
     ap.add_argument("--turb", choices=("none", "ke"), default="ke")
     ap.add_argument("--jet-level", type=int, default=3)
     ap.add_argument("--near-level", type=int, default=2, help="level within 170 mm of the exit")
@@ -80,6 +83,8 @@ def main():
     ap.add_argument("--max-wall", type=float, default=6 * 3600, help="s")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="extra input line")
     a = ap.parse_args()
+    if not 0.1 <= a.port_mm <= 1:
+        raise SystemExit("--port-mm must be from 0.1 to 1")
     a.friction = a.mode == "bullet" if a.friction is None else a.friction
     a.record = a.mode == "bullet" and a.friction if a.record is None else a.record
     a.spin = a.mode == "bullet" and a.friction if a.spin is None else a.spin
@@ -140,6 +145,14 @@ def main():
             zones[f"gap{i}"] = ("cyl", [r + 2 * dx, z0 - 4 * dx, z1 + 4 * dx, bullet_r - 3 * dx], level)
             until_exit.append(f"gap{i}")
             print(f"gap at z = {z0 * 1e3:.1f} to {z1 * 1e3:.1f} mm: {(r - bullet_r) * 1e3:.2f} mm, {(r - bullet_r) / dx:.1f} cells")
+    if has_can and a.port_mm < 1:
+        # Only this needs the package, so the rest still runs on plain Python. Installed, it is on the path already.
+        sys.path.append(str(ROOT / "src"))
+        from ssim.geometry import ports
+
+        for i, (kind, v, cell) in enumerate(ports.zones(ports.of_folder(a.geometry), a.port_mm)):
+            zones[f"port{i}"] = (kind, [float(x) / 1e3 for x in v], ceil(log2(base * 1e3 / cell) - 1e-9))
+        print(f"{sum(z.startswith('port') for z in zones)} zones around ports and sleeves")
     top = max(z[2] for z in zones.values())
 
     s = 0.000113  # kit probes sit just off the axis

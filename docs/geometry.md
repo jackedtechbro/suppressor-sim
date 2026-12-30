@@ -156,6 +156,20 @@ It also agrees with common practice. For a 9mm bullet in a 178 mm direct-thread 
 - **GunCAD Bench has its own copy** in `packages/sim/src/chambers.ts`. After a change here, run `ssim contract` and copy the contract over; its tests compare the two.
 - **`inspect` assumes a mount**, because none is chosen yet: a typical adapter in a HUB can, or a barrel with a typical thread length. The blast chamber changes with the real mount, and the rest don't.
 
+## Ports
+
+`ssim.geometry.ports` finds the openings in a can's side, for [finer cells](modal.md#finer-cells-in-side-ports) there. It works on cells of 0.35 mm, and measures widths on the mesh itself.
+
+- **`opening`:** a way through the can's outside. A vent in the front face counts too. The bore's own exit, a gap around the barrel, and grooves or flutes that lead nowhere don't.
+- **`sleeve`:** a passage inside the wall that an opening leads to.
+- **`hole`:** what joins a sleeve to the inside. Chambers aren't part of any group.
+
+Ports beside each other around the can are one group, with its narrowest width and where it is. With `--port-mm 0.125` the openings get 0.125 mm cells, holes 0.25 to 0.5 mm and sleeves 0.5 mm, since filling whole sleeves with the finest cells could take several times the memory. A port that already has 16 cells across at a coarser size keeps that size.
+
+It can miss slots under about 0.7 mm, and openings over 16 mm count as part of the can's shape. It was checked on made-up cans and three real ones.
+
+`make_case.py` and `ssim estimate` keep what they found in `ports.json`, beside `can.stl`.
+
 ## Library
 
 - **`data/threads/threads.yaml`:** each thread's major diameter, pitch, hand and typical barrel length. Minor diameters are computed.

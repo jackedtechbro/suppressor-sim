@@ -48,6 +48,8 @@ python3 solver/tools/run_cases.py solver/runs/kit-bare.inputs
 
 The OpenFOAM kit's own barrel was a plain 9.0 mm tube, so this one isn't an exact match for it.
 
+`--port-mm 0.25` puts finer cells in a can's side ports and coarser ones in the sleeves behind them, as zones named `port0`, `port1` and so on. [docs/modal.md](../docs/modal.md#finer-cells-in-side-ports) has what is known about it. Only this option needs the Python package.
+
 Useful options: `--fine-level` sets the cell size in the bore and can, `--core-level` refines the bullet's path inside the can, and `--gap-cells 4` refines each baffle bore until 4 cells fit between it and the bullet.
 
 For blast figures, refine the outside air as well: `--base 0.024 --jet-level 5 --near-level 4 --far-level 3` is the finer of the two grids in the grid study (21 to 24 M cells). Two grids 1.33 times apart show the answer moves little; they don't prove it has converged. The defaults are too coarse there.

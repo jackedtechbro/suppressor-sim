@@ -1,4 +1,4 @@
-"""Made-up cans with flat washers, and an adapter with holes in its side, for tests and the contract. They are simple shapes to measure, not designs to use."""
+"""Made-up cans with flat washers, one with side ports, and an adapter with holes in its side, for tests and the contract. They are simple shapes to measure, not designs to use."""
 
 import math
 from pathlib import Path
@@ -16,6 +16,8 @@ NAMES = ("plain", "vented")
 
 def solid(name: str = "plain") -> m3.Manifold:
     """`vented` adds a thin gap through the first two washers and a hole through the front."""
+    if name == "ported":
+        return ported()
     out = tube(0, LENGTH, OUTSIDE) - tube(-1, MOUNT, 5.8) - tube(-1, LENGTH + 1, BORE)
     for z0, z1 in zip((MOUNT, *(end for _, end in WASHERS)), (start for start, _ in WASHERS)):
         out -= tube(z0, z1, INSIDE)
@@ -24,6 +26,33 @@ def solid(name: str = "plain") -> m3.Manifold:
             out -= tube(z0 - 1, z1 + 1, 16, 14)
             out += tube(z0, z1, 17.5, BORE) ^ tube(0, 80, 1.5).rotate([90, 0, 0]).translate([0, 40, (z0 + z1) / 2])
         out -= tube(WASHERS[-1][0] - 1, LENGTH + 1, 3).translate([11, 0, 0])
+    return out
+
+
+# Where `ported` has its sleeve, and the width and middle of its rear ports, front slots and the holes behind them, mm.
+SLEEVE, SLEEVE_R = (50.0, 140.0), (15.0, 17.5)
+REAR_PORTS, SLOTS, HOLES = (6.0, 57.0), (2.0, 125.0), (5.0, (80.0, 106.0))
+SLOT_LENGTH = 10.0
+
+
+def ported() -> m3.Manifold:
+    """A thick-walled can with a sleeve in its wall: six round ports behind, eight slots ahead and two rows of four holes to the inside.
+    Outside it also has a groove and flutes, which lead nowhere."""
+    out = tube(0, LENGTH, OUTSIDE) - tube(-1, MOUNT, 5.8) - tube(-1, LENGTH + 1, BORE) - tube(*SLEEVE, SLEEVE_R[1], SLEEVE_R[0])
+    for z0, z1 in zip((MOUNT, *(end for _, end in WASHERS)), (start for start, _ in WASHERS)):
+        out -= tube(z0, z1, 12)
+    across = lambda z, r0, r1, radius, turn: tube(r0, r1, radius).rotate([0, 90, turn]).translate([0, 0, z])  # noqa: E731
+    for n in range(6):
+        out -= across(REAR_PORTS[1], 16, 21, REAR_PORTS[0] / 2, 60 * n + 7)
+    for n in range(8):
+        slot = m3.Manifold.cube([5, SLOTS[0], SLOT_LENGTH], True).translate([18.5, 0, SLOTS[1]])
+        out -= slot.rotate([0, 0, 45 * n + 11])
+    for z in HOLES[1]:
+        for n in range(4):
+            out -= across(z, 11, 16, HOLES[0] / 2, 90 * n + 20)
+    out -= tube(20, 25, 21, 18.5)
+    for n in range(4):
+        out -= m3.Manifold.cube([3, 4, 12], True).translate([20, 0, 148]).rotate([0, 0, 90 * n])
     return out
 
 

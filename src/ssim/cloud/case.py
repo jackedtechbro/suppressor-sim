@@ -1,6 +1,7 @@
 """Self-contained run folders: inputs, geometry and hand-off, with paths relative to the folder."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -8,6 +9,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+# Where this package sits, which is another place on Modal than in the repo.
+PACKAGES = Path(__file__).resolve().parents[2]
 
 
 def read_inputs(path: Path) -> dict[str, str]:
@@ -18,10 +21,19 @@ def read_inputs(path: Path) -> dict[str, str]:
 def make_inputs(geometry: Path, output: Path, options: list[str]) -> None:
     """Let the solver's own case maker write the inputs."""
     r = subprocess.run([sys.executable, str(ROOT / "solver/tools/make_case.py"), str(geometry), str(output), *options],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=os.environ | {"PYTHONPATH": os.pathsep.join(filter(None, [str(PACKAGES), os.environ.get("PYTHONPATH")]))})
     if r.returncode:
         raise ValueError((r.stderr or r.stdout).strip().splitlines()[-1])
     print(r.stdout, end="")
+
+
+def port_cells(inputs: dict[str, str]) -> float | None:
+    """The finest cells around the can's ports in mm, or None when they have no zones of their own"""
+    levels = [int(inputs[f"refine.{z}.level"]) for z in inputs.get("refine.zones", "").split() if re.fullmatch(r"port\d+", z)]
+    if not levels:
+        return None
+    low, high = (float(inputs[f"geometry.prob_{end}"].split()[0]) for end in ("lo", "hi"))
+    return round((high - low) / int(inputs["amr.n_cell"].split()[0]) / 2 ** max(levels) * 1e3, 6)
 
 
 def prepare(case: Path, folder: Path, options: list[str], settings: list[str], gpu: bool) -> dict[str, str]:
