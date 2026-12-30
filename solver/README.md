@@ -5,7 +5,7 @@
 ## Method
 
 - **Equations:** compressible flow with a turbulence model for jet mixing. Air is an ideal gas and propellant gas is Noble-Abel, mixed by one propellant mass fraction. The no-bullet cases (`--mode kit`) copy the OpenFOAM kit instead: one ideal gas for everything.
-- **Scheme:** HLLC, MUSCL-Hancock with van Leer or minmod slopes. `run.scheme=rk2` uses SSP-RK2 instead, for static geometry only. A cell drops to first order where an edge state would approach vacuum.
+- **Scheme:** HLLC, MUSCL-Hancock with van Leer or minmod slopes. In strong shocks it turns into HLL with minmod slopes, because HLLC lets a shock along the grid break up. `run.flux=hllc` or `hll` uses one flux everywhere. `run.scheme=rk2` uses SSP-RK2 instead, for static geometry only. A cell drops to first order where an edge state would approach vacuum.
 - **Turbulence:** `turb.model=ke` is a k-epsilon model with Sarkar's compressibility correction. `none` solves plain Euler. `make_case.py` uses `ke`.
 - **Walls:** each cell holds 8 x 8 x 8 sub-cells. They give its open volume and the open area of each face. Wall area comes from the difference between opposite faces, so a gas at rest stays at rest. Only the largest connected pocket in a cell is kept, so a wall thinner than a cell doesn't leak.
 - **Small cells:** state redistribution with their best-connected neighbours. It conserves mass, momentum and energy.
@@ -78,6 +78,6 @@ The log says what set each time step: the place, its cell size, and the step the
 
 ## Tests
 
-`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart`, `records`, `dye` and `outside_air`.
+`python3 solver/tests/run_tests.py [name ...]` runs `sod`, `vacuum`, `sphere`, `standing_shock`, `closed_box`, `restart`, `nose_crossing`, `shoulder`, `drop_zones`, `zones`, `piston_mass`, `piston_shock`, `gap`, `gap_friction`, `couette`, `pipe`, `pipe_heat`, `rifling`, `free_piston`, `free_restart`, `records`, `dye` and `outside_air`.
 
 `python3 solver/tests/jets.py --jobs 2` compares free jets with published measurements (hours). `uv run python solver/tests/fingerprint.py <binary>` hashes three short runs, to show that a refactor changed nothing.

@@ -270,7 +270,7 @@ flowchart LR
 | Part | Method |
 |---|---|
 | Equations | 3D compressible flow, finite volume, 64-bit |
-| Shocks | HLLC flux with MUSCL-Hancock; drops to first order where the gas approaches vacuum |
+| Shocks | HLLC flux with MUSCL-Hancock, HLL in strong shocks so they stay flat; drops to first order where the gas approaches vacuum |
 | Gas | Noble-Abel propellant gas mixed with ideal-gas air |
 | Jet mixing | k-epsilon with Sarkar's compressibility and Abdol-Hamid's hot-jet corrections |
 | Walls and bullet | Conservative cut cells, with state redistribution for small cells |

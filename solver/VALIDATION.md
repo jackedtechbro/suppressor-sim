@@ -2,7 +2,7 @@
 
 **Nothing here has been checked against a measured suppressor.** These checks compare the solver with exact solutions, textbook formulas, published jet measurements and itself.
 
-`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 29 test cases pass on an NVIDIA H100 at `b51efad`. The jets and the whole-suppressor checks were last run on `8b2b589`, before the solver followed outside air. Releases up to v1.8.0 use that one and call it `da2b10d`, its name before the history was cleaned. The tests both versions share give the same figures.
+`python3 solver/tests/run_tests.py` runs the test cases and `python3 solver/tests/jets.py` the jets. All 30 test cases pass on an NVIDIA H100 at `adad44a`. The jets and the whole-suppressor checks were last run on `8b2b589`, before the solver followed outside air and before strong shocks were kept flat (below). Releases up to v1.8.0 use that one and call it `da2b10d`, its name before the history was cleaned. The tests both versions share give the same figures.
 
 A few checks needed a whole suppressor. **Those designs aren't published, so you can't repeat them here.** They are marked, and only what they say about the solver is given.
 
@@ -104,6 +104,24 @@ Early runs without a bullet or a turbulence model were compared with `rhoCentral
 - **Bare muzzle: agrees.** With a similar flux scheme, peaks are within 15% at every probe and arrivals within 4%. Bolt impulse is 143.1 mN s against 142.1.
 - **Bare muzzle, straight ahead: differs with our usual flux.** OpenFOAM's first blast at 150 mm is 34.5 kPa, against 13 to 15 kPa here. Its jet lacks the normal shock that forms about 30 mm from the muzzle.
 - **With a can (unpublished design): does not agree.** The 3 dB target was missed by a wide margin. Without a turbulence model, how fast the jet mixes is a side effect of the numerics. Halving the cells moved our own answer by 13 dB with one flux scheme and by less than 1 dB with another. Neither code's dB could be trusted there, which is why the turbulence model was added.
+
+## Strong shocks along the grid
+
+Up to solver version 2, a strong shock lying along the grid broke up into fingers. This is a known fault of the HLLC flux called the carbuncle (Quirk, 1994). It showed at the normal shock in front of a bare muzzle. From version 3 the flux turns into HLL, and the slopes into minmod, only where the pressure across a cell more than doubles.
+
+- **Test:** a Mach 6 shock stands along the grid while a small bump passes through it. The pressure along it stays even to 0.003%. With HLLC alone it is uneven by 74%.
+- **Bare muzzle, no bullet, against two other codes at 0.2 ms.** All start from the same gas. OpenFOAM and SU2 ran in 2D around the axis.
+
+| | Distance to the normal shock | Unevenness of the speed behind it |
+|---|---|---|
+| This solver, version 2 (HLLC), 1 mm | 27.8 mm | 205 m/s |
+| This solver, version 3, 1 mm | 27.8 mm | 18 m/s |
+| OpenFOAM `rhoCentralFoam`, 0.5 mm | 28.8 mm | 3 m/s |
+| OpenFOAM `rhoCentralFoam`, 0.25 mm | 26.8 mm | 10 m/s |
+| SU2 with HLLC, 0.5 mm | 28.8 mm | 194 m/s |
+
+- **Effect on a real shot from a bare muzzle:** the first peaks 150 mm from the muzzle at 45 degrees and to the side moved by less than 0.1 dB, and those at 300 mm by up to 0.3 dB. The effect inside a suppressor hasn't been measured.
+- **Straight ahead is still uncertain.** On the axis at 150 mm without a bullet, the peak in the first 0.6 ms is 16 kPa here, 25 kPa with HLL everywhere and 32 kPa in OpenFOAM.
 
 ## Known limits
 

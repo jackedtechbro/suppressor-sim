@@ -8,6 +8,8 @@ What the simulator is built on. Code and data we use, with their licences, are i
 |---|---|
 | Grid, refinement and GPU support | Zhang et al., "AMReX: a framework for block-structured adaptive mesh refinement", *J. Open Source Software* 4(37), 1370, 2019 |
 | HLLC flux | Toro, Spruce and Speares, "Restoration of the contact surface in the HLL-Riemann solver", *Shock Waves* 4, 1994 |
+| HLL flux, used in strong shocks | Harten, Lax and van Leer, "On upstream differencing and Godunov-type schemes for hyperbolic conservation laws", *SIAM Review* 25, 1983 |
+| Why strong shocks need it | Quirk, "A contribution to the great Riemann solver debate", *Int. J. Numer. Methods Fluids* 18, 1994 |
 | Small cut cells | Giuliani et al., "A weighted state redistribution algorithm for embedded boundary grids", [arXiv 2112.12360](https://arxiv.org/abs/2112.12360) |
 | Moving cut cells, background | Hartmann, Meinke and Schröder, *Comput. Methods Appl. Mech. Eng.*, 2010 ([link](https://sciencedirect.com/science/article/pii/S0045782510001647)); Schneiders et al., *J. Comput. Phys.*, 2013 ([link](https://www.sciencedirect.com/science/article/abs/pii/S0021999112005839)); Natarajan et al., 2022, [arXiv 2108.00126](https://arxiv.org/abs/2108.00126) |
 | Compressible turbulence | Sarkar et al., *J. Fluid Mech.* 227, 1991 |
