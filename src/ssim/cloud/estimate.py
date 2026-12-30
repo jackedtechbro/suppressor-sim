@@ -21,13 +21,13 @@ BARE_STEP = 0.87
 START_S = 60
 # How fast flow and sound cross a cell, over the hand-off gas's own speed of sound: while the bullet is in the can, and after.
 BESIDE_BULLET, AFTER_BULLET, BARE = 8.7, 5.4, 5.6
-# Finer cells keep more of a jet's speed, so halving them costs a bit more than twice the steps.
-FASTER_PER_HALVING = 1.1
+# Finer cells keep more of a jet's speed and come in smaller boxes, so they take longer than their size alone says. By how many go in one of the can's; 8 is a guess.
+FINER = {1: 1.0, 2: 1.1, 4: 1.37, 8: 1.7}
 GAS_R, GAS_GAMMA = 346.4, 1.24
 GB_PER_CELL = 0.85e-6
 # What the solver can use of an 80 GB card, with room for the bursts when it changes grids.
 GPU_GB = 70.0
-# How far a finished run may be from the estimate, for each cell size. Nothing finer than 0.5 mm has been run.
+# How far a finished run may be from the estimate, for each cell size. Of the two finest, only half a run with 0.25 mm has been made.
 SPREAD = {1: (0.75, 1.3), 0.5: (0.75, 1.35), 0.25: (0.65, 1.7), 0.125: (0.55, 2.2)}
 MEASURED_MM = 0.5
 # Cells wanted across the narrowest opening, and with ports in this many places or more along the can.
@@ -49,7 +49,7 @@ def of_case(folder: Path, gpu: str = "h100") -> dict:
     for levels, time_s, pace in ((first, out_s, BESIDE_BULLET), (later, stop - out_s, AFTER_BULLET)) if has_can else ((first, stop, BARE),):
         finest = levels[-1].cell_m
         if pace == AFTER_BULLET:
-            pace *= (can_cell / finest) ** (FASTER_PER_HALVING - 1)
+            pace *= FINER[min(round(can_cell / finest), max(FINER))]
         n = time_s * pace * sound / finest
         cells, boxes = sum(v.cells for v in levels), sum(v.boxes for v in levels)
         steps += n

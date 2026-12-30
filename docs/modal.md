@@ -63,7 +63,7 @@ For no bullet, use `--mode kit` and leave out `--handoff` and `--gap-cells`. Wit
 
 A narrow port is only two or three 1 mm cells wide, and that can hide what flows through it. `--port-mm 0.5`, `0.25` or `0.125` after the `--` puts finer cells in the can's [ports](geometry.md#ports) and in the sleeves behind them. The default, 1, changes nothing. The run still pairs with the ordinary bare run.
 
-This was tried on one can, with 0.5 mm cells in a zone placed by hand: the air drawn in through its front ports between 3 and 5 ms went from 0.5 to 1.2 cm³. Whether 0.5 mm is fine enough isn't known, nothing has been run with 0.25 or 0.125 mm, and neither has a run with the zones the program places itself.
+This was tried on one can, with 0.5 mm cells in a zone placed by hand: the air drawn in through its front ports between 3 and 5 ms went from 0.5 to 1.2 cm³. Whether 0.5 mm is fine enough isn't known, and nothing has been run with 0.125 mm. A run with 0.25 mm cells in the zones the program places itself got to 3.4 ms. Up to there the front ports drew in 2.3 cm³, against 0.6 with 0.5 mm cells in the hand-placed zone.
 
 ### What a run will take
 
@@ -77,7 +77,7 @@ It prints the ports it found, and for each `--port-mm` the cells, steps, hours, 
 
 - **Cells** come from making the same grid the solver will. They matched the solver's own logs exactly in nine runs.
 - **Steps** follow the smallest cells. While the bullet is in the can those are the 0.25 mm ones beside it, and after that the port cells.
-- **Time and memory** are fitted to finished runs on an H100, and came within 10% of six of them. Those are the runs it was fitted to, so expect more on another can. The A100 is taken as 1.4 times slower. Runs with 0.25 and 0.125 mm have a much wider range, because none has been made.
+- **Time and memory** are fitted to finished runs on an H100, and came within 10% of six of them. Those are the runs it was fitted to, so expect more on another can. The A100 is taken as 1.4 times slower. Runs with 0.25 and 0.125 mm have a much wider range, because only half a run with 0.25 mm has been made.
 - **The suggestion** is a rule of thumb: 4 cells across the narrowest opening, or 6 when there are ports in three or more places along the can.
 
 `ssim run` refuses port cells that wouldn't fit the GPU or finish within `--max-hours`. Runs from an app may take 3 hours, or 16 with finer port cells. One that hits its limit stops with a checkpoint and can go on.
