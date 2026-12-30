@@ -1,6 +1,6 @@
 # Releasing
 
-A release is two files on GitHub: a small **installer** (a Python wheel) and the **compiled solver**. The installer holds the solver's address and hash, and Modal fetches the solver itself. GunCAD Bench downloads a pinned installer, so nothing reaches its users until Bench changes that pin.
+A release is two files on GitHub: a small **installer** (a Python wheel) and the **compiled solver**. The installer holds the solver's address and hash, and Modal fetches the solver itself. GunCAD Bench offers the newest installer from `latest.json`, a signed list on GitHub's latest release. Its users press Update themselves.
 
 **Publishing and anything on Modal need the maintainer's go-ahead.** Modal bills them, and a release can't be quietly taken back.
 
@@ -32,10 +32,10 @@ After changing the last two, or `data/`, run `uv run ssim contract`.
    uv run python runner/pack.py runner/build/<commit> https://github.com/jjjrmy/suppressor-sim/releases/download/v<version>/gcbench-simulate-solver-<commit>.tar.gz
    ```
 
-5. **Publish** both files from `runner/dist` with `gh release create v<version> --target <pushed commit>`. The tag must hold the source the files were made from, because the AGPL requires it. Put both SHA-256 hashes in the notes.
+5. **Publish** both files from `runner/dist` with `gh release create v<version> --latest=false --target <pushed commit>`. GitHub's latest release must always have a signed list, so a new release only becomes the latest once it has one. The tag must hold the source the files were made from, because the AGPL requires it. Put both SHA-256 hashes in the notes.
 6. **Check it without a login:** download both files, compare the hashes, and run the installer with `--help`.
-7. **Update Bench:** the installer's address, version and SHA-256, and the contract if it changed. Its guide is `docs/suppressor-sim.md` in its own repo.
+7. **Offer it to Bench's users.** The maintainer's signing step checks the published wheel and the contract, adds the signed `latest.json`, and only then makes the release GitHub's latest. Approval to publish covers this too, unless the contract is newer than Bench supports: Bench needs an update first then. Never mark a release as latest by hand, and never upload an unsigned or edited `latest.json`.
 
-**Never replace a file in a published release.** Its hash is pinned in the installer and in Bench. Make a new version instead.
+**Never replace a file in a published release.** Its hash is pinned in the installer and in Bench. Make a new version instead. `latest.json` is the only file added after publishing.
 
 A stopped run can't be resumed once the solver's commit changes. Say so in the notes when it does.
