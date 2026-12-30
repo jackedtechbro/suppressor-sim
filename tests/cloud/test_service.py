@@ -156,7 +156,7 @@ def test_an_estimate_covers_every_size_and_starts_nothing(modal):
         assert a["cells"] < b["cells"] and a["hours"] < b["hours"] and a["usd"] < b["usd"]
     for v in told["values"]:
         assert v["hours_range"][0] < v["hours"] < v["hours_range"][1] and v["fits_gpu"] and v["refused"] is None
-        assert v["measured"] == (v["port_mm"] >= 0.5)
+        assert v["measured"] == (v["port_mm"] >= 0.25)
     assert not calls["prepared"] and not calls["launched"] and not any(root.iterdir())
 
     # With a cap, it says what starting would say.
