@@ -16,6 +16,8 @@ class Level:
     cell_m: float
     cells: int
     boxes: int
+    # Two opposite corners of each part, in m, before the parts are cut to the largest box size.
+    corners_m: np.ndarray
 
 
 def _zone(p: dict[str, str], name: str) -> tuple[str, np.ndarray, int, bool]:
@@ -118,5 +120,6 @@ def levels(p: dict[str, str], bullet_gone: bool = False) -> list[Level]:
                 a, b = (first * half - 1) // 2 // half, ((first + count) * half) // 2 // half
                 tags.append(np.stack(np.meshgrid(*(np.arange(max(a[d], 0), min(b[d], size[d] // half - 1) + 1) for d in range(3)), indexing="ij"), axis=-1).reshape(-1, 3))
         finer = _clusters(np.unique(np.vstack(tags), axis=0), efficiency)
-        found.append(Level(dx / 2, int(sum(s.prod() for _, s in finer)) * block**3, int(sum(np.ceil(s * block / largest).prod() for _, s in finer))))
-    return [Level(base, int(n.prod()), int(np.ceil(n / largest).prod())), *reversed(found)]
+        corners = np.array([np.concatenate([low + first * block * dx / 2, low + (first + count) * block * dx / 2]) for first, count in finer])
+        found.append(Level(dx / 2, int(sum(s.prod() for _, s in finer)) * block**3, int(sum(np.ceil(s * block / largest).prod() for _, s in finer)), corners))
+    return [Level(base, int(n.prod()), int(np.ceil(n / largest).prod()), np.concatenate([low, high])[None]), *reversed(found)]

@@ -220,7 +220,8 @@ The can has 1 mm cells, which is coarse for a narrow port in its side. `port_mm`
   "bare": {"needed": true, "hours": 0.32, "hours_range": [0.24, 0.41], "usd": 1.51, "usd_range": [1.13, 1.96]},
   "values": [
     {"port_mm": 0.5, "cells": 11708416, "steps": 68277, "hours": 1.12, "hours_range": [0.84, 1.51], "usd": 5.3, "usd_range": [3.98, 7.16],
-     "gpu_memory_gb": 10.0, "fits_gpu": true, "fits_time": true, "measured": true, "refused": null, "limits": {"hours": 1.75, "max_usd": 15}}
+     "gpu_memory_gb": 10.0, "fits_gpu": true, "fits_time": true, "measured": true, "refused": null, "limits": {"hours": 1.75, "max_usd": 15},
+     "grid": [{"cell_mm": 1, "boxes_mm": [[-32, -32, -8, 32, 32, 56]]}, {"cell_mm": 0.5, "boxes_mm": [[-24, -24, 48, 24, 24, 64]]}]}
   ],
   "ports": [{"kind": "opening", "count": 6, "width_mm": 6.0, "z_from_mm": 53.7, "z_to_mm": 60.4, "r_from_mm": 17.2, "r_to_mm": 20.0}]
 }
@@ -230,6 +231,7 @@ The can has 1 mm cells, which is coarse for a narrow port in its side. `port_mm`
 - `refused` is what starting would say with these `hours` and `max_usd`, or `null`. A refused run ends as `failed` before it uses a GPU.
 - `limits` are an `hours` and a `max_usd` that leave room for the top of the range, up to the most a run may have.
 - `measured` is `false` where no run with cells that fine has been made, so the range is a guess.
+- `grid` is where the cells are, to draw before a run. Each box is `[x0, y0, z0, x1, y1, z1]` in mm, in the same place as the can in a `.gcsim` file, and its cells start at its corner. Where boxes overlap, the finest one counts. Sizes above the can's 1 mm are left out, and so are the cells around the bullet, which go away once it has left.
 - `why` is a sentence to show. The suggestion is a rule of thumb. A can without side ports gets 1, because the setting does nothing for it.
 
 An installed simulator from before this answers 405, and ignores `port_mm` when it starts a run. Only offer the setting where the estimate works.

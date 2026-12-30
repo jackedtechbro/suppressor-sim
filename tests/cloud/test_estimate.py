@@ -34,6 +34,17 @@ def test_cells_for_the_bullet_go_with_it(tmp_path):
     assert bool(gaps) and sum(v.cells for v in during) >= sum(v.cells for v in after)
 
 
+def test_the_boxes_to_draw_hold_the_cells_they_should(bare, tmp_path):
+    p = case.prepare(bare / "geometry", tmp_path / "case", OPTIONS, site.SETTINGS, True)
+    for level in grids.levels(p):
+        size = level.corners_m[:, 3:] - level.corners_m[:, :3]
+        assert (size / level.cell_m).round().prod(axis=1).sum() == level.cells
+    finest = estimate.of_case(tmp_path / "case")["grid"]
+    assert [g["cell_mm"] for g in finest] == [1]
+    muzzle = float(p["bullet.muzzle_z"]) * 1e3
+    assert any(b[0] < 0 < b[3] and b[1] < 0 < b[4] and b[2] < muzzle < b[5] for b in finest[0]["boxes_mm"])
+
+
 def test_the_port_cells_of_a_case_can_be_read_back():
     p = {"geometry.prob_lo": "-0.512 0 0", "geometry.prob_hi": "0.512 1 1", "amr.n_cell": "32 32 32", "refine.zones": "can port0 port1",
          "refine.can.level": "5", "refine.port0.level": "6", "refine.port1.level": "7"}
