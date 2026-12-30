@@ -15,7 +15,7 @@ from ssim.cloud.service import SOLVER_APP, api, ended, launch, stop
 
 # The app, its volume and its secret all have this name.
 NAME = "gcbench-simulate"
-ESTIMATE_WAIT_S = 130
+ESTIMATE_WAIT_S = 120
 KEY, ABOUT = "GCBENCH_SIMULATE_KEY", "GCBENCH_SIMULATE_ABOUT"
 # In the download: solver/, data/, about.json and solver.json sit beside the package.
 PAYLOAD = Path(__file__).resolve().parents[2]
