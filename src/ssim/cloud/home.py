@@ -15,6 +15,7 @@ from ssim.cloud.service import SOLVER_APP, api, ended, launch, stop
 
 # The app, its volume and its secret all have this name.
 NAME = "gcbench-simulate"
+ESTIMATE_WAIT_S = 130
 KEY, ABOUT = "GCBENCH_SIMULATE_KEY", "GCBENCH_SIMULATE_ABOUT"
 # In the download: solver/, data/, about.json and solver.json sit beside the package.
 PAYLOAD = Path(__file__).resolve().parents[2]
@@ -80,8 +81,18 @@ def estimate(setup: dict, stl: bytes, adapter: bytes) -> dict:
         return {"error": str(error)}
 
 
+def _estimated(setup: dict, stl: bytes, adapter: bytes) -> dict:
+    """Modal answers a web request itself after 150 s, in a way a browser can't read, so this gives up first."""
+    call = estimate.spawn(setup, stl, adapter)
+    try:
+        return call.get(timeout=ESTIMATE_WAIT_S)
+    except (TimeoutError, modal.exception.TimeoutError):
+        call.cancel()
+        return {"error": "The estimate took too long. Try again in a minute"}
+
+
 @app.function(image=_small, secrets=[modal.Secret.from_name(NAME)], max_containers=1, scaledown_window=60, **_common)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def web():
-    return api(remote._volume(), os.environ.get(KEY, ""), prepare.spawn, launch, ended, stop, about(), estimate.remote)
+    return api(remote._volume(), os.environ.get(KEY, ""), prepare.spawn, launch, ended, stop, about(), _estimated)
