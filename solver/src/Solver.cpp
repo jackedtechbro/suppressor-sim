@@ -884,6 +884,15 @@ void Solver::compute_flux (int lev, Real dt, bool hancock)
                     for (int m = 0; m < NPRIM; ++m) { g[d][m] = ok ? limited_slope(c[m] - q(iv-o,m), q(iv+o,m) - c[m], lim) : 0; }
                     if (ok && flux == FLUX_HYBRID) { shock(iv) = amrex::max(shock(iv), shock_strength(q(iv-o,QP), q(iv+o,QP), q(iv+o,QU+d) - q(iv-o,QU+d))); }
                 }
+                // Steep slopes inside a strong shock along the grid ripple it even with HLL, so there they ease to the gentlest ones.
+                if (flux == FLUX_HYBRID && shock(i,j,k) > 0) {
+                    for (int d = 0; d < 3; ++d) {
+                        const IntVect o = IntVect::TheDimensionVector(d), iv(i, j, k);
+                        for (int m = 0; m < NPRIM; ++m) {
+                            if (g[d][m] != 0) { g[d][m] += shock(iv) * (limited_slope(c[m] - q(iv-o,m), q(iv+o,m) - c[m], LIM_MINMOD) - g[d][m]); }
+                        }
+                    }
+                }
                 Real h[NPRIM];
                 for (int m = 0; m < NPRIM; ++m) { h[m] = c[m]; }
                 if (hancock) {
