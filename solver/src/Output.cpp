@@ -233,7 +233,9 @@ void Solver::write_slice ()
     const bool swirl = m_wall.on;
     for (int lev = 0; lev <= finest_level; ++lev) {
         auto const& L = m_lev[lev];
-        const int j = geom[lev].CellIndex(RealVect(geom[lev].ProbLo(0), 1e-9, geom[lev].ProbLo(2)).begin())[1];
+        // The row of cells just above the axis. In single precision 1e-9 m is lost beside the grid's edge.
+        const Real above = sizeof(Real) == 8 ? 1e-9 : 1e-6;
+        const int j = geom[lev].CellIndex(RealVect(geom[lev].ProbLo(0), above, geom[lev].ProbLo(2)).begin())[1];
         const double g[3] = {geom[lev].ProbLo(0), geom[lev].ProbLo(2), geom[lev].CellSize(0)};
         for (MFIter mfi(L.U); mfi.isValid(); ++mfi) {
             const Box b = mfi.validbox();

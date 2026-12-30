@@ -335,6 +335,8 @@ void Solver::build_neighborhoods (int lev, int box, Box const& cells)
     auto const& az = L.ap[2][box].const_array();
     auto const& nb = L.nb[box].array();
     auto const& cnt = L.N[box].array();
+    // Scores within rounding of each other are equal, and single precision rounds at 6e-8.
+    const Real tie = sizeof(Real) == 8 ? 1e-12 : 1e-5;
 
     ParallelFor(cells & L.nb[box].box(), [=] AMREX_GPU_DEVICE (int i, int j, int k) {
         nb(i,j,k) = 0;
@@ -360,8 +362,8 @@ void Solver::build_neighborhoods (int lev, int box, Box const& cells)
                     const Real a = d == 0 ? ax(fi,fj,fk) : d == 1 ? ay(fi,fj,fk) : az(fi,fj,fk);
                     const Real score = a * v(ii,jj,kk);
                     // Equal candidates are all taken, so the choice has no preferred direction.
-                    if (score > best * (1 + Real(1e-12))) { best = score; pick = 1 << id; }
-                    else if (score > 0 && score >= best * (1 - Real(1e-12))) { pick |= 1 << id; }
+                    if (score > best * (1 + tie)) { best = score; pick = 1 << id; }
+                    else if (score > 0 && score >= best * (1 - tie)) { pick |= 1 << id; }
                 }}
             }
             if (!pick) { break; }

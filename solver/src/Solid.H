@@ -138,9 +138,11 @@ void Solid::View::column (amrex::Real x, amrex::Real y, Spans& out, int& asked, 
         const int before = out.n;
         bool ok = false;
         // Round coordinates often hit vertices and edges, so lines are nudged, and nudged again if the count is off.
+        // In single precision a nudge this small rounds away 31 mm from the axis, so it is 100 times larger there.
+        const amrex::Real far = sizeof(amrex::Real) == 8 ? 1 : 100;
         for (int n = 1; n <= 4 && !ok; ++n) {
             out.n = before;
-            ok = detail::cross_mesh(m, x + n * n * amrex::Real(1.37e-9), y + n * n * amrex::Real(2.71e-9), out);
+            ok = detail::cross_mesh(m, x + n * n * amrex::Real(1.37e-9) * far, y + n * n * amrex::Real(2.71e-9) * far, out);
         }
         if (!ok) { bad |= 1 << k; }
     }
