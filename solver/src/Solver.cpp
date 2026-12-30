@@ -568,6 +568,7 @@ void Solver::init ()
     }
     build_geometry();
     amrex::Print() << m_solid.check();
+    amrex::Print() << "precision: " << (sizeof(Real) == 8 ? "double" : "single") << "\n";
     amrex::Print() << "wall friction: " << (m_wall.on ? "on, smooth walls" : "off") << "\n";
     amrex::Print() << "wall heat: ";
     if (m_wall.on && m_wall.cold > 0) { amrex::Print() << "on, walls at " << m_wall.cold << " K\n"; }
